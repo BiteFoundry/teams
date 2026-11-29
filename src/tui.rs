@@ -27,9 +27,7 @@ use tokio::sync::{mpsc, watch};
 use crate::auth::AuthManager;
 use crate::config::{AppConfig, ImageProtocolPreference, Persona};
 use crate::graph::GraphClient;
-use crate::img_preview::{
-    self, ActivePixelGraphic, TerminalGraphicsCaps, TerminalImageProtocol,
-};
+use crate::img_preview::{self, ActivePixelGraphic, TerminalGraphicsCaps, TerminalImageProtocol};
 use crate::models::CoreEvent;
 use crate::storage::Storage;
 use crate::sync::{self, FocusTarget, SyncCommand, SyncController};
@@ -315,7 +313,12 @@ impl TerminalGuard {
         )?;
         #[cfg(windows)]
         {
-            execute!(stdout, EnterAlternateScreen, EnableMouseCapture, EnableFocusChange)?;
+            execute!(
+                stdout,
+                EnterAlternateScreen,
+                EnableMouseCapture,
+                EnableFocusChange
+            )?;
             write_vt_mouse_enable(&mut stdout)?;
         }
 
@@ -360,7 +363,8 @@ impl TerminalGuard {
         use std::io::Write;
         let mut stdout = io::stdout();
         if self.kitty_used || KITTY_USED_GLOBAL.load(Ordering::Relaxed) {
-            let _ = stdout.write_all(crate::img_preview::kitty_delete_preview_sequence().as_bytes());
+            let _ =
+                stdout.write_all(crate::img_preview::kitty_delete_preview_sequence().as_bytes());
             let _ = stdout.write_all(crate::img_preview::kitty_delete_all_sequence().as_bytes());
             let _ = stdout.flush();
         }
@@ -378,7 +382,12 @@ impl TerminalGuard {
         #[cfg(windows)]
         {
             let _ = write_vt_mouse_disable(&mut stdout);
-            let _ = execute!(stdout, DisableFocusChange, DisableMouseCapture, LeaveAlternateScreen);
+            let _ = execute!(
+                stdout,
+                DisableFocusChange,
+                DisableMouseCapture,
+                LeaveAlternateScreen
+            );
         }
         let _ = disable_raw_mode();
         #[cfg(windows)]
@@ -400,7 +409,8 @@ fn install_panic_hook(keyboard_enhanced: bool, orig_conin_mode: Option<u32>) {
         use std::io::Write;
         let mut stdout = io::stdout();
         if KITTY_USED_GLOBAL.load(Ordering::Relaxed) {
-            let _ = stdout.write_all(crate::img_preview::kitty_delete_preview_sequence().as_bytes());
+            let _ =
+                stdout.write_all(crate::img_preview::kitty_delete_preview_sequence().as_bytes());
             let _ = stdout.write_all(crate::img_preview::kitty_delete_all_sequence().as_bytes());
             let _ = stdout.flush();
         }
@@ -418,7 +428,12 @@ fn install_panic_hook(keyboard_enhanced: bool, orig_conin_mode: Option<u32>) {
         #[cfg(windows)]
         {
             let _ = write_vt_mouse_disable(&mut stdout);
-            let _ = execute!(stdout, DisableFocusChange, DisableMouseCapture, LeaveAlternateScreen);
+            let _ = execute!(
+                stdout,
+                DisableFocusChange,
+                DisableMouseCapture,
+                LeaveAlternateScreen
+            );
         }
         let _ = disable_raw_mode();
         #[cfg(windows)]
@@ -576,10 +591,7 @@ impl PasteBurstDetector {
             .keys
             .iter()
             .any(|k| k.code == KeyCode::Enter && k.modifiers == KeyModifiers::NONE);
-        let has_char = self
-            .keys
-            .iter()
-            .any(|k| matches!(k.code, KeyCode::Char(_)));
+        let has_char = self.keys.iter().any(|k| matches!(k.code, KeyCode::Char(_)));
         if self.keys.len() >= 2 && has_enter && has_char {
             let mut out = String::with_capacity(self.keys.len());
             for k in self.keys.drain(..) {
@@ -1025,8 +1037,7 @@ fn handle_terminal_event(
                 ui.accepts_text_input(),
             )
             .or_else(|| {
-                (key.kind == crossterm::event::KeyEventKind::Press
-                    && key.code == KeyCode::BackTab)
+                (key.kind == crossterm::event::KeyEventKind::Press && key.code == KeyCode::BackTab)
                     .then_some(Action::PrevFocus)
             });
             if let Some(act) = act {
@@ -1140,7 +1151,8 @@ fn spawn_sync_supervisor(
         }
 
         if config.auto_daemon {
-            let _ = crate::daemon::ensure_daemon_started(&config, expected_user_id.as_deref()).await;
+            let _ =
+                crate::daemon::ensure_daemon_started(&config, expected_user_id.as_deref()).await;
         }
 
         if core_tx.is_closed() {
@@ -1380,7 +1392,12 @@ pub async fn run_with_persona(
             )?;
             #[cfg(windows)]
             {
-                execute!(stdout, EnterAlternateScreen, EnableMouseCapture, EnableFocusChange)?;
+                execute!(
+                    stdout,
+                    EnterAlternateScreen,
+                    EnableMouseCapture,
+                    EnableFocusChange
+                )?;
                 write_vt_mouse_enable(&mut stdout)?;
             }
             if guard.keyboard_enhanced {
@@ -1488,7 +1505,8 @@ pub async fn run_with_persona(
         // but immediately stop coalescing after clicks, wheel scrolls, resizes,
         // or any layout/overlay/tab change so subsequent clicks hit-test a fresh hitmap.
         let mut drained = 0usize;
-        while drained < MAX_COALESCED_EVENTS && !ui.editor_requested && !need_redraw_before_coalesce {
+        while drained < MAX_COALESCED_EVENTS && !ui.editor_requested && !need_redraw_before_coalesce
+        {
             let mut progressed = false;
             while drained < MAX_COALESCED_EVENTS {
                 match core_rx.try_recv() {

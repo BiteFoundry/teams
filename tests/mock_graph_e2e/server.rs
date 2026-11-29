@@ -147,7 +147,12 @@ impl MockState {
 
     /// Records the upload query and, when rename emulation is on and the request asked for
     /// it, returns `(item ordinal, stored name)` the way Graph renames a conflicting upload.
-    fn record_small_upload(&self, scope: &str, file_name: &str, query: Option<String>) -> (usize, String) {
+    fn record_small_upload(
+        &self,
+        scope: &str,
+        file_name: &str,
+        query: Option<String>,
+    ) -> (usize, String) {
         let query = query.unwrap_or_default();
         let wants_rename = query.contains("@microsoft.graph.conflictBehavior=rename");
         self.upload_queries.write().unwrap().push(query);
@@ -295,7 +300,10 @@ async fn get_chat_handler(
     if let Some(resp) = state.check_bearer(&headers) {
         return resp;
     }
-    let Some(mut chat) = mock_chats_payload().into_iter().find(|chat| chat["id"] == chat_id) else {
+    let Some(mut chat) = mock_chats_payload()
+        .into_iter()
+        .find(|chat| chat["id"] == chat_id)
+    else {
         return StatusCode::NOT_FOUND.into_response();
     };
     if chat["chatType"] == "group" {
@@ -357,7 +365,11 @@ async fn post_chat_message_handler(
     if let Some(resp) = state.check_bearer(&headers) {
         return resp;
     }
-    state.posted_chat_payloads.write().unwrap().push(payload.clone());
+    state
+        .posted_chat_payloads
+        .write()
+        .unwrap()
+        .push(payload.clone());
 
     let id = state.next_id("chat-msg");
     let stored = StoredChatMsg {
@@ -398,10 +410,7 @@ async fn post_chat_message_handler(
     (StatusCode::CREATED, Json(json_resp)).into_response()
 }
 
-async fn joined_teams_handler(
-    State(state): State<Arc<MockState>>,
-    headers: HeaderMap,
-) -> Response {
+async fn joined_teams_handler(State(state): State<Arc<MockState>>, headers: HeaderMap) -> Response {
     if let Some(resp) = state.check_bearer(&headers) {
         return resp;
     }
@@ -424,7 +433,10 @@ async fn batch_handler(
     let mut responses = Vec::with_capacity(reqs.len());
     for req in reqs {
         let req_id = req.get("id").and_then(|v| v.as_str()).unwrap_or("0");
-        let url = req.get("url").and_then(|v| v.as_str()).unwrap_or("")
+        let url = req
+            .get("url")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
             // Channel listings are requested from `/allChannels`; answer them like `/channels`.
             .replace("/allChannels", "/channels");
         if url.contains("/teams/team-dev/channels") {
@@ -534,7 +546,11 @@ async fn get_channel_root_handler(
         .cloned();
     match found {
         Some(m) => Json(m.to_graph_json(None)).into_response(),
-        None => (StatusCode::NOT_FOUND, Json(json!({ "error": { "code": "NotFound", "message": "missing root" } }))).into_response(),
+        None => (
+            StatusCode::NOT_FOUND,
+            Json(json!({ "error": { "code": "NotFound", "message": "missing root" } })),
+        )
+            .into_response(),
     }
 }
 
@@ -592,7 +608,11 @@ async fn post_channel_reply_handler(
     if let Some(resp) = state.check_bearer(&headers) {
         return resp;
     }
-    state.posted_reply_payloads.write().unwrap().push(payload.clone());
+    state
+        .posted_reply_payloads
+        .write()
+        .unwrap()
+        .push(payload.clone());
 
     let id = state.next_id("chan-reply");
     let stored = StoredChatMsg {
@@ -682,7 +702,13 @@ async fn create_link_handler(
     }
     let shared_url = "https://contoso.sharepoint.com/:t:/s/chat/Eabc123";
     // Copy the uploaded chat file bytes under the created sharing link too
-    if let Some(bytes) = state.uploaded_files.read().unwrap().get("drive-item-chat-1").cloned() {
+    if let Some(bytes) = state
+        .uploaded_files
+        .read()
+        .unwrap()
+        .get("drive-item-chat-1")
+        .cloned()
+    {
         state
             .share_contents
             .write()
@@ -732,7 +758,8 @@ async fn sp_drive_upload_handler(
         .to_string();
     let (ordinal, file_name) = state.record_small_upload(&drive_id, &file_name, query);
     let item_id = format!("sp-item-{drive_id}-{ordinal}");
-    let web_url = format!("https://contoso.sharepoint.com/sites/dev/Shared%20Documents/{file_name}");
+    let web_url =
+        format!("https://contoso.sharepoint.com/sites/dev/Shared%20Documents/{file_name}");
 
     state
         .uploaded_files
@@ -777,7 +804,11 @@ async fn download_share_content_handler(
     let guard = state.share_contents.read().unwrap();
     match guard.get(&decoded_url) {
         Some(bytes) => (StatusCode::OK, bytes.clone()).into_response(),
-        None => (StatusCode::NOT_FOUND, format!("unknown share: {decoded_url}")).into_response(),
+        None => (
+            StatusCode::NOT_FOUND,
+            format!("unknown share: {decoded_url}"),
+        )
+            .into_response(),
     }
 }
 
@@ -787,7 +818,10 @@ pub(crate) async fn spawn_mock_graph_server(initial_token: &str) -> (String, Arc
         .route("/{tenant}/oauth2/v2.0/token", post(oauth_token_handler))
         .route("/v1.0/me", get(get_me_handler))
         .route("/v1.0/me/chats", get(list_chats_handler))
-        .route("/v1.0/chats/{chat_id}", get(get_chat_handler).patch(patch_chat_handler))
+        .route(
+            "/v1.0/chats/{chat_id}",
+            get(get_chat_handler).patch(patch_chat_handler),
+        )
         .route(
             "/v1.0/chats/{chat_id}/messages",
             get(list_chat_messages_handler).post(post_chat_message_handler),
@@ -806,8 +840,14 @@ pub(crate) async fn spawn_mock_graph_server(initial_token: &str) -> (String, Arc
             "/v1.0/teams/{team_id}/channels/{channel_id}/messages/{root_id}/replies",
             get(list_channel_replies_handler).post(post_channel_reply_handler),
         )
-        .route("/v1.0/me/drive/root:/{*rest}", put(chat_drive_upload_handler))
-        .route("/v1.0/me/drive/items/{item_id}/createLink", post(create_link_handler))
+        .route(
+            "/v1.0/me/drive/root:/{*rest}",
+            put(chat_drive_upload_handler),
+        )
+        .route(
+            "/v1.0/me/drive/items/{item_id}/createLink",
+            post(create_link_handler),
+        )
         .route(
             "/v1.0/teams/{team_id}/channels/{channel_id}/filesFolder",
             get(channel_files_folder_handler),
@@ -904,7 +944,9 @@ pub(crate) fn mock_graph_message(
 
 /// Serves `app` on an ephemeral loopback port and returns `http://127.0.0.1:PORT`.
 pub(crate) async fn spawn_test_router(app: Router) -> (String, tokio::task::JoinHandle<()>) {
-    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind test router");
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind test router");
     let addr = listener.local_addr().unwrap();
     let handle = tokio::spawn(async move {
         let _ = axum::serve(listener, app).await;

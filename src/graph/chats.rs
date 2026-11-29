@@ -187,14 +187,15 @@ impl GraphClient {
         next_link: Option<&str>,
     ) -> Result<ChatsListResult> {
         let my_id = self.resolve_my_user_id().await;
-        let page: GraphListPage<GraphChat> = match next_link.map(str::trim).filter(|s| !s.is_empty())
+        let page: GraphListPage<GraphChat> = match next_link
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
         {
             Some(url) => self.get_json(url).await?,
             None => {
                 let page_top = top.clamp(1, 50);
-                let fallback_url = format!(
-                    "/me/chats?$expand=members,lastMessagePreview&$top={page_top}"
-                );
+                let fallback_url =
+                    format!("/me/chats?$expand=members,lastMessagePreview&$top={page_top}");
                 if self
                     .chats_orderby_unsupported
                     .load(std::sync::atomic::Ordering::Relaxed)
@@ -368,7 +369,8 @@ impl GraphClient {
             .json()
             .await
             .context("Graph accepted the topic update, but its response could not be read")?;
-        if updated.id != chat_id || updated.topic.as_ref().and_then(|o| o.as_deref()) != Some(topic) {
+        if updated.id != chat_id || updated.topic.as_ref().and_then(|o| o.as_deref()) != Some(topic)
+        {
             bail!("Graph accepted the topic update, but its response did not confirm the requested chat ID and topic.");
         }
         Ok(map_graph_chat(updated, self.my_user_id()))
@@ -443,7 +445,11 @@ impl GraphClient {
         Ok((msgs, current_next_link))
     }
 
-    pub async fn list_chat_messages(&self, chat_id: &str, limit: usize) -> Result<Vec<MessageItem>> {
+    pub async fn list_chat_messages(
+        &self,
+        chat_id: &str,
+        limit: usize,
+    ) -> Result<Vec<MessageItem>> {
         if limit == 0 {
             return Ok(Vec::new());
         }
@@ -505,14 +511,22 @@ impl GraphClient {
             .map(|(idx, chat_id)| BatchSubRequest {
                 id: idx.to_string(),
                 method: "GET".to_string(),
-                url: format!("/chats/{}/messages?$top={top}", urlencoding::encode(chat_id)),
+                url: format!(
+                    "/chats/{}/messages?$top={top}",
+                    urlencoding::encode(chat_id)
+                ),
                 body: None,
                 headers: None,
             })
             .collect();
 
         let responses = self.batch(&requests).await?;
-        Ok(collect_batch_chat_messages(chat_ids, responses, my_id.as_deref(), limit_per_chat))
+        Ok(collect_batch_chat_messages(
+            chat_ids,
+            responses,
+            my_id.as_deref(),
+            limit_per_chat,
+        ))
     }
 }
 
@@ -578,7 +592,10 @@ fn map_graph_chat(chat: GraphChat, my_user_id: Option<&str>) -> ConversationSumm
     map_graph_chat_detailed(chat, my_user_id).0
 }
 
-fn map_graph_chat_detailed(chat: GraphChat, my_user_id: Option<&str>) -> (ConversationSummary, bool) {
+fn map_graph_chat_detailed(
+    chat: GraphChat,
+    my_user_id: Option<&str>,
+) -> (ConversationSummary, bool) {
     let topic_present = chat.topic.is_some();
     let kind = match chat.chat_type.as_deref() {
         Some("oneOnOne") => ConversationKind::OneOnOne,
@@ -797,7 +814,11 @@ mod tests {
     #[test]
     fn test_user_bind_url_escapes_odata_key_and_keeps_plain_ids() {
         // GUIDs and ordinary addresses are byte-identical to the previous format!() output.
-        for plain in ["0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0", "alice@contoso.com", "first.last_x-y@sub.contoso.com"] {
+        for plain in [
+            "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0",
+            "alice@contoso.com",
+            "first.last_x-y@sub.contoso.com",
+        ] {
             assert_eq!(
                 user_bind_url(plain),
                 format!("https://graph.microsoft.com/v1.0/users('{plain}')")
@@ -1023,9 +1044,7 @@ mod tests {
         assert_eq!(p1_501.len(), 2);
 
         // Fresh client #4: 403 Forbidden (n=3) must NOT trigger fallback
-        let client_403 = GraphClient::new(cfg, auth)
-            .unwrap()
-            .with_my_user_id("me-1");
+        let client_403 = GraphClient::new(cfg, auth).unwrap().with_my_user_id("me-1");
         let err = client_403.list_chats_page(2, None).await.unwrap_err();
         assert!(err.to_string().contains("403"));
     }
@@ -1131,7 +1150,10 @@ mod tests {
         let auth = crate::auth::AuthManager::from_tokens(cfg.clone(), tok);
         let client = GraphClient::new(cfg, auth).unwrap().with_my_user_id("me-1");
 
-        let (page, next) = client.list_chat_messages_page("c1", 20, None).await.unwrap();
+        let (page, next) = client
+            .list_chat_messages_page("c1", 20, None)
+            .await
+            .unwrap();
         let page_ids: Vec<&str> = page.iter().map(|m| m.msg_id.as_str()).collect();
         assert_eq!(page_ids, vec!["m1", "m2"]);
         assert_eq!(next.as_deref(), Some(p4_url.as_str()));
@@ -1143,7 +1165,12 @@ mod tests {
 
     #[test]
     fn batch_chat_messages_report_failed_subresponses_as_none() {
-        let chat_ids = vec!["c-ok".to_string(), "c-throttled".to_string(), "c-missing".to_string(), "c-garbled".to_string()];
+        let chat_ids = vec![
+            "c-ok".to_string(),
+            "c-throttled".to_string(),
+            "c-missing".to_string(),
+            "c-garbled".to_string(),
+        ];
         let responses: Vec<BatchSubResponse> = serde_json::from_value(serde_json::json!([
             {
                 "id": "1",
@@ -1175,7 +1202,10 @@ mod tests {
         assert_eq!(ok.len(), 1);
         assert_eq!(ok[0].msg_id, "m1");
         assert_eq!(ok[0].conv_key, "chat:c-ok");
-        assert!(out[1].1.is_none(), "429 sub-response is a failure, not an empty chat");
+        assert!(
+            out[1].1.is_none(),
+            "429 sub-response is a failure, not an empty chat"
+        );
         assert!(out[2].1.is_none(), "a missing sub-response is a failure");
         assert!(out[3].1.is_none(), "an unparseable body is a failure");
 
@@ -1211,7 +1241,11 @@ mod tests {
                             (k == name).then(|| v.parse::<usize>().ok()).flatten()
                         })
                     };
-                    let top = if ignore_top { 50 } else { param("$top").unwrap_or(50) };
+                    let top = if ignore_top {
+                        50
+                    } else {
+                        param("$top").unwrap_or(50)
+                    };
                     let skip = param("$skiptoken").unwrap_or(0);
                     let page: Vec<serde_json::Value> = (skip..total.min(skip + top))
                         .map(|i| {
@@ -1273,7 +1307,12 @@ mod tests {
 
         // Follow the cursor the way the chat list does (`list_chats_page` until no link).
         let mut cursor = first.next_link.clone();
-        assert!(cursor.as_deref().is_some_and(|l| l.contains("$skiptoken=50")), "{cursor:?}");
+        assert!(
+            cursor
+                .as_deref()
+                .is_some_and(|l| l.contains("$skiptoken=50")),
+            "{cursor:?}"
+        );
         let mut pages = 0;
         while let Some(link) = cursor {
             let (chats, next) = graph.list_chats_page(50, Some(&link)).await.unwrap();
@@ -1283,7 +1322,10 @@ mod tests {
             assert!(pages <= 5, "cursor must reach the end");
         }
         let expected: HashSet<String> = (0..120).map(|i| format!("chat:c{i:03}")).collect();
-        assert_eq!(seen, expected, "following the cursor must not skip any chat");
+        assert_eq!(
+            seen, expected,
+            "following the cursor must not skip any chat"
+        );
 
         server.abort();
     }
@@ -1297,7 +1339,9 @@ mod tests {
         assert_eq!(res.chats.len(), 100);
         assert!(!res.eof);
         assert!(
-            res.next_link.as_deref().is_some_and(|l| l.contains("$skiptoken=100")),
+            res.next_link
+                .as_deref()
+                .is_some_and(|l| l.contains("$skiptoken=100")),
             "{:?}",
             res.next_link
         );

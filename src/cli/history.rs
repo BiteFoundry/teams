@@ -88,19 +88,23 @@ pub(crate) async fn edit_sent_message(
             );
             return Ok(());
         }
-        MessageEdit::Text { find, replace } => graph
-            .replace_message_text(&conv.target, msg_id, parent_msg_id, find, replace)
-            .await?,
+        MessageEdit::Text { find, replace } => {
+            graph
+                .replace_message_text(&conv.target, msg_id, parent_msg_id, find, replace)
+                .await?
+        }
         MessageEdit::Subject(subject) => {
             if parent_msg_id.is_some() {
                 bail!("Subject edits require a channel root post.");
             }
-            graph.edit_channel_post_subject(&conv.target, msg_id, subject).await?
+            graph
+                .edit_channel_post_subject(&conv.target, msg_id, subject)
+                .await?
         }
     };
-    storage.upsert_messages(&[saved]).context(
-        "Graph returned the edited message, but updating the local cache failed",
-    )?;
+    storage
+        .upsert_messages(&[saved])
+        .context("Graph returned the edited message, but updating the local cache failed")?;
     Ok(())
 }
 
@@ -111,7 +115,10 @@ pub(crate) fn read_thread_offline(
     limit: usize,
 ) -> Result<Option<(ThreadView, ThreadCoverage)>> {
     if !matches!(conv.target, ConversationTarget::Channel { .. }) {
-        bail!("Thread reads require a team channel target: {}", conv.conv_key);
+        bail!(
+            "Thread reads require a team channel target: {}",
+            conv.conv_key
+        );
     }
     let mut found = storage.get_fetched_thread(&conv.conv_key, root_msg_id, limit)?;
     if let Some((view, _)) = found.as_mut() {
@@ -134,8 +141,15 @@ pub(crate) async fn read_thread(
     root_msg_id: &str,
     limit: usize,
 ) -> Result<(ThreadView, ThreadCoverage)> {
-    let ConversationTarget::Channel { team_id, channel_id } = &conv.target else {
-        bail!("Thread reads require a team channel target: {}", conv.conv_key);
+    let ConversationTarget::Channel {
+        team_id,
+        channel_id,
+    } = &conv.target
+    else {
+        bail!(
+            "Thread reads require a team channel target: {}",
+            conv.conv_key
+        );
     };
     let (mut thread, complete) = graph
         .get_thread_with_coverage(team_id, channel_id, root_msg_id, limit)
@@ -209,7 +223,10 @@ pub(super) fn normalize_before_timestamp(raw: &str) -> Result<String> {
     )
 }
 
-pub(super) fn trim_older_window(mut rows: Vec<MessageItem>, limit: usize) -> (Vec<MessageItem>, bool) {
+pub(super) fn trim_older_window(
+    mut rows: Vec<MessageItem>,
+    limit: usize,
+) -> (Vec<MessageItem>, bool) {
     if rows.len() > limit {
         let excess = rows.len() - limit;
         rows.drain(..excess);
@@ -252,7 +269,8 @@ pub(crate) fn read_conversation_messages_offline(
             trim_older_window(rows, limit)
         }
         Some(raw_before) => {
-            let (before_ts, before_id) = resolve_before_cursor(storage, &conv.conv_key, raw_before)?;
+            let (before_ts, before_id) =
+                resolve_before_cursor(storage, &conv.conv_key, raw_before)?;
             let rows = storage.list_older_root_messages(
                 &conv.conv_key,
                 limit + 1,
@@ -288,11 +306,11 @@ pub(crate) async fn read_conversation_messages(
     let scope_key = SyncCursor::history_scope(&conv.conv_key);
     match before {
         None => {
-            let (fetched, next_link) = match graph.list_messages_with_cursor(&conv.target, limit).await
-            {
-                Ok(res) => res,
-                Err(err) => return Err(wrap_graph_permission_error(graph, err).await),
-            };
+            let (fetched, next_link) =
+                match graph.list_messages_with_cursor(&conv.target, limit).await {
+                    Ok(res) => res,
+                    Err(err) => return Err(wrap_graph_permission_error(graph, err).await),
+                };
             storage.upsert_messages(&fetched)?;
             let oldest_ts = if next_link.is_none() {
                 Some(SyncCursor::HISTORY_EOF.to_string())
@@ -337,7 +355,8 @@ pub(crate) async fn read_conversation_messages(
             })
         }
         Some(raw_before) => {
-            let (before_ts, before_id) = resolve_before_cursor(storage, &conv.conv_key, raw_before)?;
+            let (before_ts, before_id) =
+                resolve_before_cursor(storage, &conv.conv_key, raw_before)?;
             if fetch_older {
                 let cursor = storage.get_sync_cursor(&scope_key)?;
                 let cursor_is_eof = cursor.as_ref().is_some_and(SyncCursor::is_history_eof);
@@ -367,7 +386,9 @@ pub(crate) async fn read_conversation_messages(
                             fetched
                                 .iter()
                                 .filter(|m| m.parent_msg_id.is_none())
-                                .map(|m| crate::storage::db::normalize_timestamp_sort_key(&m.created_at))
+                                .map(|m| {
+                                    crate::storage::db::normalize_timestamp_sort_key(&m.created_at)
+                                })
                                 .filter(|s| !s.is_empty())
                                 .min()
                                 .or_else(|| cursor.as_ref().and_then(|c| c.oldest_msg_ts.clone()))
@@ -513,10 +534,7 @@ pub(crate) fn parse_mention_spec(spec: &str, id: i32) -> Result<MentionInfo> {
     })
 }
 
-pub(crate) fn ensure_mentions_used(
-    requested: &[MentionInfo],
-    used: &[MentionInfo],
-) -> Result<()> {
+pub(crate) fn ensure_mentions_used(requested: &[MentionInfo], used: &[MentionInfo]) -> Result<()> {
     let missing: Vec<&MentionInfo> = requested
         .iter()
         .filter(|req| !used.iter().any(|u| u.user_id == req.user_id))
@@ -636,22 +654,21 @@ pub(crate) async fn send_file_or_inline(
         let marker = format!("hostedContents/{temp_id}/$value");
         if !outgoing.body_html.contains(&marker) {
             let alt = file_name.as_deref().unwrap_or("image");
-            outgoing.body_html.push_str(&format!(
-                "<p><img src=\"../{marker}\" alt=\"{alt}\" /></p>"
-            ));
+            outgoing
+                .body_html
+                .push_str(&format!("<p><img src=\"../{marker}\" alt=\"{alt}\" /></p>"));
         }
         if let Some(root_id) = thread_root_id {
-            graph.reply_message(&conv.target, root_id, &outgoing).await?
+            graph
+                .reply_message(&conv.target, root_id, &outgoing)
+                .await?
         } else {
             graph.send_message(&conv.target, &outgoing).await?
         }
     } else {
-        let caption_html = caption
-            .map(str::trim)
-            .filter(|c| !c.is_empty())
-            .map(|c| {
-                parser::compile_outgoing_markdown(c, None, vec![], vec![], vec![], None).body_html
-            });
+        let caption_html = caption.map(str::trim).filter(|c| !c.is_empty()).map(|c| {
+            parser::compile_outgoing_markdown(c, None, vec![], vec![], vec![], None).body_html
+        });
         graph
             .send_file(&conv.target, path, caption_html.as_deref(), thread_root_id)
             .await?

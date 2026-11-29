@@ -80,9 +80,7 @@ impl AppState {
                         .active_target
                         .as_ref()
                         .map(ConversationTarget::is_channel)
-                        .or_else(|| {
-                            self.target_for_conv_key(&conv_key).map(|t| t.is_channel())
-                        });
+                        .or_else(|| self.target_for_conv_key(&conv_key).map(|t| t.is_channel()));
                     let changed_rows = changed_msg_ids
                         .as_deref()
                         .filter(|_| parent_msg_id.is_none() && self.active_thread.is_none())
@@ -105,9 +103,10 @@ impl AppState {
                                 return None;
                             }
                             // Replies and tombstones can change a different row's reply count.
-                            if !messages.iter().any(|m| {
-                                &m.msg_id == id && m.parent_msg_id.is_none() && !m.deleted
-                            }) {
+                            if !messages
+                                .iter()
+                                .any(|m| &m.msg_id == id && m.parent_msg_id.is_none() && !m.deleted)
+                            {
                                 return None;
                             }
                             let root = self.messages.iter().find(|m| {
@@ -166,11 +165,7 @@ impl AppState {
                         {
                             ui.pending_append_anchor = Some(ui.chat_scroll.offset);
                         }
-                        if self
-                            .messages
-                            .last()
-                            .is_some_and(|m| !m.is_me && !m.deleted)
-                        {
+                        if self.messages.last().is_some_and(|m| !m.is_me && !m.deleted) {
                             let read_ts = self
                                 .messages
                                 .last()
@@ -181,8 +176,10 @@ impl AppState {
                             let effective_read = if now_ts >= read_ts { now_ts } else { read_ts };
                             self.active_marked_read_at =
                                 Some((conv_key.clone(), effective_read.clone()));
-                            if let Some(conv) =
-                                self.conversations.iter_mut().find(|c| c.conv_key == conv_key)
+                            if let Some(conv) = self
+                                .conversations
+                                .iter_mut()
+                                .find(|c| c.conv_key == conv_key)
                             {
                                 conv.unread_count = 0;
                                 conv.last_read_at = Some(effective_read.clone());
@@ -234,8 +231,7 @@ impl AppState {
                     let touches_existing_mention = !self.activity_mentions.is_empty()
                         && (changed_msg_ids.as_ref().is_some_and(|ids| {
                             self.activity_mentions.iter().any(|am| {
-                                am.conv_key == conv_key
-                                    && ids.iter().any(|id| id == &am.msg_id)
+                                am.conv_key == conv_key && ids.iter().any(|id| id == &am.msg_id)
                             })
                         }) || messages.iter().any(|m| {
                             self.activity_mentions
@@ -253,7 +249,11 @@ impl AppState {
                         self.bump_mentions_gen();
                     }
                 }
-                if let Some(conv) = self.conversations.iter_mut().find(|c| c.conv_key == conv_key) {
+                if let Some(conv) = self
+                    .conversations
+                    .iter_mut()
+                    .find(|c| c.conv_key == conv_key)
+                {
                     if let Some(newest_in_event) = messages.iter().max_by(|a, b| {
                         a.created_at
                             .cmp(&b.created_at)
@@ -268,7 +268,8 @@ impl AppState {
                                 .is_none_or(|ts| newest_in_event.created_at.as_str() > ts);
                         if matches_last || is_newer {
                             conv.last_msg_id = Some(newest_in_event.msg_id.clone());
-                            if !(newest_in_event.deleted && newest_in_event.author_name == "Unknown")
+                            if !(newest_in_event.deleted
+                                && newest_in_event.author_name == "Unknown")
                             {
                                 conv.last_msg_author = Some(newest_in_event.author_name.clone());
                             }

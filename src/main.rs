@@ -83,8 +83,21 @@ mod tests {
         }
 
         for cmd in [
-            "chats", "teams", "channels", "read", "thread", "send", "reply", "sync", "search",
-            "whoami", "doctor", "--help", "-h", "--version", "-V",
+            "chats",
+            "teams",
+            "channels",
+            "read",
+            "thread",
+            "send",
+            "reply",
+            "sync",
+            "search",
+            "whoami",
+            "doctor",
+            "--help",
+            "-h",
+            "--version",
+            "-V",
         ] {
             assert!(!needs_multi_thread_runtime(["teams", cmd]), "{cmd}");
         }

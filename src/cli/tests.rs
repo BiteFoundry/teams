@@ -37,8 +37,8 @@ fn parses_default_tui_without_subcommand() {
 
 #[test]
 fn parses_aliases_and_flags() {
-    let cli = Cli::try_parse_from(["teams", "ls", "--limit", "200", "--refresh", "--json"])
-        .unwrap();
+    let cli =
+        Cli::try_parse_from(["teams", "ls", "--limit", "200", "--refresh", "--json"]).unwrap();
     assert!(matches!(
         cli.command.unwrap(),
         Command::Chats {
@@ -104,14 +104,7 @@ fn parses_aliases_and_flags() {
     }
 
     let cli = Cli::try_parse_from([
-        "teams",
-        "read",
-        "chat:1",
-        "--thread",
-        "root-1",
-        "--limit",
-        "100",
-        "--json",
+        "teams", "read", "chat:1", "--thread", "root-1", "--limit", "100", "--json",
     ])
     .unwrap();
     match cli.command.unwrap() {
@@ -154,7 +147,15 @@ fn parses_aliases_and_flags() {
         }
     ));
     let cli = Cli::try_parse_from([
-        "teams", "sync", "--target", "Engineering/General", "--chats", "250", "--depth", "500", "--json",
+        "teams",
+        "sync",
+        "--target",
+        "Engineering/General",
+        "--chats",
+        "250",
+        "--depth",
+        "500",
+        "--json",
     ])
     .unwrap();
     match cli.command.unwrap() {
@@ -242,7 +243,13 @@ fn parses_aliases_and_flags() {
 #[test]
 fn parses_compact_reads_and_exclusive_edit_modes() {
     let edit = Cli::try_parse_from([
-        "teams", "edit", "chan:t:c", "m1", "--find", "text", "--replace=",
+        "teams",
+        "edit",
+        "chan:t:c",
+        "m1",
+        "--find",
+        "text",
+        "--replace=",
     ])
     .unwrap();
     assert!(matches!(
@@ -251,69 +258,71 @@ fn parses_compact_reads_and_exclusive_edit_modes() {
             if value.is_empty()
     ));
     assert!(Cli::try_parse_from(["teams", "edit", "chat:c", "m1", "Markdown"]).is_ok());
-    assert!(Cli::try_parse_from([
-        "teams", "edit", "chan:t:c", "m1", "--subject", "New title",
-    ])
-    .is_ok());
-    assert!(Cli::try_parse_from([
-        "teams", "edit", "chan:t:c", "m1", "--thread", "root", "--subject", "New title",
-    ])
-    .is_err());
-    assert!(Cli::try_parse_from([
-        "teams", "update-chat", "chat:c", "--topic", "New topic", "--json",
-    ])
-    .is_ok());
-    assert!(Cli::try_parse_from([
-        "teams", "edit", "chat:c", "m1", "Markdown", "--find", "old", "--replace", "new",
-    ])
-    .is_err());
     assert!(
-        Cli::try_parse_from(["teams", "edit", "chat:c", "m1", "--find", "old"]).is_err()
+        Cli::try_parse_from(["teams", "edit", "chan:t:c", "m1", "--subject", "New title",]).is_ok()
     );
-    assert!(Cli::try_parse_from(["teams", "read", "chat:c", "--compact"]).is_err());
     assert!(Cli::try_parse_from([
-        "teams", "thread", "chan:t:c", "m1", "--json", "--compact",
-    ])
-    .is_ok());
-    assert!(Cli::try_parse_from(["teams", "read", "chat:c", "--json", "--full"]).is_ok());
-    assert!(Cli::try_parse_from([
-        "teams", "read", "chat:c", "--json", "--compact", "--full",
+        "teams",
+        "edit",
+        "chan:t:c",
+        "m1",
+        "--thread",
+        "root",
+        "--subject",
+        "New title",
     ])
     .is_err());
-    assert!(Cli::try_parse_from(["teams", "read", "chat:c", "--full"]).is_err());
     assert!(Cli::try_parse_from([
-        "teams", "thread", "chan:t:c", "m1", "--json", "--full",
+        "teams",
+        "update-chat",
+        "chat:c",
+        "--topic",
+        "New topic",
+        "--json",
     ])
     .is_ok());
+    assert!(Cli::try_parse_from([
+        "teams",
+        "edit",
+        "chat:c",
+        "m1",
+        "Markdown",
+        "--find",
+        "old",
+        "--replace",
+        "new",
+    ])
+    .is_err());
+    assert!(Cli::try_parse_from(["teams", "edit", "chat:c", "m1", "--find", "old"]).is_err());
+    assert!(Cli::try_parse_from(["teams", "read", "chat:c", "--compact"]).is_err());
+    assert!(
+        Cli::try_parse_from(["teams", "thread", "chan:t:c", "m1", "--json", "--compact",]).is_ok()
+    );
+    assert!(Cli::try_parse_from(["teams", "read", "chat:c", "--json", "--full"]).is_ok());
+    assert!(
+        Cli::try_parse_from(["teams", "read", "chat:c", "--json", "--compact", "--full",]).is_err()
+    );
+    assert!(Cli::try_parse_from(["teams", "read", "chat:c", "--full"]).is_err());
+    assert!(
+        Cli::try_parse_from(["teams", "thread", "chan:t:c", "m1", "--json", "--full",]).is_ok()
+    );
     assert!(Cli::try_parse_from(["teams", "send", "chat:c", "hi", "--full"]).is_err());
     assert!(Cli::try_parse_from(["teams", "send", "chat:c", "hi", "--json", "--full"]).is_ok());
     assert!(Cli::try_parse_from(["teams", "reply", "chat:c", "m1", "hi", "--full"]).is_err());
-    assert!(Cli::try_parse_from([
-        "teams", "reply", "chat:c", "m1", "hi", "--json", "--full",
-    ])
-    .is_ok());
-    assert!(Cli::try_parse_from([
-        "teams", "send-file", "chat:c", "a.txt", "--full",
-    ])
-    .is_err());
-    assert!(Cli::try_parse_from([
-        "teams", "send-file", "chat:c", "a.txt", "--json", "--full",
-    ])
-    .is_ok());
+    assert!(
+        Cli::try_parse_from(["teams", "reply", "chat:c", "m1", "hi", "--json", "--full",]).is_ok()
+    );
+    assert!(Cli::try_parse_from(["teams", "send-file", "chat:c", "a.txt", "--full",]).is_err());
+    assert!(
+        Cli::try_parse_from(["teams", "send-file", "chat:c", "a.txt", "--json", "--full",]).is_ok()
+    );
     assert!(Cli::try_parse_from(["teams", "users", "Alice", "--limit", "5", "--json"]).is_ok());
 }
 
 #[test]
 fn parses_serve_and_mcp_aliases() {
     let cli = Cli::try_parse_from([
-        "teams",
-        "api",
-        "--bind",
-        "0.0.0.0",
-        "--port",
-        "9000",
-        "--token",
-        "sec",
+        "teams", "api", "--bind", "0.0.0.0", "--port", "9000", "--token", "sec",
     ])
     .unwrap();
     match cli.command.unwrap() {
@@ -352,7 +361,10 @@ fn parses_serve_and_mcp_aliases() {
         } => {
             assert!(token.is_none());
             assert!(allow_keyless);
-            assert_eq!(cors_origin, ["http://localhost:3000", "https://app.example"]);
+            assert_eq!(
+                cors_origin,
+                ["http://localhost:3000", "https://app.example"]
+            );
         }
         other => panic!("unexpected command: {other:?}"),
     }
@@ -368,13 +380,7 @@ fn parses_serve_and_mcp_aliases() {
 #[test]
 fn parses_update_and_preview_commands() {
     let cli = Cli::try_parse_from([
-        "teams",
-        "update",
-        "--check",
-        "--force",
-        "--repo",
-        "org/repo",
-        "--json",
+        "teams", "update", "--check", "--force", "--repo", "org/repo", "--json",
     ])
     .unwrap();
     match cli.command.unwrap() {
@@ -433,14 +439,8 @@ fn parses_update_and_preview_commands() {
         other => panic!("unexpected: {other:?}"),
     }
 
-    let cli = Cli::try_parse_from([
-        "teams",
-        "preview-file",
-        "shot.png",
-        "--protocol",
-        "iterm2",
-    ])
-    .unwrap();
+    let cli =
+        Cli::try_parse_from(["teams", "preview-file", "shot.png", "--protocol", "iterm2"]).unwrap();
     match cli.command.unwrap() {
         Command::PreviewFile { path, protocol, .. } => {
             assert_eq!(path, Path::new("shot.png"));
@@ -504,7 +504,10 @@ fn normalizes_reactions_and_presence() {
         normalize_presence_availability("donotdisturb").unwrap(),
         "DoNotDisturb"
     );
-    assert_eq!(normalize_presence_availability("brb").unwrap(), "BeRightBack");
+    assert_eq!(
+        normalize_presence_availability("brb").unwrap(),
+        "BeRightBack"
+    );
     assert_eq!(normalize_presence_availability("reset").unwrap(), "Reset");
     assert!(normalize_presence_availability("unknown").is_err());
 }
@@ -542,7 +545,9 @@ fn resolves_before_cursor_and_offline_pagination() {
         peer_user_id: None,
         web_url: None,
     };
-    storage.upsert_conversations(std::slice::from_ref(&conv)).unwrap();
+    storage
+        .upsert_conversations(std::slice::from_ref(&conv))
+        .unwrap();
 
     let mk_msg = |id: &str, ts: &str| MessageItem {
         msg_key: format!("chat:19:hist|{id}"),
@@ -593,8 +598,7 @@ fn resolves_before_cursor_and_offline_pagination() {
     assert!(resolve_before_cursor(&storage, &conv.conv_key, "not-a-timestamp").is_err());
 
     // Offline pagination before `2026-11-01` yields m1, m2 in chronological order
-    let res = read_conversation_messages_offline(&storage, &conv, 1, Some("2026-11-01"))
-        .unwrap();
+    let res = read_conversation_messages_offline(&storage, &conv, 1, Some("2026-11-01")).unwrap();
     assert_eq!(res.messages.len(), 1);
     assert_eq!(res.messages[0].msg_id, "m2");
     assert!(res.has_more);
@@ -609,31 +613,52 @@ fn resolves_before_cursor_and_offline_pagination() {
 #[test]
 fn pure_teams_top_aliases_and_env_help() {
     assert!(matches!(
-        Cli::try_parse_from(["teams", "chats", "--top", "7"]).unwrap().command.unwrap(),
+        Cli::try_parse_from(["teams", "chats", "--top", "7"])
+            .unwrap()
+            .command
+            .unwrap(),
         Command::Chats { limit: 7, .. }
     ));
     assert!(matches!(
-        Cli::try_parse_from(["teams", "read", "c1", "--top", "7"]).unwrap().command.unwrap(),
+        Cli::try_parse_from(["teams", "read", "c1", "--top", "7"])
+            .unwrap()
+            .command
+            .unwrap(),
         Command::Read { limit: 7, .. }
     ));
     assert!(matches!(
-        Cli::try_parse_from(["teams", "thread", "c1", "m1", "--top", "7"]).unwrap().command.unwrap(),
+        Cli::try_parse_from(["teams", "thread", "c1", "m1", "--top", "7"])
+            .unwrap()
+            .command
+            .unwrap(),
         Command::Thread { limit: 7, .. }
     ));
     assert!(matches!(
-        Cli::try_parse_from(["teams", "search", "q", "--top", "7"]).unwrap().command.unwrap(),
+        Cli::try_parse_from(["teams", "search", "q", "--top", "7"])
+            .unwrap()
+            .command
+            .unwrap(),
         Command::Search { limit: 7, .. }
     ));
     assert!(matches!(
-        Cli::try_parse_from(["teams", "sync", "--top", "7"]).unwrap().command.unwrap(),
+        Cli::try_parse_from(["teams", "sync", "--top", "7"])
+            .unwrap()
+            .command
+            .unwrap(),
         Command::Sync { depth: 7, .. }
     ));
     assert!(matches!(
-        Cli::try_parse_from(["teams", "sync", "--limit", "77"]).unwrap().command.unwrap(),
+        Cli::try_parse_from(["teams", "sync", "--limit", "77"])
+            .unwrap()
+            .command
+            .unwrap(),
         Command::Sync { depth: 77, .. }
     ));
     assert!(matches!(
-        Cli::try_parse_from(["teams", "export", "c1", "--top", "7"]).unwrap().command.unwrap(),
+        Cli::try_parse_from(["teams", "export", "c1", "--top", "7"])
+            .unwrap()
+            .command
+            .unwrap(),
         Command::Export { limit: 7, .. }
     ));
 
@@ -644,9 +669,14 @@ fn pure_teams_top_aliases_and_env_help() {
         "TEAMS_DISABLE_KEYRING",
         "TEAMS_IMAGE_PROTOCOL",
     ];
-    let teams_help = <Cli as clap::CommandFactory>::command().render_help().to_string();
+    let teams_help = <Cli as clap::CommandFactory>::command()
+        .render_help()
+        .to_string();
     for env_name in required_envs {
-        assert!(teams_help.contains(env_name), "teams help missing {env_name}");
+        assert!(
+            teams_help.contains(env_name),
+            "teams help missing {env_name}"
+        );
     }
     assert!(!teams_help.contains("TEAMS_PERSONA"));
     assert!(Cli::try_parse_from(["teams", "mail"]).is_err());
@@ -656,23 +686,38 @@ fn pure_teams_top_aliases_and_env_help() {
 #[test]
 fn parses_cached_and_fast_flags() {
     assert!(matches!(
-        Cli::try_parse_from(["teams", "chats", "--cached"]).unwrap().command.unwrap(),
+        Cli::try_parse_from(["teams", "chats", "--cached"])
+            .unwrap()
+            .command
+            .unwrap(),
         Command::Chats { cached: true, .. }
     ));
     assert!(matches!(
-        Cli::try_parse_from(["teams", "chats", "--fast"]).unwrap().command.unwrap(),
+        Cli::try_parse_from(["teams", "chats", "--fast"])
+            .unwrap()
+            .command
+            .unwrap(),
         Command::Chats { cached: true, .. }
     ));
     assert!(matches!(
-        Cli::try_parse_from(["teams", "teams", "--fast"]).unwrap().command.unwrap(),
+        Cli::try_parse_from(["teams", "teams", "--fast"])
+            .unwrap()
+            .command
+            .unwrap(),
         Command::Teams { cached: true, .. }
     ));
     assert!(matches!(
-        Cli::try_parse_from(["teams", "channels", "dev", "--cached"]).unwrap().command.unwrap(),
+        Cli::try_parse_from(["teams", "channels", "dev", "--cached"])
+            .unwrap()
+            .command
+            .unwrap(),
         Command::Channels { cached: true, .. }
     ));
     assert!(matches!(
-        Cli::try_parse_from(["teams", "read", "c1", "--fast"]).unwrap().command.unwrap(),
+        Cli::try_parse_from(["teams", "read", "c1", "--fast"])
+            .unwrap()
+            .command
+            .unwrap(),
         Command::Read { cached: true, .. }
     ));
 }
@@ -683,7 +728,10 @@ fn fast_help_version_and_cache_cursor_helpers_work() {
     assert!(try_fast_help_or_version_from(["teams", "-V"], Persona::Teams).is_some());
     assert!(try_fast_help_or_version_from(["teams", "read", "--help"], Persona::Teams).is_some());
     assert!(try_fast_help_or_version_from(["teams", "chats"], Persona::Teams).is_none());
-    assert!(try_fast_help_or_version_from(["teams", "send", "a", "--", "--help"], Persona::Teams).is_none());
+    assert!(
+        try_fast_help_or_version_from(["teams", "send", "a", "--", "--help"], Persona::Teams)
+            .is_none()
+    );
 
     let payload = base64::engine::general_purpose::URL_SAFE_NO_PAD
         .encode(r#"{"oid":"user-123","sub":"sub-1"}"#);
@@ -811,7 +859,9 @@ async fn cached_inline_hosted_image_exposes_effective_attachment_for_cli_helpers
         peer_user_id: None,
         web_url: None,
     };
-    storage.upsert_conversations(std::slice::from_ref(&conv)).unwrap();
+    storage
+        .upsert_conversations(std::slice::from_ref(&conv))
+        .unwrap();
 
     let graph_hosted_url =
         "https://graph.microsoft.com/v1.0/chats/c1/messages/m1/hostedContents/1/$value";
@@ -840,7 +890,9 @@ async fn cached_inline_hosted_image_exposes_effective_attachment_for_cli_helpers
         reply_count: 0,
         web_url: None,
     };
-    storage.upsert_messages(std::slice::from_ref(&cached_msg)).unwrap();
+    storage
+        .upsert_messages(std::slice::from_ref(&cached_msg))
+        .unwrap();
 
     // 1. CLI read helper hydrates attachments for --json & renders [📎 ...] tag in text.
     let read_res = read_conversation_messages_offline(&storage, &conv, 10, None).unwrap();
@@ -854,7 +906,10 @@ async fn cached_inline_hosted_image_exposes_effective_attachment_for_cli_helpers
     let raw_msg = storage.get_message("chat:c1", "m1").unwrap().unwrap();
     assert!(raw_msg.attachments.is_empty());
     let line = format_message_line(&raw_msg, "");
-    assert!(line.contains("[📎 "), "expected attachment tag in line: {line}");
+    assert!(
+        line.contains("[📎 "),
+        "expected attachment tag in line: {line}"
+    );
 
     // 2. CLI preview selector finds hosted:1 even on unhydrated cached MessageItem.
     for selector in [None, Some("0"), Some("hosted:1")] {
@@ -883,9 +938,8 @@ async fn cached_inline_hosted_image_exposes_effective_attachment_for_cli_helpers
         axum::serve(listener, mock_app).await.unwrap();
     });
 
-    let local_hosted_url = format!(
-        "http://{addr}/v1.0/chats/c1/messages/m1/hostedContents/1/$value"
-    );
+    let local_hosted_url =
+        format!("http://{addr}/v1.0/chats/c1/messages/m1/hostedContents/1/$value");
     let mut local_msg = cached_msg;
     local_msg.msg_key = "chat:c1|m2".to_string();
     local_msg.msg_id = "m2".to_string();
@@ -979,10 +1033,18 @@ fn parses_hyphen_text_values_across_affected_commands() {
         other => panic!("unexpected: {other:?}"),
     }
     // send chat body --subject X
-    match Cli::try_parse_from(["teams", "send", "chat:c1", "body", "--subject", ko, "--json"])
-        .unwrap()
-        .command
-        .unwrap()
+    match Cli::try_parse_from([
+        "teams",
+        "send",
+        "chat:c1",
+        "body",
+        "--subject",
+        ko,
+        "--json",
+    ])
+    .unwrap()
+    .command
+    .unwrap()
     {
         Command::Send {
             target,
@@ -1001,7 +1063,14 @@ fn parses_hyphen_text_values_across_affected_commands() {
 
     // 2. reply chat id X
     match Cli::try_parse_from([
-        "teams", "reply", "chat:c1", "m1", multiline, "--mention", "u1:Alice", "--json",
+        "teams",
+        "reply",
+        "chat:c1",
+        "m1",
+        multiline,
+        "--mention",
+        "u1:Alice",
+        "--json",
     ])
     .unwrap()
     .command
@@ -1045,7 +1114,15 @@ fn parses_hyphen_text_values_across_affected_commands() {
         other => panic!("unexpected: {other:?}"),
     }
     match Cli::try_parse_from([
-        "teams", "edit", "chat:c1", "m1", "--find", "word", "--replace", ko, "--json",
+        "teams",
+        "edit",
+        "chat:c1",
+        "m1",
+        "--find",
+        "word",
+        "--replace",
+        ko,
+        "--json",
     ])
     .unwrap()
     .command
@@ -1064,7 +1141,15 @@ fn parses_hyphen_text_values_across_affected_commands() {
         other => panic!("unexpected: {other:?}"),
     }
     match Cli::try_parse_from([
-        "teams", "edit", "chat:c1", "m1", "--find", ko, "--replace", "word", "--json",
+        "teams",
+        "edit",
+        "chat:c1",
+        "m1",
+        "--find",
+        ko,
+        "--replace",
+        "word",
+        "--json",
     ])
     .unwrap()
     .command
@@ -1083,7 +1168,13 @@ fn parses_hyphen_text_values_across_affected_commands() {
         other => panic!("unexpected: {other:?}"),
     }
     match Cli::try_parse_from([
-        "teams", "edit", "chan:t1:c1", "m1", "--subject", ko, "--json",
+        "teams",
+        "edit",
+        "chan:t1:c1",
+        "m1",
+        "--subject",
+        ko,
+        "--json",
     ])
     .unwrap()
     .command
@@ -1161,10 +1252,18 @@ fn parses_hyphen_text_values_across_affected_commands() {
     }
 
     // 7. send-file --caption (and alias `file`)
-    match Cli::try_parse_from(["teams", "file", "chat:c1", "shot.png", "--caption", ko, "--json"])
-        .unwrap()
-        .command
-        .unwrap()
+    match Cli::try_parse_from([
+        "teams",
+        "file",
+        "chat:c1",
+        "shot.png",
+        "--caption",
+        ko,
+        "--json",
+    ])
+    .unwrap()
+    .command
+    .unwrap()
     {
         Command::SendFile { caption, json, .. } => {
             assert_eq!(caption.as_deref(), Some(ko));
@@ -1246,23 +1345,64 @@ fn preserves_flags_missing_values_equals_separator_and_help() {
         vec!["teams", "reply", "chat:c1", "m1", "--dry-run"],
         vec!["teams", "edit", "chat:c1", "m1", "--json"],
         vec!["teams", "edit", "chat:c1", "m1", "--dry-run"],
-        vec!["teams", "edit", "chat:c1", "m1", "--find", "--replace", "new"],
-        vec!["teams", "edit", "chat:c1", "m1", "--find", "old", "--replace", "--json"],
-        vec!["teams", "edit", "chat:c1", "m1", "--find", "old", "--replace", "--dry-run"],
-        vec!["teams", "edit", "chat:c1", "m1", "--find", "- old", "--replace"],
+        vec![
+            "teams",
+            "edit",
+            "chat:c1",
+            "m1",
+            "--find",
+            "--replace",
+            "new",
+        ],
+        vec![
+            "teams",
+            "edit",
+            "chat:c1",
+            "m1",
+            "--find",
+            "old",
+            "--replace",
+            "--json",
+        ],
+        vec![
+            "teams",
+            "edit",
+            "chat:c1",
+            "m1",
+            "--find",
+            "old",
+            "--replace",
+            "--dry-run",
+        ],
+        vec![
+            "teams",
+            "edit",
+            "chat:c1",
+            "m1",
+            "--find",
+            "- old",
+            "--replace",
+        ],
         vec!["teams", "edit", "chat:c1", "m1", "--subject", "--json"],
         vec!["teams", "update-chat", "chat:c1", "--topic", "--json"],
         vec!["teams", "new-chat", "--to", "a@b", "--message", "--json"],
-        vec!["teams", "new-chat", "--to", "a@b", "--topic", "--message", "hi"],
+        vec![
+            "teams",
+            "new-chat",
+            "--to",
+            "a@b",
+            "--topic",
+            "--message",
+            "hi",
+        ],
         vec!["teams", "search", "--json"],
         vec!["teams", "search", "--dry-run"],
         // Non-text fields (IDs/targets/numbers) keep their existing parsers
         vec!["teams", "send", "-bad-target", "body"],
         vec!["teams", "search", "- 목록 항목", "--limit", "-5"],
     ] {
-        let err = Cli::try_parse_from(invalid.clone()).expect_err(&format!(
-            "expected parse error for {invalid:?}"
-        ));
+        let err = Cli::try_parse_from(invalid.clone())
+            .expect_err(&format!("expected parse error for {invalid:?}"));
         assert!(
             !matches!(
                 err.kind(),
@@ -1283,9 +1423,8 @@ fn preserves_flags_missing_values_equals_separator_and_help() {
         vec!["teams", "search", "-h"],
         vec!["teams", "search", "- 목록 항목", "--help"],
     ] {
-        let err = Cli::try_parse_from(help_argv.clone()).expect_err(&format!(
-            "expected DisplayHelp for {help_argv:?}"
-        ));
+        let err = Cli::try_parse_from(help_argv.clone())
+            .expect_err(&format!("expected DisplayHelp for {help_argv:?}"));
         assert_eq!(
             err.kind(),
             clap::error::ErrorKind::DisplayHelp,
@@ -1298,20 +1437,16 @@ fn preserves_flags_missing_values_equals_separator_and_help() {
     }
 
     // `--subject=--help` and `-- --help` are NOT help invocations
-    assert!(
-        try_fast_help_or_version_from(
-            ["teams", "send", "chat:c1", "body", "--subject=--help"],
-            Persona::Teams,
-        )
-        .is_none()
-    );
-    assert!(
-        try_fast_help_or_version_from(
-            ["teams", "send", "chat:c1", "--", "--help"],
-            Persona::Teams,
-        )
-        .is_none()
-    );
+    assert!(try_fast_help_or_version_from(
+        ["teams", "send", "chat:c1", "body", "--subject=--help"],
+        Persona::Teams,
+    )
+    .is_none());
+    assert!(try_fast_help_or_version_from(
+        ["teams", "send", "chat:c1", "--", "--help"],
+        Persona::Teams,
+    )
+    .is_none());
 
     // Ordinary argv with no candidate hyphen value must skip clap command inspection
     let to_os = |slice: &[&str]| -> Vec<std::ffi::OsString> {
@@ -1322,13 +1457,28 @@ fn preserves_flags_missing_values_equals_separator_and_help() {
         &["teams", "--help"][..],
         &["teams", "chats", "--limit", "50", "--json"][..],
         &["teams", "read", "chat:c1", "--json", "--compact"][..],
-        &["teams", "send", "chat:c1", "hello", "--subject", "notice", "--json"][..],
+        &[
+            "teams",
+            "send",
+            "chat:c1",
+            "hello",
+            "--subject",
+            "notice",
+            "--json",
+        ][..],
         &["teams", "send", "chat:c1", "--help"][..],
         &["teams", "send", "chat:c1", "-h"][..],
         &["teams", "send", "chat:c1", "--dry-run"][..],
         &["teams", "send", "chat:c1", "body", "--subject=--dry-run"][..],
         &["teams", "send", "chat:c1", "--", "- 목록 항목"][..],
-        &["teams", "edit", "chat:c1", "m1", "--find=--json", "--replace=--help"][..],
+        &[
+            "teams",
+            "edit",
+            "chat:c1",
+            "m1",
+            "--find=--json",
+            "--replace=--help",
+        ][..],
         &["teams", "search", "normal query", "--top", "10", "--json"][..],
     ] {
         assert!(
@@ -1339,7 +1489,16 @@ fn preserves_flags_missing_values_equals_separator_and_help() {
     for candidate in [
         &["teams", "send", "chat:c1", "- 목록 항목"][..],
         &["teams", "msg", "chat:c1", "- first\n- second", "--json"][..],
-        &["teams", "edit", "chat:c1", "m1", "--find", "- old", "--replace", "new"][..],
+        &[
+            "teams",
+            "edit",
+            "chat:c1",
+            "m1",
+            "--find",
+            "- old",
+            "--replace",
+            "new",
+        ][..],
         &["teams", "update-chat", "chat:c1", "--topic", "- 목록 항목"][..],
         &["teams", "search", "- 목록 항목"][..],
     ] {
@@ -1544,13 +1703,11 @@ fn compact_json_reports_omissions_and_hint() {
     assert_eq!(compact["omitted"]["mentions"], 2);
     assert_eq!(compact["omitted"]["reactions"], 1);
     assert_eq!(compact["omitted"]["fields"].as_array().unwrap().len(), 24);
-    assert!(
-        !compact["omitted"]["fields"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|f| f == "attachments.content_type")
-    );
+    assert!(!compact["omitted"]["fields"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|f| f == "attachments.content_type"));
     assert_eq!(compact["hint"], "H");
     let msgs = compact["messages"].as_array().unwrap();
     assert!(msgs[0].get("deleted").is_none());
@@ -1566,7 +1723,10 @@ fn compact_json_reports_omissions_and_hint() {
         msgs[4]["links"],
         json!([{ "text": "Incident Runbook", "url": "https://docs.example.com/runbook-42" }])
     );
-    assert!(msgs[5].get("links").is_none(), "bare URL already in body_plain must not add links");
+    assert!(
+        msgs[5].get("links").is_none(),
+        "bare URL already in body_plain must not add links"
+    );
     assert_eq!(
         msgs[6]["attachments"],
         json!([
@@ -1746,7 +1906,9 @@ fn error_json_classifies_runtime_errors_and_candidates() {
         "permission_denied"
     );
     assert_eq!(
-        error_code_for_message("Authorization_RequestDenied: Insufficient privileges to complete the operation."),
+        error_code_for_message(
+            "Authorization_RequestDenied: Insufficient privileges to complete the operation."
+        ),
         "permission_denied"
     );
     let untrusted = error_json(&anyhow::anyhow!(

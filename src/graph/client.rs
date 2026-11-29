@@ -211,7 +211,10 @@ impl GraphClient {
                 ExecuteOptions::standard(RetryClass::Idempotent),
             )
             .await?;
-        let bytes = resp.bytes().await.context("Failed to read Graph response body")?;
+        let bytes = resp
+            .bytes()
+            .await
+            .context("Failed to read Graph response body")?;
         serde_json::from_slice(&bytes)
             .with_context(|| format!("Failed to deserialize Graph JSON ({url})"))
     }
@@ -231,7 +234,10 @@ impl GraphClient {
                 ExecuteOptions::standard(RetryClass::NonIdempotent),
             )
             .await?;
-        let bytes = resp.bytes().await.context("Failed to read Graph response body")?;
+        let bytes = resp
+            .bytes()
+            .await
+            .context("Failed to read Graph response body")?;
         serde_json::from_slice(&bytes)
             .with_context(|| format!("Failed to deserialize Graph JSON ({url})"))
     }
@@ -312,7 +318,10 @@ impl GraphClient {
                 ExecuteOptions::media(true),
             )
             .await?;
-        let resp_bytes = resp.bytes().await.context("Failed to read Graph PUT response body")?;
+        let resp_bytes = resp
+            .bytes()
+            .await
+            .context("Failed to read Graph PUT response body")?;
         serde_json::from_slice(&resp_bytes)
             .with_context(|| format!("Failed to deserialize Graph PUT JSON ({url})"))
     }
@@ -384,9 +393,7 @@ impl GraphClient {
         while let Some(chunk_res) = stream.next().await {
             let chunk = chunk_res.context("Failed to read Graph binary stream chunk")?;
             if out.len().saturating_add(chunk.len()) > max_bytes {
-                bail!(
-                    "Response body exceeded in-memory limit ({max_bytes} bytes) for {url}"
-                );
+                bail!("Response body exceeded in-memory limit ({max_bytes} bytes) for {url}");
             }
             out.extend_from_slice(&chunk);
         }
@@ -410,9 +417,9 @@ impl GraphClient {
             )
             .await?;
 
-        let file = tokio::fs::File::create(dest_path)
-            .await
-            .with_context(|| format!("Failed to create destination file: {}", dest_path.display()))?;
+        let file = tokio::fs::File::create(dest_path).await.with_context(|| {
+            format!("Failed to create destination file: {}", dest_path.display())
+        })?;
         let mut writer = tokio::io::BufWriter::with_capacity(64 * 1024, file);
         let mut stream = resp.bytes_stream();
         let mut total_written: u64 = 0;
@@ -428,7 +435,10 @@ impl GraphClient {
             if let Err(err) = writer.write_all(&chunk).await {
                 let _ = tokio::fs::remove_file(dest_path).await;
                 return Err(err).with_context(|| {
-                    format!("Failed to write downloaded bytes to {}", dest_path.display())
+                    format!(
+                        "Failed to write downloaded bytes to {}",
+                        dest_path.display()
+                    )
                 });
             }
             total_written += chunk.len() as u64;
@@ -450,7 +460,9 @@ impl GraphClient {
         // Every sub-request issued today is a GET, which is what makes replaying the whole
         // `$batch` POST after a 502/504 safe. A write sub-request must not ride on this path.
         debug_assert!(
-            requests.iter().all(|r| r.method.eq_ignore_ascii_case("GET")),
+            requests
+                .iter()
+                .all(|r| r.method.eq_ignore_ascii_case("GET")),
             "$batch is retried as idempotent; only GET sub-requests are allowed"
         );
         let url = self.resolve_url("/$batch");
@@ -491,7 +503,10 @@ impl GraphClient {
                 ExecuteOptions::standard(RetryClass::Idempotent),
             )
             .await?;
-        let bytes = resp.bytes().await.context("Failed to read Graph response body")?;
+        let bytes = resp
+            .bytes()
+            .await
+            .context("Failed to read Graph response body")?;
         let env: BatchResponseEnvelope = serde_json::from_slice(&bytes)
             .with_context(|| format!("Failed to deserialize Graph JSON ({url})"))?;
         Ok(env.responses)
@@ -600,7 +615,10 @@ impl GraphClient {
             if !status.is_success() {
                 let err_body = resp.text().await.unwrap_or_default();
                 let detail = format_graph_error(status, &err_body);
-                bail!("{}{method} {url}): {detail}", crate::graph::GRAPH_API_ERROR_PREFIX);
+                bail!(
+                    "{}{method} {url}): {detail}",
+                    crate::graph::GRAPH_API_ERROR_PREFIX
+                );
             }
 
             return Ok(resp);
@@ -608,10 +626,7 @@ impl GraphClient {
     }
 }
 
-pub(crate) fn parse_retry_after_secs(
-    headers: &reqwest::header::HeaderMap,
-    attempt: usize,
-) -> u64 {
+pub(crate) fn parse_retry_after_secs(headers: &reqwest::header::HeaderMap, attempt: usize) -> u64 {
     if let Some(raw) = headers.get(reqwest::header::RETRY_AFTER) {
         if let Ok(s) = raw.to_str() {
             if let Ok(secs) = s.trim().parse::<u64>() {
@@ -1124,11 +1139,16 @@ pub(crate) fn truncate_to_newest(messages: &mut Vec<MessageItem>, limit: usize) 
 
 fn format_system_event(detail: Option<&serde_json::Value>) -> Option<String> {
     let val = detail?;
-    let odata_type = val.get("@odata.type").and_then(|v| v.as_str()).unwrap_or("");
+    let odata_type = val
+        .get("@odata.type")
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
     let suffix = odata_type.rsplit('.').next().unwrap_or(odata_type);
     match suffix {
         "membersAddedEventMessageDetail" => Some("[System] Members added".to_string()),
-        "membersDeletedEventMessageDetail" => Some("[System] Members left or were removed".to_string()),
+        "membersDeletedEventMessageDetail" => {
+            Some("[System] Members left or were removed".to_string())
+        }
         "chatRenamedEventMessageDetail" => {
             let name = val
                 .get("chatDisplayName")
@@ -1546,10 +1566,16 @@ mod tests {
                 msg.starts_with("Refusing to send Graph credentials to an unexpected host: "),
                 "{msg}"
             );
-            assert!(!msg.contains("SECRETCURSOR") && !msg.contains("secret-token"), "{msg}");
+            assert!(
+                !msg.contains("SECRETCURSOR") && !msg.contains("secret-token"),
+                "{msg}"
+            );
         }
         let err = client
-            .post_json::<_, serde_json::Value>("https://evil.example/collect", &serde_json::json!({}))
+            .post_json::<_, serde_json::Value>(
+                "https://evil.example/collect",
+                &serde_json::json!({}),
+            )
             .await
             .unwrap_err();
         assert_eq!(
@@ -1560,7 +1586,10 @@ mod tests {
 
     #[test]
     fn test_retry_class_never_replays_writes_after_gateway_errors() {
-        for status in [StatusCode::TOO_MANY_REQUESTS, StatusCode::SERVICE_UNAVAILABLE] {
+        for status in [
+            StatusCode::TOO_MANY_REQUESTS,
+            StatusCode::SERVICE_UNAVAILABLE,
+        ] {
             assert!(RetryClass::Idempotent.retries_status(status));
             assert!(RetryClass::NonIdempotent.retries_status(status));
         }
@@ -1769,7 +1798,10 @@ mod tests {
             base,
             "https://graph.microsoft.com/v1.0/shares/123"
         ));
-        assert!(should_send_bearer(base, "https://cdn.microsoft.com/file.bin"));
+        assert!(should_send_bearer(
+            base,
+            "https://cdn.microsoft.com/file.bin"
+        ));
         assert!(!should_send_bearer(base, "https://evil.example.com/steal"));
         assert!(!should_send_bearer(base, "https://evil.example.com/x.png"));
         assert!(!should_send_bearer(base, "//evil.example.com/x.png"));

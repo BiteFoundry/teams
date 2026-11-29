@@ -41,7 +41,10 @@ pub fn parse_card_value(val: &Value, fallback_name: Option<&str>) -> Option<Rich
     Some(parse_adaptive_card(obj, fallback_name))
 }
 
-fn parse_adaptive_card(obj: &serde_json::Map<String, Value>, fallback_name: Option<&str>) -> RichBlock {
+fn parse_adaptive_card(
+    obj: &serde_json::Map<String, Value>,
+    fallback_name: Option<&str>,
+) -> RichBlock {
     let mut title: Option<String> = obj
         .get("title")
         .and_then(Value::as_str)
@@ -115,7 +118,10 @@ fn collect_adaptive_element(
             }
             let size = obj.get("size").and_then(Value::as_str).unwrap_or("");
             let weight = obj.get("weight").and_then(Value::as_str).unwrap_or("");
-            let is_subtle = obj.get("isSubtle").and_then(Value::as_bool).unwrap_or(false);
+            let is_subtle = obj
+                .get("isSubtle")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
             let is_heading = matches!(size, "Large" | "ExtraLarge" | "Medium")
                 || weight.eq_ignore_ascii_case("Bolder");
 
@@ -364,11 +370,7 @@ fn parse_o365_connector(
                         .and_then(Value::as_str)
                         .unwrap_or("")
                         .trim();
-                    let v = f
-                        .get("value")
-                        .and_then(Value::as_str)
-                        .unwrap_or("")
-                        .trim();
+                    let v = f.get("value").and_then(Value::as_str).unwrap_or("").trim();
                     if !k.is_empty() || !v.is_empty() {
                         facts.push((k.to_string(), v.to_string()));
                     }
@@ -657,8 +659,12 @@ mod tests {
 
     #[test]
     fn test_is_card_content_type_case_insensitive() {
-        assert!(is_card_content_type("Application/VND.Microsoft.Card.Adaptive"));
-        assert!(is_card_content_type("  application/vnd.microsoft.teams.card.o365connector "));
+        assert!(is_card_content_type(
+            "Application/VND.Microsoft.Card.Adaptive"
+        ));
+        assert!(is_card_content_type(
+            "  application/vnd.microsoft.teams.card.o365connector "
+        ));
         assert!(!is_card_content_type("reference"));
     }
 

@@ -315,10 +315,7 @@ pub fn draw(frame: &mut Frame, app: &mut AppState, ui: &mut UiState) -> Option<(
 
     let thread_open = ui.thread_drawer_open && app.active_thread.is_some();
     let show_subject = ui.show_subject
-        && app
-            .active_target
-            .as_ref()
-            .is_some_and(|t| t.is_channel())
+        && app.active_target.as_ref().is_some_and(|t| t.is_channel())
         && !(thread_open && ui.composer_target_thread);
     let comp_h = ui.composer.desired_height(show_subject, ui.inline_images);
     let plan = compute_layout_with_options(
@@ -342,17 +339,15 @@ pub fn draw(frame: &mut Frame, app: &mut AppState, ui: &mut UiState) -> Option<(
         nav_pane::draw(frame, nav_area, app, ui, &mut hitmap);
     }
 
-    let thread_anchored_rects = if plan.mode == Some(LayoutMode::Wide)
-        && thread_open
-        && ui.composer_target_thread
-    {
-        match (plan.chat, plan.composer, plan.thread) {
-            (Some(chat_r), Some(comp_r), Some(thread_r)) => Some((chat_r, comp_r, thread_r)),
-            _ => None,
-        }
-    } else {
-        None
-    };
+    let thread_anchored_rects =
+        if plan.mode == Some(LayoutMode::Wide) && thread_open && ui.composer_target_thread {
+            match (plan.chat, plan.composer, plan.thread) {
+                (Some(chat_r), Some(comp_r), Some(thread_r)) => Some((chat_r, comp_r, thread_r)),
+                _ => None,
+            }
+        } else {
+            None
+        };
     let thread_anchored_composer = thread_anchored_rects.is_some();
 
     let mut cursor_pos = None;
@@ -442,10 +437,7 @@ pub fn draw(frame: &mut Frame, app: &mut AppState, ui: &mut UiState) -> Option<(
     if let (Some(chat_r), Some(thread_r)) = (plan.chat, plan.thread) {
         let sep_x = chat_r.right();
         if sep_x < thread_r.x && sep_x < area.right() {
-            let sep_focused = matches!(
-                ui.focus(),
-                Focus::Chat | Focus::Thread | Focus::Composer
-            );
+            let sep_focused = matches!(ui.focus(), Focus::Chat | Focus::Thread | Focus::Composer);
             let sep_style = if sep_focused {
                 ui.theme.accent_style()
             } else {
@@ -636,7 +628,11 @@ fn draw_status_bar(
 
     let spinner_glyph = SPINNER_FRAMES[(ui.spinner_tick as usize) % SPINNER_FRAMES.len()];
     let (sync_glyph, sync_glyph_color, sync_tail) = if app.syncing {
-        (spinner_glyph, Some(ui.theme.accent), format!(" {}", app.sync_summary))
+        (
+            spinner_glyph,
+            Some(ui.theme.accent),
+            format!(" {}", app.sync_summary),
+        )
     } else if ui.poll_retrying {
         (spinner_glyph, Some(ui.theme.warning), String::new())
     } else {
@@ -679,7 +675,10 @@ fn draw_status_bar(
             (" · Esc Browse ", None),
         ],
         Focus::Chat => vec![
-            ("1-3 Tab · j/k Select · i Compose · r Reply · t Thread · + React · ", None),
+            (
+                "1-3 Tab · j/k Select · i Compose · r Reply · t Thread · + React · ",
+                None,
+            ),
             ("Ctrl+K Jump", Some(ButtonId::CommandPalette)),
             (" · ", None),
             ("Settings", Some(ButtonId::Settings)),
@@ -688,7 +687,10 @@ fn draw_status_bar(
             (" ", None),
         ],
         Focus::Nav => vec![
-            ("1-3 Tab · j/k Move · Enter Open · u Unread · p Pin · f Filter · ", None),
+            (
+                "1-3 Tab · j/k Move · Enter Open · u Unread · p Pin · f Filter · ",
+                None,
+            ),
             ("Ctrl+K Jump", Some(ButtonId::CommandPalette)),
             (" · ", None),
             ("Settings", Some(ButtonId::Settings)),
@@ -739,16 +741,15 @@ fn draw_status_bar(
     let full_right_w = seg_width(&full_segments);
     let compact_right_w = seg_width(&compact_segments);
 
-    let chosen_right: &[(&str, Option<ButtonId>)] =
-        if full_left_w + 2 + full_right_w <= area.width
-            || badge_w + 12 + full_right_w <= area.width
-        {
-            &full_segments
-        } else if badge_w + 10 + compact_right_w <= area.width {
-            &compact_segments
-        } else {
-            &[]
-        };
+    let chosen_right: &[(&str, Option<ButtonId>)] = if full_left_w + 2 + full_right_w <= area.width
+        || badge_w + 12 + full_right_w <= area.width
+    {
+        &full_segments
+    } else if badge_w + 10 + compact_right_w <= area.width {
+        &compact_segments
+    } else {
+        &[]
+    };
 
     let right_w = seg_width(chosen_right);
     let left_budget = area
@@ -917,45 +918,45 @@ mod tests {
         assert!(closed.rail.is_none());
         assert_eq!(closed.nav.map(|r| r.width), Some(28));
         assert!(closed.chat.is_some());
-        assert_eq!(
-            closed.nav.unwrap().right() + 1,
-            closed.chat.unwrap().x
-        );
+        assert_eq!(closed.nav.unwrap().right() + 1, closed.chat.unwrap().x);
         assert!(closed.thread.is_none());
 
         let open = compute_layout(area, true, true, true, NarrowPane::Chat, 4);
         assert!(open.chat.is_some());
         assert!(open.thread.is_some());
-        assert_eq!(
-            open.chat.unwrap().right() + 1,
-            open.thread.unwrap().x
-        );
+        assert_eq!(open.chat.unwrap().right() + 1, open.thread.unwrap().x);
         assert!(open.composer.is_some());
     }
 
     #[test]
     fn minimal_chrome_layout_supports_two_row_composer_and_medium_breakpoints() {
         let wide = Rect::new(0, 0, 140, 40);
-        let min_comp = compute_layout_with_options(
-            wide,
-            false,
-            false,
-            true,
-            NarrowPane::Chat,
-            2,
-            true,
-            true,
-        );
+        let min_comp =
+            compute_layout_with_options(wide, false, false, true, NarrowPane::Chat, 2, true, true);
         assert!(min_comp.top_bar.is_none());
         assert!(min_comp.rail.is_none());
         assert!(min_comp.nav.is_none());
         assert_eq!(min_comp.composer.map(|r| r.height), Some(2));
 
-        let med100 = compute_layout(Rect::new(0, 0, 100, 30), true, false, true, NarrowPane::Chat, 2);
+        let med100 = compute_layout(
+            Rect::new(0, 0, 100, 30),
+            true,
+            false,
+            true,
+            NarrowPane::Chat,
+            2,
+        );
         assert_eq!(med100.nav.map(|r| r.width), Some(26));
         assert_eq!(med100.nav.unwrap().right() + 1, med100.chat.unwrap().x);
 
-        let med85 = compute_layout(Rect::new(0, 0, 85, 30), true, false, true, NarrowPane::Chat, 2);
+        let med85 = compute_layout(
+            Rect::new(0, 0, 85, 30),
+            true,
+            false,
+            true,
+            NarrowPane::Chat,
+            2,
+        );
         assert_eq!(med85.nav.map(|r| r.width), Some(24));
         assert_eq!(med85.nav.unwrap().right() + 1, med85.chat.unwrap().x);
     }
@@ -1029,18 +1030,22 @@ mod tests {
 
         // 1) Wide mode with nav rail visible: nav_area and chat_scroll.area are populated.
         let mut wide_term = Terminal::new(TestBackend::new(140, 30)).unwrap();
-        wide_term.draw(|f| {
-            draw(f, &mut app, &mut ui);
-        }).unwrap();
+        wide_term
+            .draw(|f| {
+                draw(f, &mut app, &mut ui);
+            })
+            .unwrap();
         assert!(ui.nav_area.width > 0);
         assert!(ui.chat_scroll.area.width > 0);
         assert_eq!(ui.thread_scroll.area, Rect::default());
 
         // 2) Hide nav rail (Ctrl+B): nav_area must be cleared so it cannot hijack wheel/clicks.
         ui.show_nav_rail = false;
-        wide_term.draw(|f| {
-            draw(f, &mut app, &mut ui);
-        }).unwrap();
+        wide_term
+            .draw(|f| {
+                draw(f, &mut app, &mut ui);
+            })
+            .unwrap();
         assert_eq!(ui.nav_area, Rect::default());
         assert!(ui.chat_scroll.area.width > 0);
 
@@ -1048,9 +1053,11 @@ mod tests {
         ui.show_nav_rail = true;
         ui.thread_drawer_open = true;
         let mut med_term = Terminal::new(TestBackend::new(100, 30)).unwrap();
-        med_term.draw(|f| {
-            draw(f, &mut app, &mut ui);
-        }).unwrap();
+        med_term
+            .draw(|f| {
+                draw(f, &mut app, &mut ui);
+            })
+            .unwrap();
         assert_eq!(ui.chat_scroll.area, Rect::default());
         assert!(ui.thread_scroll.area.width > 0);
 
@@ -1070,8 +1077,14 @@ mod tests {
             &mut app,
             &mut ui,
         );
-        assert!(ui.thread_scroll.scroll_up > 0, "Medium thread mode should scroll Thread");
-        assert_eq!(ui.chat_scroll.scroll_up, 0, "Hidden Chat must not be scrolled");
+        assert!(
+            ui.thread_scroll.scroll_up > 0,
+            "Medium thread mode should scroll Thread"
+        );
+        assert_eq!(
+            ui.chat_scroll.scroll_up, 0,
+            "Hidden Chat must not be scrolled"
+        );
 
         app.sync_ctrl.request(crate::sync::SyncCommand::Shutdown);
     }

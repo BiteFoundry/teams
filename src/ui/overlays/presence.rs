@@ -176,10 +176,7 @@ impl PresenceOverlay {
                 Span::styled(format!("{} ", opt.badge), Style::default().fg(dot_color)),
                 Span::styled(opt.label, style),
             ]);
-            frame.render_widget(
-                Paragraph::new(line),
-                Rect::new(inner.x, y, inner.width, 1),
-            );
+            frame.render_widget(Paragraph::new(line), Rect::new(inner.x, y, inner.width, 1));
             hitmap.add_line(inner.x, y, inner.width, HitTarget::OverlayItem { index });
         }
     }

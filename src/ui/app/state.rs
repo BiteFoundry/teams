@@ -7,7 +7,9 @@ use crossterm::event::{KeyCode, KeyModifiers};
 use ratatui::layout::Rect;
 
 use crate::config::AppConfig;
-use crate::img_preview::{self, RenderedTerminalImage, TerminalGraphicsCaps, TerminalImageProtocol};
+use crate::img_preview::{
+    self, RenderedTerminalImage, TerminalGraphicsCaps, TerminalImageProtocol,
+};
 use crate::models::{
     AttachmentInfo, ConversationSummary, DownloadedFile, MemberInfo, MessageItem, PresenceStatus,
     SearchHit, TeamSummary, ThreadView, UpdateCheckResult, UserProfile,
@@ -370,7 +372,12 @@ pub struct UiState {
     pub conv_history: Vec<String>,
     pub conv_history_pos: usize,
     pub last_conv_key: Option<String>,
-    pub last_click: Option<(std::time::Instant, u16, u16, super::super::hitmap::HitTarget)>,
+    pub last_click: Option<(
+        std::time::Instant,
+        u16,
+        u16,
+        super::super::hitmap::HitTarget,
+    )>,
     pub thread_composer_area: Rect,
     pub poll_retrying: bool,
     pub spinner_tick: u8,

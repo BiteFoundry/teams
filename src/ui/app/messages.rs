@@ -136,7 +136,11 @@ impl AppState {
                 users,
             } => self.handle_user_search_results(ui, req_seq, query, users),
             UiMsg::ChatCreated(conv) => {
-                if !self.conversations.iter().any(|c| c.conv_key == conv.conv_key) {
+                if !self
+                    .conversations
+                    .iter()
+                    .any(|c| c.conv_key == conv.conv_key)
+                {
                     self.conversations.insert(0, conv.clone());
                     self.bump_conversations_gen();
                 }
@@ -162,7 +166,9 @@ impl AppState {
                 att_id,
                 title,
                 html,
-            } => self.handle_image_auto_routed_to_html(ui, cache_key, owner_id, att_id, title, html),
+            } => {
+                self.handle_image_auto_routed_to_html(ui, cache_key, owner_id, att_id, title, html)
+            }
             UiMsg::HtmlAttachmentLoaded {
                 req_seq,
                 conv_key,
@@ -247,22 +253,16 @@ impl AppState {
         messages: Vec<MessageItem>,
         members: Vec<MemberInfo>,
     ) {
-        if req_seq == self.conv_req_seq
-            && self.active_conv_key.as_deref() == Some(&conv_key)
-        {
+        if req_seq == self.conv_req_seq && self.active_conv_key.as_deref() == Some(&conv_key) {
             self.loading_messages = false;
             if !messages.is_empty() {
                 let prev_len = self.messages.len();
                 let prev_last_id = self.messages.last().map(|m| m.msg_id.clone());
                 merge_optimistic_messages(&mut self.messages, messages);
                 self.bump_messages_gen();
-                clamp_chat_selection(
-                    self.messages.len(),
-                    &mut ui.chat_scroll.selected_idx,
-                );
+                clamp_chat_selection(self.messages.len(), &mut ui.chat_scroll.selected_idx);
                 let appended_at_bottom = self.messages.len() > prev_len
-                    || self.messages.last().map(|m| m.msg_id.as_str())
-                        != prev_last_id.as_deref();
+                    || self.messages.last().map(|m| m.msg_id.as_str()) != prev_last_id.as_deref();
                 if appended_at_bottom
                     && !ui.chat_scroll.follow_tail
                     && ui.chat_scroll.scroll_up > 0
@@ -289,9 +289,7 @@ impl AppState {
         members: Vec<MemberInfo>,
         clear_loading: bool,
     ) {
-        if req_seq == self.conv_req_seq
-            && self.active_conv_key.as_deref() == Some(&conv_key)
-        {
+        if req_seq == self.conv_req_seq && self.active_conv_key.as_deref() == Some(&conv_key) {
             if clear_loading {
                 self.loading_messages = false;
             }
@@ -334,9 +332,7 @@ impl AppState {
         messages: Vec<MessageItem>,
         reached_eof: bool,
     ) {
-        if req_seq == self.older_req_seq
-            && self.active_conv_key.as_deref() == Some(&conv_key)
-        {
+        if req_seq == self.older_req_seq && self.active_conv_key.as_deref() == Some(&conv_key) {
             self.loading_older = false;
             self.oldest_reached = reached_eof;
             self.history_error = None;
@@ -352,9 +348,7 @@ impl AppState {
         local_messages: Vec<MessageItem>,
         error: String,
     ) {
-        if req_seq == self.older_req_seq
-            && self.active_conv_key.as_deref() == Some(&conv_key)
-        {
+        if req_seq == self.older_req_seq && self.active_conv_key.as_deref() == Some(&conv_key) {
             self.loading_older = false;
             self.history_error = Some(error);
             self.prepend_older_messages(ui, local_messages);
@@ -387,9 +381,7 @@ impl AppState {
         mut thread: ThreadView,
     ) {
         // Accepted only for the latest in-flight thread request matching the active thread.
-        if req_seq == self.thread_req_seq
-            && self.thread_msg_is_current(&conv_key, &root_msg_id)
-        {
+        if req_seq == self.thread_req_seq && self.thread_msg_is_current(&conv_key, &root_msg_id) {
             self.loading_thread = false;
             self.pending_thread = None;
             if let Some(existing) = self.active_thread.as_mut() {
@@ -430,8 +422,7 @@ impl AppState {
                 if active.root.msg_id == target_id {
                     ui.thread_scroll.selected_idx = Some(0);
                     ui.pending_thread_reveal = true;
-                } else if let Some(pos) =
-                    active.replies.iter().position(|r| r.msg_id == target_id)
+                } else if let Some(pos) = active.replies.iter().position(|r| r.msg_id == target_id)
                 {
                     ui.thread_scroll.selected_idx = Some(pos + 1);
                     ui.pending_thread_reveal = true;
@@ -452,9 +443,7 @@ impl AppState {
         root_msg_id: String,
         error: String,
     ) {
-        if req_seq == self.thread_req_seq
-            && self.thread_msg_is_current(&conv_key, &root_msg_id)
-        {
+        if req_seq == self.thread_req_seq && self.thread_msg_is_current(&conv_key, &root_msg_id) {
             self.loading_thread = false;
             self.pending_thread = None;
             self.pending_thread_reply_id = None;
@@ -492,8 +481,7 @@ impl AppState {
                                 } else {
                                     thread.replies[pos] = sent;
                                 }
-                            } else if !thread.replies.iter().any(|r| r.msg_id == sent.msg_id)
-                            {
+                            } else if !thread.replies.iter().any(|r| r.msg_id == sent.msg_id) {
                                 thread.replies.push(sent);
                                 ui.thread_scroll.bottom();
                             }
@@ -557,10 +545,7 @@ impl AppState {
                 } else {
                     self.messages.retain(|m| &m.msg_id != opt_id);
                     self.bump_messages_gen();
-                    clamp_chat_selection(
-                        self.messages.len(),
-                        &mut ui.chat_scroll.selected_idx,
-                    );
+                    clamp_chat_selection(self.messages.len(), &mut ui.chat_scroll.selected_idx);
                 }
             }
         }
@@ -582,12 +567,7 @@ impl AppState {
         }
     }
 
-    fn handle_attachment_sent(
-        &mut self,
-        ui: &mut UiState,
-        conv_key: String,
-        sent: MessageItem,
-    ) {
+    fn handle_attachment_sent(&mut self, ui: &mut UiState, conv_key: String, sent: MessageItem) {
         self.update_conversation_preview_from_sent(&conv_key, &sent);
         if self.active_conv_key.as_deref() == Some(&conv_key) {
             if let Some(pid) = sent.parent_msg_id.clone() {
@@ -665,7 +645,11 @@ impl AppState {
                 }
             }
         }
-        if let Some(conv) = self.conversations.iter_mut().find(|c| c.conv_key == conv_key) {
+        if let Some(conv) = self
+            .conversations
+            .iter_mut()
+            .find(|c| c.conv_key == conv_key)
+        {
             if conv.last_msg_id.as_deref() == Some(msg_id.as_str()) {
                 conv.last_msg_preview = Some("(deleted message)".to_string());
                 self.bump_conversations_gen();
@@ -677,8 +661,7 @@ impl AppState {
                 .iter()
                 .any(|am| am.conv_key == conv_key && am.msg_id == msg_id)
         {
-            if let Ok(mentions) = self.storage.list_mentions_for_user(&self.my_user_id, 50)
-            {
+            if let Ok(mentions) = self.storage.list_mentions_for_user(&self.my_user_id, 50) {
                 self.activity_mentions = mentions;
                 self.bump_mentions_gen();
             }
@@ -751,9 +734,7 @@ impl AppState {
         users: Vec<UserProfile>,
     ) {
         let query_matches_overlay = match ui.overlays.last() {
-            Some(Overlay::NewChat(nc)) => {
-                nc.peers_input.trim().eq_ignore_ascii_case(query.trim())
-            }
+            Some(Overlay::NewChat(nc)) => nc.peers_input.trim().eq_ignore_ascii_case(query.trim()),
             _ => true,
         };
         if req_seq == self.user_search_seq && query_matches_overlay {
@@ -906,8 +887,7 @@ impl AppState {
         }
         self.emit_scope_warning_once(ui, scope_warning);
         if !self.my_user_id.is_empty() && self.activity_mentions.is_empty() {
-            if let Ok(mentions) = self.storage.list_mentions_for_user(&self.my_user_id, 50)
-            {
+            if let Ok(mentions) = self.storage.list_mentions_for_user(&self.my_user_id, 50) {
                 self.activity_mentions = mentions;
                 self.bump_mentions_gen();
             }

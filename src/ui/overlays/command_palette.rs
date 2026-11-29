@@ -54,12 +54,28 @@ fn palette_commands() -> Vec<PaletteItem> {
             "3 / Alt+3",
             Action::SelectNavTab(2),
         ),
-        ("New Chat", "Ctrl+N", Action::OpenOverlay(OverlayKind::NewChat)),
+        (
+            "New Chat",
+            "Ctrl+N",
+            Action::OpenOverlay(OverlayKind::NewChat),
+        ),
         ("Search Messages", "/", Action::OpenSearch),
-        ("Browse & Attach File (File Picker)", "Ctrl+F", Action::OpenFilePicker),
+        (
+            "Browse & Attach File (File Picker)",
+            "Ctrl+F",
+            Action::OpenFilePicker,
+        ),
         ("Extract Links (URLs)", "u", Action::OpenLinks),
-        ("Toggle Inline Link URLs (href)", "h", Action::ToggleShowHrefs),
-        ("Jump to Next Unread", "u (Nav) / Alt+u", Action::JumpNextUnread),
+        (
+            "Toggle Inline Link URLs (href)",
+            "h",
+            Action::ToggleShowHrefs,
+        ),
+        (
+            "Jump to Next Unread",
+            "u (Nav) / Alt+u",
+            Action::JumpNextUnread,
+        ),
         ("Jump to Previous Unread", "U", Action::JumpPrevUnread),
         (
             "Toggle Last Conversation",
@@ -78,7 +94,11 @@ fn palette_commands() -> Vec<PaletteItem> {
             Action::OpenOverlay(OverlayKind::Presence),
         ),
         ("Preview Image Attachment", "v", Action::OpenImagePreview),
-        ("Inspect Message HTML (Interactive)", "H", Action::OpenHtmlPreview),
+        (
+            "Inspect Message HTML (Interactive)",
+            "H",
+            Action::OpenHtmlPreview,
+        ),
         ("Send File", "Ctrl+O", Action::OpenSendFile),
         (
             "View Attachments",
@@ -117,7 +137,11 @@ fn palette_commands() -> Vec<PaletteItem> {
         ("Download Latest Attachment", "d", Action::DownloadLatest),
         ("Focus Composer", "i", Action::OpenComposer),
         ("Mark Conversation as Read", "", Action::MarkActiveRead),
-        ("Toggle Left Navigation Rail", "Ctrl+B", Action::ToggleNavRail),
+        (
+            "Toggle Left Navigation Rail",
+            "Ctrl+B",
+            Action::ToggleNavRail,
+        ),
         ("Close Thread Drawer", "Esc", Action::CloseThreadDrawer),
         ("Toggle Notifications", "", Action::ToggleNotify),
         (
@@ -489,10 +513,7 @@ impl CommandPalette {
             let used_w = unicode_width::UnicodeWidthStr::width(truncated_label.as_str());
             let pad = label_w.saturating_sub(used_w);
             let line = Line::from(vec![
-                Span::styled(
-                    format!(" {truncated_label}{}", " ".repeat(pad)),
-                    style,
-                ),
+                Span::styled(format!(" {truncated_label}{}", " ".repeat(pad)), style),
                 Span::styled(
                     crate::ui::truncate_width(&item.shortcut, right_w),
                     theme.muted_style(),

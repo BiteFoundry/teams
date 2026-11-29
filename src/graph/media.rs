@@ -75,7 +75,10 @@ impl GraphClient {
             .await
             .with_context(|| format!("File to upload not found: {}", local_path.display()))?;
         if !meta.is_file() {
-            bail!("Only regular files can be uploaded: {}", local_path.display());
+            bail!(
+                "Only regular files can be uploaded: {}",
+                local_path.display()
+            );
         }
         let size = meta.len();
         let file_name = local_path
@@ -106,7 +109,10 @@ impl GraphClient {
                     "type": "view",
                     "scope": "organization"
                 });
-                let shared_url = match self.post_json::<_, CreateLinkResponse>(&link_path, &link_body).await {
+                let shared_url = match self
+                    .post_json::<_, CreateLinkResponse>(&link_path, &link_body)
+                    .await
+                {
                     Ok(resp) => resp
                         .link
                         .and_then(|l| l.web_url)
@@ -160,7 +166,9 @@ impl GraphClient {
                     .web_dav_url
                     .or(drive_item.web_url)
                     .filter(|s| !s.trim().is_empty())
-                    .ok_or_else(|| anyhow!("Missing webDavUrl/webUrl for uploaded channel file."))?;
+                    .ok_or_else(|| {
+                        anyhow!("Missing webDavUrl/webUrl for uploaded channel file.")
+                    })?;
 
                 Ok(UploadedReferenceAttachment {
                     id: att_id,
@@ -219,7 +227,13 @@ impl GraphClient {
 
             let end_inclusive = offset + (filled as u64) - 1;
             let (_status, val) = self
-                .put_upload_chunk(&session.upload_url, &buf[..filled], offset, end_inclusive, size)
+                .put_upload_chunk(
+                    &session.upload_url,
+                    &buf[..filled],
+                    offset,
+                    end_inclusive,
+                    size,
+                )
                 .await?;
             offset += filled as u64;
 
@@ -273,9 +287,12 @@ impl GraphClient {
             .filter(|s| !s.is_empty())
             .ok_or_else(|| anyhow!("Attachment has no content_url to download."))?;
 
-        tokio::fs::create_dir_all(dest_dir)
-            .await
-            .with_context(|| format!("Failed to create download directory: {}", dest_dir.display()))?;
+        tokio::fs::create_dir_all(dest_dir).await.with_context(|| {
+            format!(
+                "Failed to create download directory: {}",
+                dest_dir.display()
+            )
+        })?;
 
         let raw_name = attachment
             .name
@@ -295,7 +312,9 @@ impl GraphClient {
 
         let is_hosted = content_url.contains("/hostedContents/")
             || content_url.starts_with("hostedContents/")
-            || attachment.content_type.eq_ignore_ascii_case("hostedContent");
+            || attachment
+                .content_type
+                .eq_ignore_ascii_case("hostedContent");
         let fallback_bearer = should_send_bearer(&self.config.graph_base_url, content_url);
 
         let bytes_written = if is_hosted {
@@ -391,7 +410,9 @@ impl GraphClient {
             .unwrap_or_else(|| format!("attachment_{}", attachment.id));
         let is_hosted = content_url.contains("/hostedContents/")
             || content_url.starts_with("hostedContents/")
-            || attachment.content_type.eq_ignore_ascii_case("hostedContent");
+            || attachment
+                .content_type
+                .eq_ignore_ascii_case("hostedContent");
         let fallback_bearer = should_send_bearer(&self.config.graph_base_url, content_url);
         let bytes = if is_hosted {
             self.get_bytes_with_limit(content_url, fallback_bearer, MAX_IN_MEMORY_ATTACHMENT_BYTES)
@@ -453,11 +474,7 @@ fn try_decode_data_image_url(url: &str) -> Result<Option<(String, Vec<u8>)>> {
             bail!("malformed data: URI (missing comma separator)");
         };
         let mut parts = meta.split(';');
-        let mime = parts
-            .next()
-            .unwrap_or("")
-            .trim()
-            .to_ascii_lowercase();
+        let mime = parts.next().unwrap_or("").trim().to_ascii_lowercase();
         if mime == "image/svg+xml" {
             bail!(
                 "SVG data URI rasterization requires the `svg-graphics` feature (rebuild with `--features svg-graphics`)"
@@ -480,7 +497,10 @@ fn try_decode_data_image_url(url: &str) -> Result<Option<(String, Vec<u8>)>> {
         if !is_base64 {
             bail!("non-base64 raster data URI is unsupported without the `svg-graphics` feature");
         }
-        let compact: String = payload.chars().filter(|c| !c.is_ascii_whitespace()).collect();
+        let compact: String = payload
+            .chars()
+            .filter(|c| !c.is_ascii_whitespace())
+            .collect();
         if compact.len() > (MAX_DATA_URI_BYTES * 4) / 3 + 16 {
             bail!("base64 data URI payload exceeds 8 MiB limit");
         }
@@ -726,13 +746,12 @@ async fn detect_downloaded_mime_and_image(
     }
 
     let declared = declared_content_type.trim().to_ascii_lowercase();
-    let mime = if declared.contains('/')
-        && !declared.eq_ignore_ascii_case("application/octet-stream")
-    {
-        declared
-    } else {
-        mime_from_extension(file_name).to_string()
-    };
+    let mime =
+        if declared.contains('/') && !declared.eq_ignore_ascii_case("application/octet-stream") {
+            declared
+        } else {
+            mime_from_extension(file_name).to_string()
+        };
 
     let is_image = crate::img_preview::is_image_mime_or_name(&mime, Some(file_name));
     (mime, is_image)
@@ -884,16 +903,18 @@ mod tests {
         let forbidden_share_tok = encode_graph_share_token(&forbidden_url);
         let graph_app = Router::new().route(
             "/v1.0/shares/{token}/driveItem/content",
-            get(move |axum::extract::Path(token): axum::extract::Path<String>| {
-                let forbidden_tok = forbidden_share_tok.clone();
-                async move {
-                    if token == forbidden_tok {
-                        (StatusCode::FORBIDDEN, "forbidden")
-                    } else {
-                        (StatusCode::NOT_FOUND, "not found")
+            get(
+                move |axum::extract::Path(token): axum::extract::Path<String>| {
+                    let forbidden_tok = forbidden_share_tok.clone();
+                    async move {
+                        if token == forbidden_tok {
+                            (StatusCode::FORBIDDEN, "forbidden")
+                        } else {
+                            (StatusCode::NOT_FOUND, "not found")
+                        }
                     }
-                }
-            }),
+                },
+            ),
         );
         let graph_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let graph_addr = graph_listener.local_addr().unwrap();
@@ -960,10 +981,7 @@ mod tests {
     async fn test_get_bytes_with_limit_rejects_oversized_response() {
         use axum::{routing::get, Router};
 
-        let app = Router::new().route(
-            "/v1.0/big",
-            get(|| async { vec![b'x'; 2048] }),
-        );
+        let app = Router::new().route("/v1.0/big", get(|| async { vec![b'x'; 2048] }));
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         tokio::spawn(async move {
@@ -1007,7 +1025,9 @@ mod tests {
         let saw_auth = Arc::new(Mutex::new(Option::<String>::None));
         let saw_auth_clone = saw_auth.clone();
         // Minimal JPEG header + dummy bytes
-        let jpeg_bytes = vec![0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, b'J', b'F', b'I', b'F', 0x00, 0x01];
+        let jpeg_bytes = vec![
+            0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, b'J', b'F', b'I', b'F', 0x00, 0x01,
+        ];
         let jpeg_clone = jpeg_bytes.clone();
 
         let app = Router::new().route(
@@ -1080,7 +1100,10 @@ mod tests {
         let (mime, is_image) =
             detect_downloaded_mime_and_image(&svg_path, "diagram.svg", "image/svg+xml").await;
         assert_eq!(mime, "image/svg+xml");
-        assert!(is_image, "SVG is now natively supported as a previewable image");
+        assert!(
+            is_image,
+            "SVG is now natively supported as a previewable image"
+        );
 
         // Empty/unknown body with declared image/svg+xml is also classified as SVG image
         let empty_svg = dir.path().join("empty.svg");
@@ -1177,7 +1200,8 @@ mod tests {
         };
         #[cfg(feature = "svg-graphics")]
         {
-            let (svg_name, svg_mime, svg_png) = client.fetch_attachment_bytes(&svg_att).await.unwrap();
+            let (svg_name, svg_mime, svg_png) =
+                client.fetch_attachment_bytes(&svg_att).await.unwrap();
             assert_eq!(svg_name, "chart.svg");
             assert_eq!(svg_mime, "image/png");
             assert!(svg_png.starts_with(b"\x89PNG"));

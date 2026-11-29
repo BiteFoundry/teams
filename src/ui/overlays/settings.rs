@@ -47,7 +47,10 @@ impl SettingsState {
             ),
             ("Keyboard shortcuts", "View help".to_string()),
             ("Graph URL", app.config.graph_base_url.clone()),
-            ("Config file", config::config_file_path().to_string_lossy().to_string()),
+            (
+                "Config file",
+                config::config_file_path().to_string_lossy().to_string(),
+            ),
         ]
     }
 

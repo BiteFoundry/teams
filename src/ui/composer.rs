@@ -316,7 +316,12 @@ impl ComposerState {
         self.popup.close();
     }
 
-    pub fn stage_inline_image(&mut self, bytes: Vec<u8>, mime_type: &str, file_name: Option<String>) {
+    pub fn stage_inline_image(
+        &mut self,
+        bytes: Vec<u8>,
+        mime_type: &str,
+        file_name: Option<String>,
+    ) {
         let preview = img_preview::decode_and_render_halfblocks(&bytes, 24, 5, (20, 22, 26)).ok();
         self.stage_inline_image_with_preview(bytes, mime_type, file_name, preview);
     }
@@ -1112,7 +1117,8 @@ fn draw_composer_hairline(
         "[Subject]"
     };
     let subj_pill_w = UnicodeWidthStr::width(subj_pill);
-    let in_thread = ui.thread_drawer_open && ui.composer_target_thread && app.active_thread.is_some();
+    let in_thread =
+        ui.thread_drawer_open && ui.composer_target_thread && app.active_thread.is_some();
 
     let (base_prefix, include_subject_pill) = if !show_subject {
         if let Some(reply) = ui.composer.reply() {
@@ -1685,8 +1691,7 @@ mod tests {
         assert_eq!(prog, home.join("bin/my-editor"));
         assert_eq!(args, vec!["--wait", "~/keep-arg"]);
 
-        let (quoted_prog, quoted_args) =
-            resolve_editor_command(r#""~/My Editors/code-wait" -w"#);
+        let (quoted_prog, quoted_args) = resolve_editor_command(r#""~/My Editors/code-wait" -w"#);
         assert_eq!(quoted_prog, home.join("My Editors/code-wait"));
         assert_eq!(quoted_args, vec!["-w"]);
 

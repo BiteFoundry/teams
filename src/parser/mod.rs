@@ -100,9 +100,7 @@ fn resolve_inline_image_url(
                     team_id,
                     channel_id,
                 } => {
-                    if let Some(root_id) =
-                        parent_msg_id.filter(|p| !p.is_empty() && *p != msg_id)
-                    {
+                    if let Some(root_id) = parent_msg_id.filter(|p| !p.is_empty() && *p != msg_id) {
                         format!(
                             "/teams/{}/channels/{}/messages/{}/replies/{}/{}",
                             urlencoding::encode(&team_id),
@@ -232,10 +230,7 @@ mod tests {
         assert!(matches!(blocks[3], RichBlock::BulletList(_)));
         assert!(matches!(
             blocks[4],
-            RichBlock::CodeBlock {
-                lang: Some(_),
-                ..
-            }
+            RichBlock::CodeBlock { lang: Some(_), .. }
         ));
         assert!(matches!(
             blocks[5],
@@ -267,7 +262,10 @@ mod tests {
             );
             assert_eq!(
                 actions,
-                &vec![("Dashboard".to_string(), "https://dash.example.com".to_string())]
+                &vec![(
+                    "Dashboard".to_string(),
+                    "https://dash.example.com".to_string()
+                )]
             );
         }
 
@@ -329,7 +327,10 @@ mod tests {
                 assert!(body_lines.contains(&"cargo test failed".to_string()));
                 assert_eq!(
                     actions,
-                    &vec![("View logs".to_string(), "https://ci.example.com/1".to_string())]
+                    &vec![(
+                        "View logs".to_string(),
+                        "https://ci.example.com/1".to_string()
+                    )]
                 );
             }
             other => panic!("expected Card, got {other:?}"),
@@ -420,7 +421,8 @@ mod tests {
         assert_eq!(plain.len(), 1);
         assert_eq!(html_in::blocks_to_plain(&plain), "Hello world");
 
-        let styled_html = "<p>  <a href=\"https://example.com\"><u><s><i><b>combo</b></i></s></u></a>  </p>";
+        let styled_html =
+            "<p>  <a href=\"https://example.com\"><u><s><i><b>combo</b></i></s></u></a>  </p>";
         let styled_arc = parse_message_blocks_arc(styled_html, &[], &[]);
         let md = html_in::blocks_to_markdown(&styled_arc);
         assert_eq!(md, "[<u>~~***combo***~~</u>](https://example.com)");
@@ -430,13 +432,11 @@ mod tests {
     fn test_extract_inline_image_attachments_skips_emojis_and_resolves_relative() {
         let emoji_html = r#"<p><emoji alt="🚀"><img itemtype="http://schema.skype.com/Emoji" src="https://statics.teams.cdn.office.net/emoji.png" alt="🚀"></emoji></p>"#;
         assert!(
-            extract_inline_image_attachments(emoji_html, &[], "chat:19:abc", "m1", None)
-                .is_empty()
+            extract_inline_image_attachments(emoji_html, &[], "chat:19:abc", "m1", None).is_empty()
         );
 
         let rel_html = r#"<p><img src="../hostedContents/1/$value"></p>"#;
-        let chat_atts =
-            extract_inline_image_attachments(rel_html, &[], "chat:19:abc", "m1", None);
+        let chat_atts = extract_inline_image_attachments(rel_html, &[], "chat:19:abc", "m1", None);
         assert_eq!(chat_atts.len(), 1);
         assert_eq!(chat_atts[0].id, "hosted:1");
         assert_eq!(chat_atts[0].content_type, "hostedContent");

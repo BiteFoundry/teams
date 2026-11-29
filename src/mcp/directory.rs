@@ -2,12 +2,7 @@
 
 use serde_json::{json, Value};
 
-use crate::{
-    cli,
-    graph::GraphClient,
-    resolver,
-    storage::Storage,
-};
+use crate::{cli, graph::GraphClient, resolver, storage::Storage};
 
 use super::{
     format_error, map_graph_result, resolve_target_mcp,
@@ -15,10 +10,7 @@ use super::{
     with_storage,
 };
 
-pub(super) async fn search_messages(
-    storage: &Storage,
-    args: &Args<'_>,
-) -> Result<Value, String> {
+pub(super) async fn search_messages(storage: &Storage, args: &Args<'_>) -> Result<Value, String> {
     let query = args.required_str("query")?;
     let limit = bounds(
         "limit",
@@ -75,10 +67,7 @@ pub(super) async fn list_members(
     .map_err(format_error)
 }
 
-pub(super) async fn search_users(
-    graph: &GraphClient,
-    args: &Args<'_>,
-) -> Result<Value, String> {
+pub(super) async fn search_users(graph: &GraphClient, args: &Args<'_>) -> Result<Value, String> {
     let query = args.required_str("query")?;
     let limit = bounds(
         "limit",
@@ -90,10 +79,7 @@ pub(super) async fn search_users(
     Ok(cli::users_search_json(&users))
 }
 
-pub(super) async fn get_presence(
-    graph: &GraphClient,
-    args: &Args<'_>,
-) -> Result<Value, String> {
+pub(super) async fn get_presence(graph: &GraphClient, args: &Args<'_>) -> Result<Value, String> {
     let user_ids = args.optional_str_array("user_ids")?;
     if let Some(ids) = user_ids {
         let presences =

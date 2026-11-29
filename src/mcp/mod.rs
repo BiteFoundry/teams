@@ -23,11 +23,7 @@ use serde_json::{json, Value};
 use tokio::io::{AsyncBufRead, AsyncBufReadExt, BufReader};
 
 use crate::{
-    cli,
-    config::AppConfig,
-    graph::GraphClient,
-    models::ConversationSummary,
-    resolver,
+    cli, config::AppConfig, graph::GraphClient, models::ConversationSummary, resolver,
     storage::Storage,
 };
 
@@ -142,7 +138,11 @@ async fn resolve_target_mcp(
         .map_err(format_error);
     }
 
-    map_graph_result(graph, cli::resolve_target(storage, graph, target, false).await).await
+    map_graph_result(
+        graph,
+        cli::resolve_target(storage, graph, target, false).await,
+    )
+    .await
 }
 
 /// Run the stdio MCP server until stdin reaches EOF.

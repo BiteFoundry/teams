@@ -98,7 +98,10 @@ impl RoomInfoState {
                 lines.push(Line::from(vec![
                     Span::styled(format!(" {} ", conv.title), theme.title(true)),
                     Span::styled(conv.kind.as_str().to_string(), theme.muted_style()),
-                    Span::styled(format!("  unread {}", conv.unread_count), theme.muted_style()),
+                    Span::styled(
+                        format!("  unread {}", conv.unread_count),
+                        theme.muted_style(),
+                    ),
                 ]));
                 if let Some(team) = &conv.team_name {
                     lines.push(Line::from(Span::styled(

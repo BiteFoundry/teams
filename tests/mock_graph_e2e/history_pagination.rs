@@ -1,13 +1,22 @@
 //! Multi-page chat/channel history, SQLite tie-breaking, timestamp boundaries, history cursors, and cache sufficiency E2E tests.
 
 use super::server::*;
-use tempfile::TempDir;
-use std::{collections::HashMap, sync::{Arc, RwLock}};
-use axum::{response::IntoResponse, extract::{Path, RawQuery, State}, http::StatusCode, routing::get, Json, Router};
+use axum::{
+    extract::{Path, RawQuery, State},
+    http::StatusCode,
+    response::IntoResponse,
+    routing::get,
+    Json, Router,
+};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use serde_json::{json, Value};
-use tokio::net::TcpListener;
+use std::{
+    collections::HashMap,
+    sync::{Arc, RwLock},
+};
 use teams_cli::{models::ConversationTarget, storage::Storage};
+use tempfile::TempDir;
+use tokio::net::TcpListener;
 
 #[tokio::test]
 async fn e2e_mock_graph_multipage_chat_history_and_sqlite_tiebreak() {
@@ -121,7 +130,12 @@ async fn e2e_mock_graph_multipage_chat_history_and_sqlite_tiebreak() {
 
     // 2. Page 2 via fetch_older_messages(saved_next_link = p2) -> same-timestamp m3, m4 + p3 link
     let (p2_msgs, next_after_p2) = graph
-        .fetch_older_messages(&target, next_after_p1.as_deref(), Some("2026-11-10T11:00:00Z"), 2)
+        .fetch_older_messages(
+            &target,
+            next_after_p1.as_deref(),
+            Some("2026-11-10T11:00:00Z"),
+            2,
+        )
         .await
         .expect("fetch_older_messages page 2");
     let p2_ids: Vec<&str> = p2_msgs.iter().map(|m| m.msg_id.as_str()).collect();
@@ -135,12 +149,20 @@ async fn e2e_mock_graph_multipage_chat_history_and_sqlite_tiebreak() {
 
     // 3. Page 3 via fetch_older_messages(saved_next_link = p3) -> m1, m2 + None (EOF)
     let (p3_msgs, next_after_p3) = graph
-        .fetch_older_messages(&target, next_after_p2.as_deref(), Some("2026-11-10T10:00:00Z"), 2)
+        .fetch_older_messages(
+            &target,
+            next_after_p2.as_deref(),
+            Some("2026-11-10T10:00:00Z"),
+            2,
+        )
         .await
         .expect("fetch_older_messages page 3");
     let p3_ids: Vec<&str> = p3_msgs.iter().map(|m| m.msg_id.as_str()).collect();
     assert_eq!(p3_ids, vec!["m1", "m2"]);
-    assert_eq!(next_after_p3, None, "new_next_link must be None only at EOF");
+    assert_eq!(
+        next_after_p3, None,
+        "new_next_link must be None only at EOF"
+    );
     storage.upsert_messages(&p3_msgs).expect("upsert page 3");
 
     // 4. SQLite tie-breaking cursor walk from m6 back to m1 without skipping m3/m4
@@ -382,9 +404,17 @@ async fn e2e_mock_graph_channel_expand_replies_pagination_and_chats_orderby_fall
 #[tokio::test]
 async fn regression_teams_bug_04_timestamp_order_and_before_boundary() {
     let fixture_msgs = vec![
-        ("a-before", "2026-11-20T23:59:59.900Z", "msg before midnight"),
+        (
+            "a-before",
+            "2026-11-20T23:59:59.900Z",
+            "msg before midnight",
+        ),
         ("b-exact", "2026-11-21T00:00:00Z", "msg exact midnight z"),
-        ("b-kst", "2026-11-21T09:00:00+09:00", "msg exact midnight kst"),
+        (
+            "b-kst",
+            "2026-11-21T09:00:00+09:00",
+            "msg exact midnight kst",
+        ),
         ("c-001", "2026-11-21T00:00:00.001Z", "msg 1ms after"),
         ("d-500", "2026-11-21T00:00:00.500Z", "msg 500ms after"),
     ];
@@ -435,7 +465,10 @@ async fn regression_teams_bug_04_timestamp_order_and_before_boundary() {
                 }))
             }),
         )
-        .route("/v1.0/me/joinedTeams", get(|| async { Json(json!({ "value": [] })) }))
+        .route(
+            "/v1.0/me/joinedTeams",
+            get(|| async { Json(json!({ "value": [] })) }),
+        )
         .route(
             "/v1.0/chats/{chat_id}/messages",
             get({
@@ -500,7 +533,11 @@ async fn regression_teams_bug_04_timestamp_order_and_before_boundary() {
 
     // Online read order (with exact tie-break b-exact < b-kst) and preserved raw created_at strings
     let out = run_cli(&["read", "TsChat", "--json"]).await;
-    assert!(out.status.success(), "stderr={}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "stderr={}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let j_online: Value = serde_json::from_slice(&out.stdout).unwrap();
     let online_ids: Vec<&str> = j_online["messages"]
         .as_array()
@@ -513,7 +550,12 @@ async fn regression_teams_bug_04_timestamp_order_and_before_boundary() {
         .as_array()
         .unwrap()
         .iter()
-        .map(|m| (m["msg_id"].as_str().unwrap(), m["created_at"].as_str().unwrap()))
+        .map(|m| {
+            (
+                m["msg_id"].as_str().unwrap(),
+                m["created_at"].as_str().unwrap(),
+            )
+        })
         .collect();
     assert_eq!(online_ts["b-exact"], "2026-11-21T00:00:00Z");
     assert_eq!(online_ts["b-kst"], "2026-11-21T09:00:00+09:00");
@@ -535,7 +577,11 @@ async fn regression_teams_bug_04_timestamp_order_and_before_boundary() {
         let mut args = vec!["read", "TsChat", "--before", "2026-11-21", "--json"];
         args.extend_from_slice(extra);
         let r = run_cli(&args).await;
-        assert!(r.status.success(), "stderr={}", String::from_utf8_lossy(&r.stderr));
+        assert!(
+            r.status.success(),
+            "stderr={}",
+            String::from_utf8_lossy(&r.stderr)
+        );
         let j: Value = serde_json::from_slice(&r.stdout).unwrap();
         let got: Vec<&str> = j["messages"]
             .as_array()
@@ -557,7 +603,11 @@ async fn regression_teams_bug_04_timestamp_order_and_before_boundary() {
         ];
         args.extend_from_slice(extra);
         let r = run_cli(&args).await;
-        assert!(r.status.success(), "stderr={}", String::from_utf8_lossy(&r.stderr));
+        assert!(
+            r.status.success(),
+            "stderr={}",
+            String::from_utf8_lossy(&r.stderr)
+        );
         let j: Value = serde_json::from_slice(&r.stdout).unwrap();
         let got: Vec<&str> = j["messages"]
             .as_array()
@@ -565,7 +615,11 @@ async fn regression_teams_bug_04_timestamp_order_and_before_boundary() {
             .iter()
             .map(|m| m["msg_id"].as_str().unwrap())
             .collect();
-        assert_eq!(got, vec!["a-before", "b-exact", "b-kst", "c-001"], "args={args:?}");
+        assert_eq!(
+            got,
+            vec!["a-before", "b-exact", "b-kst", "c-001"],
+            "args={args:?}"
+        );
     }
 
     // Regression control: re-running read does not duplicate DB rows or search hits
@@ -574,7 +628,11 @@ async fn regression_teams_bug_04_timestamp_order_and_before_boundary() {
     let search_out = run_cli(&["search", "midnight", "--json"]).await;
     assert!(search_out.status.success());
     let sj: Value = serde_json::from_slice(&search_out.stdout).unwrap();
-    assert_eq!(sj["hits"].as_array().unwrap().len(), 3, "no duplicate search hits: {sj}");
+    assert_eq!(
+        sj["hits"].as_array().unwrap().len(),
+        3,
+        "no duplicate search hits: {sj}"
+    );
 
     // Pre-upgrade v55 DB without created_at_sort column: opening via Storage::open migrates in one transaction
     let legacy_tmp = tempfile::tempdir().unwrap();
@@ -685,7 +743,10 @@ async fn regression_teams_bug_04_timestamp_order_and_before_boundary() {
     drop(upgraded);
     let reopened = Storage::open(&legacy_db).unwrap();
     assert_eq!(
-        reopened.list_root_messages("chat:19:ts@thread.v2", 20, None).unwrap().len(),
+        reopened
+            .list_root_messages("chat:19:ts@thread.v2", 20, None)
+            .unwrap()
+            .len(),
         5
     );
 
@@ -896,17 +957,24 @@ async fn regression_teams_bug_03_history_cursor_no_gap() {
     let db1_path = tmp1.path().join("data").join("me-user-1").join("cache.db");
     let cursor_before_fail = {
         let st = Storage::open(&db1_path).unwrap();
-        st.get_sync_cursor("history:chat:19:pag@thread.v2").unwrap().unwrap()
+        st.get_sync_cursor("history:chat:19:pag@thread.v2")
+            .unwrap()
+            .unwrap()
     };
     *state.fail_latest.write().unwrap() = true;
     let fail_res = run_cli(&tmp1, &["read", "PagChat", "--limit", "3", "--json"]).await;
     assert!(!fail_res.status.success());
     let cursor_after_fail = {
         let st = Storage::open(&db1_path).unwrap();
-        st.get_sync_cursor("history:chat:19:pag@thread.v2").unwrap().unwrap()
+        st.get_sync_cursor("history:chat:19:pag@thread.v2")
+            .unwrap()
+            .unwrap()
     };
     assert_eq!(cursor_after_fail.delta_link, cursor_before_fail.delta_link);
-    assert_eq!(cursor_after_fail.oldest_msg_ts, cursor_before_fail.oldest_msg_ts);
+    assert_eq!(
+        cursor_after_fail.oldest_msg_ts,
+        cursor_before_fail.oldest_msg_ts
+    );
     *state.fail_latest.write().unwrap() = false;
 
     // Now m11..m15 arrive and user reads small latest window (limit 3)
@@ -922,29 +990,55 @@ async fn regression_teams_bug_03_history_cursor_no_gap() {
     );
 
     // First --before m13 --limit 5 MUST return m08..m12 with m11 and m12 each included once
-    let first_before =
-        parse_ids(&run_cli(&tmp1, &["read", "PagChat", "--before", "m13", "--limit", "5", "--json"]).await);
+    let first_before = parse_ids(
+        &run_cli(
+            &tmp1,
+            &[
+                "read", "PagChat", "--before", "m13", "--limit", "5", "--json",
+            ],
+        )
+        .await,
+    );
     assert_eq!(
         first_before,
         vec!["m08", "m09", "m10", "m11", "m12"],
         "first --before m13 must not skip m11..m12"
     );
     // Second call returns the exact same window
-    let second_before =
-        parse_ids(&run_cli(&tmp1, &["read", "PagChat", "--before", "m13", "--limit", "5", "--json"]).await);
+    let second_before = parse_ids(
+        &run_cli(
+            &tmp1,
+            &[
+                "read", "PagChat", "--before", "m13", "--limit", "5", "--json",
+            ],
+        )
+        .await,
+    );
     assert_eq!(second_before, vec!["m08", "m09", "m10", "m11", "m12"]);
 
     // Case 2: Disconnected cursor (cursor stuck at m08 while DB has m08..m10 + m13..m15) -> recovers m08..m12 on first call
     let tmp_disc = tempfile::tempdir().unwrap();
     *state.messages.write().unwrap() = (1..=10).map(|i| (format!("m{i:02}"), mk_ts(i))).collect();
-    assert!(run_cli(&tmp_disc, &["chats", "--json"]).await.status.success());
+    assert!(run_cli(&tmp_disc, &["chats", "--json"])
+        .await
+        .status
+        .success());
     assert_eq!(
         parse_ids(&run_cli(&tmp_disc, &["read", "PagChat", "--limit", "3", "--json"]).await),
         vec!["m08", "m09", "m10"]
     );
     let saved_stale_cursor = {
-        let st = Storage::open(&tmp_disc.path().join("data").join("me-user-1").join("cache.db")).unwrap();
-        st.get_sync_cursor("history:chat:19:pag@thread.v2").unwrap().unwrap()
+        let st = Storage::open(
+            &tmp_disc
+                .path()
+                .join("data")
+                .join("me-user-1")
+                .join("cache.db"),
+        )
+        .unwrap();
+        st.get_sync_cursor("history:chat:19:pag@thread.v2")
+            .unwrap()
+            .unwrap()
     };
     {
         let mut msgs = state.messages.write().unwrap();
@@ -958,11 +1052,25 @@ async fn regression_teams_bug_03_history_cursor_no_gap() {
     );
     // Force stale cursor back to after:m08 to test disconnected cursor recovery directly
     {
-        let st = Storage::open(&tmp_disc.path().join("data").join("me-user-1").join("cache.db")).unwrap();
+        let st = Storage::open(
+            &tmp_disc
+                .path()
+                .join("data")
+                .join("me-user-1")
+                .join("cache.db"),
+        )
+        .unwrap();
         st.save_sync_cursor(&saved_stale_cursor).unwrap();
     }
-    let recovered =
-        parse_ids(&run_cli(&tmp_disc, &["read", "PagChat", "--before", "m13", "--limit", "5", "--json"]).await);
+    let recovered = parse_ids(
+        &run_cli(
+            &tmp_disc,
+            &[
+                "read", "PagChat", "--before", "m13", "--limit", "5", "--json",
+            ],
+        )
+        .await,
+    );
     assert_eq!(
         recovered,
         vec!["m08", "m09", "m10", "m11", "m12"],
@@ -977,8 +1085,15 @@ async fn regression_teams_bug_03_history_cursor_no_gap() {
         vec!["m13", "m14", "m15"]
     );
     state.requests.write().unwrap().clear();
-    let ctl_before =
-        parse_ids(&run_cli(&tmp2, &["read", "PagChat", "--before", "m13", "--limit", "5", "--json"]).await);
+    let ctl_before = parse_ids(
+        &run_cli(
+            &tmp2,
+            &[
+                "read", "PagChat", "--before", "m13", "--limit", "5", "--json",
+            ],
+        )
+        .await,
+    );
     assert_eq!(ctl_before, vec!["m08", "m09", "m10", "m11", "m12"]);
     let reqs = state.requests.read().unwrap().clone();
     assert!(
@@ -993,13 +1108,18 @@ async fn regression_teams_bug_03_history_cursor_no_gap() {
     // TEAMS-27: a plain read sees only the newest page. It must not pull a cursor that a
     // `--before` walk already moved deeper back up to that page, nor undo EOF.
     let history_cursor = |tmp: &TempDir| {
-        let st = Storage::open(&tmp.path().join("data").join("me-user-1").join("cache.db")).unwrap();
-        st.get_sync_cursor("history:chat:19:pag@thread.v2").unwrap().unwrap()
+        let st =
+            Storage::open(&tmp.path().join("data").join("me-user-1").join("cache.db")).unwrap();
+        st.get_sync_cursor("history:chat:19:pag@thread.v2")
+            .unwrap()
+            .unwrap()
     };
     // tmp2 read m13..m15 (pages of 3) and walked `--before m13` once: the cursor is at m07.
     let deep = history_cursor(&tmp2);
     assert!(
-        deep.delta_link.as_deref().is_some_and(|l| l.contains("$skiptoken=after:m07")),
+        deep.delta_link
+            .as_deref()
+            .is_some_and(|l| l.contains("$skiptoken=after:m07")),
         "unexpected mid-history cursor: {deep:?}"
     );
     assert_eq!(
@@ -1007,19 +1127,31 @@ async fn regression_teams_bug_03_history_cursor_no_gap() {
         vec!["m13", "m14", "m15"]
     );
     let after_plain = history_cursor(&tmp2);
-    assert_eq!(after_plain.delta_link, deep.delta_link, "plain read replaced a deeper cursor");
+    assert_eq!(
+        after_plain.delta_link, deep.delta_link,
+        "plain read replaced a deeper cursor"
+    );
     assert_eq!(after_plain.oldest_msg_ts, deep.oldest_msg_ts);
 
     // The walk resumes at the deep cursor instead of re-walking from the newest page.
     state.requests.write().unwrap().clear();
     assert_eq!(
-        parse_ids(&run_cli(&tmp2, &["read", "PagChat", "--before", "m07", "--limit", "5", "--json"]).await),
+        parse_ids(
+            &run_cli(
+                &tmp2,
+                &["read", "PagChat", "--before", "m07", "--limit", "5", "--json"]
+            )
+            .await
+        ),
         vec!["m02", "m03", "m04", "m05", "m06"]
     );
     let reqs = state.requests.read().unwrap().clone();
     assert!(
-        reqs.first().is_some_and(|q| q.contains("$skiptoken=after:m07"))
-            && reqs.iter().all(|q| q.contains("$skiptoken=") && !q.contains("after:m13")),
+        reqs.first()
+            .is_some_and(|q| q.contains("$skiptoken=after:m07"))
+            && reqs
+                .iter()
+                .all(|q| q.contains("$skiptoken=") && !q.contains("after:m13")),
         "walk must resume at the deep cursor: {reqs:?}"
     );
 
@@ -1029,7 +1161,10 @@ async fn regression_teams_bug_03_history_cursor_no_gap() {
         parse_ids(&run_cli(&tmp2, &["read", "PagChat", "--limit", "3", "--json"]).await),
         vec!["m13", "m14", "m15"]
     );
-    assert!(history_cursor(&tmp2).is_history_eof(), "plain read undid EOF");
+    assert!(
+        history_cursor(&tmp2).is_history_eof(),
+        "plain read undid EOF"
+    );
 
     server.abort();
 }
@@ -1260,24 +1395,56 @@ async fn regression_teams_bug_12_cache_sufficiency_and_null_topic() {
 
     // Case A: 2 cached messages, 5 on server, --cached --limit 5 -> hits Graph and returns 5
     let tmp_a = tempfile::tempdir().unwrap();
-    assert!(run_cli(&tmp_a, &["chats", "--json"], None).await.status.success());
-    let r2 = run_cli(&tmp_a, &["read", "InitialTopic", "--limit", "2", "--json"], None).await;
+    assert!(run_cli(&tmp_a, &["chats", "--json"], None)
+        .await
+        .status
+        .success());
+    let r2 = run_cli(
+        &tmp_a,
+        &["read", "InitialTopic", "--limit", "2", "--json"],
+        None,
+    )
+    .await;
     assert!(r2.status.success());
     let j2: Value = serde_json::from_slice(&r2.stdout).unwrap();
     assert_eq!(j2["messages"].as_array().unwrap().len(), 2);
 
     // Control: --offline with insufficient cache makes 0 Graph requests
     state.requests.write().unwrap().clear();
-    let r_off = run_cli(&tmp_a, &["read", "InitialTopic", "--offline", "--limit", "5", "--json"], None).await;
+    let r_off = run_cli(
+        &tmp_a,
+        &[
+            "read",
+            "InitialTopic",
+            "--offline",
+            "--limit",
+            "5",
+            "--json",
+        ],
+        None,
+    )
+    .await;
     assert!(r_off.status.success());
     let j_off: Value = serde_json::from_slice(&r_off.stdout).unwrap();
     assert_eq!(j_off["messages"].as_array().unwrap().len(), 2);
-    assert!(state.requests.read().unwrap().is_empty(), "--offline must make 0 Graph requests");
+    assert!(
+        state.requests.read().unwrap().is_empty(),
+        "--offline must make 0 Graph requests"
+    );
 
     // Now --cached --limit 5 must fall back to Graph and return 5
     state.requests.write().unwrap().clear();
-    let r5 = run_cli(&tmp_a, &["read", "InitialTopic", "--cached", "--limit", "5", "--json"], None).await;
-    assert!(r5.status.success(), "stderr={}", String::from_utf8_lossy(&r5.stderr));
+    let r5 = run_cli(
+        &tmp_a,
+        &["read", "InitialTopic", "--cached", "--limit", "5", "--json"],
+        None,
+    )
+    .await;
+    assert!(
+        r5.status.success(),
+        "stderr={}",
+        String::from_utf8_lossy(&r5.stderr)
+    );
     let j5: Value = serde_json::from_slice(&r5.stdout).unwrap();
     assert_eq!(
         j5["messages"].as_array().unwrap().len(),
@@ -1300,10 +1467,20 @@ async fn regression_teams_bug_12_cache_sufficiency_and_null_topic() {
         "2nd chats within TTL after EOF must make 0 Graph requests, got: {:?}",
         *state.requests.read().unwrap()
     );
-    let m1 = run_cli(&tmp_b, &["read", "InitialTopic", "--limit", "30", "--json"], Some("60")).await;
+    let m1 = run_cli(
+        &tmp_b,
+        &["read", "InitialTopic", "--limit", "30", "--json"],
+        Some("60"),
+    )
+    .await;
     assert!(m1.status.success());
     state.requests.write().unwrap().clear();
-    let m2 = run_cli(&tmp_b, &["read", "InitialTopic", "--limit", "30", "--json"], Some("60")).await;
+    let m2 = run_cli(
+        &tmp_b,
+        &["read", "InitialTopic", "--limit", "30", "--json"],
+        Some("60"),
+    )
+    .await;
     assert!(m2.status.success());
     assert!(
         state.requests.read().unwrap().is_empty(),
@@ -1311,7 +1488,19 @@ async fn regression_teams_bug_12_cache_sufficiency_and_null_topic() {
         *state.requests.read().unwrap()
     );
     // Also --cached after EOF makes 0 requests
-    let m3 = run_cli(&tmp_b, &["read", "InitialTopic", "--cached", "--limit", "30", "--json"], None).await;
+    let m3 = run_cli(
+        &tmp_b,
+        &[
+            "read",
+            "InitialTopic",
+            "--cached",
+            "--limit",
+            "30",
+            "--json",
+        ],
+        None,
+    )
+    .await;
     assert!(m3.status.success());
     assert!(
         state.requests.read().unwrap().is_empty(),
@@ -1321,11 +1510,17 @@ async fn regression_teams_bug_12_cache_sufficiency_and_null_topic() {
     // Case C: Partial chat response omitting `topic` preserves stored topic; explicit `topic: null` clears it
     let tmp_c = tempfile::tempdir().unwrap();
     *state.topic_mode.write().unwrap() = TopicMode::Present;
-    assert!(run_cli(&tmp_c, &["chats", "--refresh", "--json"], None).await.status.success());
+    assert!(run_cli(&tmp_c, &["chats", "--refresh", "--json"], None)
+        .await
+        .status
+        .success());
 
     // Partial response omitting `topic` must NOT clear existing topic
     *state.topic_mode.write().unwrap() = TopicMode::OmittedPartial;
-    assert!(run_cli(&tmp_c, &["chats", "--refresh", "--json"], None).await.status.success());
+    assert!(run_cli(&tmp_c, &["chats", "--refresh", "--json"], None)
+        .await
+        .status
+        .success());
     let after_partial = run_cli(&tmp_c, &["chats", "--cached", "--json"], None).await;
     assert!(after_partial.status.success());
     let jp: Value = serde_json::from_slice(&after_partial.stdout).unwrap();
@@ -1342,7 +1537,10 @@ async fn regression_teams_bug_12_cache_sufficiency_and_null_topic() {
 
     // Full response with explicit `topic: null` MUST clear SQLite topic to NULL
     *state.topic_mode.write().unwrap() = TopicMode::ExplicitNull;
-    assert!(run_cli(&tmp_c, &["chats", "--refresh", "--json"], None).await.status.success());
+    assert!(run_cli(&tmp_c, &["chats", "--refresh", "--json"], None)
+        .await
+        .status
+        .success());
     let after_null = run_cli(&tmp_c, &["chats", "--cached", "--json"], None).await;
     assert!(after_null.status.success());
     let jn: Value = serde_json::from_slice(&after_null.stdout).unwrap();

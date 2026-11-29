@@ -571,7 +571,9 @@ pub enum Command {
         json: bool,
     },
     /// Edit a message you sent
-    #[command(after_help = "Channel edits require delegated ChannelMessage.ReadWrite (or legacy Group.ReadWrite.All). Chat edits require delegated Chat.ReadWrite. Graph reports permission and policy denials as errors.")]
+    #[command(
+        after_help = "Channel edits require delegated ChannelMessage.ReadWrite (or legacy Group.ReadWrite.All). Chat edits require delegated Chat.ReadWrite. Graph reports permission and policy denials as errors."
+    )]
     Edit {
         target: String,
         msg_id: String,
@@ -668,7 +670,10 @@ pub enum Command {
     },
     /// Get or set your presence status
     Presence {
-        #[arg(long, value_name = "Available|Busy|DoNotDisturb|BeRightBack|Away|Reset")]
+        #[arg(
+            long,
+            value_name = "Available|Busy|DoNotDisturb|BeRightBack|Away|Reset"
+        )]
         set: Option<String>,
         #[arg(long)]
         activity: Option<String>,
@@ -818,4 +823,3 @@ impl Command {
         }
     }
 }
-

@@ -3,7 +3,9 @@
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
-use crate::img_preview::{self, RenderedTerminalImage, TerminalGraphicsCaps, TerminalImageProtocol};
+use crate::img_preview::{
+    self, RenderedTerminalImage, TerminalGraphicsCaps, TerminalImageProtocol,
+};
 use crate::models::AttachmentInfo;
 
 use super::super::overlays::image_preview::PreviewTarget;

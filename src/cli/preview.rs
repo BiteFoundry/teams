@@ -14,9 +14,7 @@ use crate::{
 };
 
 use super::{
-    conversations::resolve_target,
-    history::find_message_with_fallback,
-    runtime::open_runtime,
+    conversations::resolve_target, history::find_message_with_fallback, runtime::open_runtime,
 };
 
 pub(crate) fn default_preview_dimensions(cols: Option<u16>, rows: Option<u16>) -> (u16, u16) {
@@ -62,8 +60,8 @@ pub(super) fn cmd_preview_local_file(
     if !path.exists() || !path.is_file() {
         bail!("Image file not found: {}", path.display());
     }
-    let bytes =
-        std::fs::read(path).with_context(|| format!("Failed to read image file: {}", path.display()))?;
+    let bytes = std::fs::read(path)
+        .with_context(|| format!("Failed to read image file: {}", path.display()))?;
     let (c, r) = default_preview_dimensions(cols, rows);
     let rendered = img_preview::render_ansi_stdout_with_pref(&bytes, c, r, effective_pref)?;
     print_rendered_preview(&rendered)
@@ -97,7 +95,6 @@ pub(super) async fn cmd_preview_teams(
     let rendered = img_preview::render_ansi_stdout_with_pref(&bytes, c, r, effective_pref)?;
     print_rendered_preview(&rendered)
 }
-
 
 pub(crate) fn select_teams_attachment(
     msg: &MessageItem,

@@ -302,7 +302,9 @@ fn try_fast_path_plain_or_empty(
         if !html.contains('&') {
             return Some(Arc::from(parse_plain_markdown_blocks(html)));
         }
-        return Some(Arc::from(parse_plain_with_entities_preserving_newlines(html)));
+        return Some(Arc::from(parse_plain_with_entities_preserving_newlines(
+            html,
+        )));
     }
     None
 }
@@ -321,12 +323,31 @@ pub fn parse_plain_markdown_blocks(input: &str) -> Vec<RichBlock> {
 
     enum ActiveBlock {
         Paragraph(Vec<RichSpan>),
-        Heading { level: u8, spans: Vec<RichSpan> },
+        Heading {
+            level: u8,
+            spans: Vec<RichSpan>,
+        },
         Quote(Vec<RichSpan>),
-        Code { lang: Option<String>, code: String },
-        UnorderedList { items: Vec<Vec<RichSpan>>, current: Option<Vec<RichSpan>> },
-        OrderedList { next_num: u64, spans: Vec<RichSpan>, current: Option<Vec<RichSpan>>, emitted: usize },
-        Table { spans: Vec<RichSpan>, rows: usize, in_head: bool, cell_idx: usize },
+        Code {
+            lang: Option<String>,
+            code: String,
+        },
+        UnorderedList {
+            items: Vec<Vec<RichSpan>>,
+            current: Option<Vec<RichSpan>>,
+        },
+        OrderedList {
+            next_num: u64,
+            spans: Vec<RichSpan>,
+            current: Option<Vec<RichSpan>>,
+            emitted: usize,
+        },
+        Table {
+            spans: Vec<RichSpan>,
+            rows: usize,
+            in_head: bool,
+            cell_idx: usize,
+        },
     }
 
     let push_span = |buf: &mut Vec<RichSpan>, text: &str, style: &TextStyleFlags| {
@@ -429,12 +450,18 @@ pub fn parse_plain_markdown_blocks(input: &str) -> Vec<RichBlock> {
             MdEvent::Start(tag) => match tag {
                 MdTag::Paragraph => match active.as_mut() {
                     Some(ActiveBlock::Quote(spans)) => {
-                        if !spans.is_empty() && !spans.last().is_some_and(|s| s.text.ends_with('\n')) {
+                        if !spans.is_empty()
+                            && !spans.last().is_some_and(|s| s.text.ends_with('\n'))
+                        {
                             push_span(spans, "\n", &default_style);
                         }
                     }
-                    Some(ActiveBlock::UnorderedList { current: Some(cur), .. })
-                    | Some(ActiveBlock::OrderedList { current: Some(cur), .. }) => {
+                    Some(ActiveBlock::UnorderedList {
+                        current: Some(cur), ..
+                    })
+                    | Some(ActiveBlock::OrderedList {
+                        current: Some(cur), ..
+                    }) => {
                         if !cur.is_empty() && !cur.last().is_some_and(|s| s.text.ends_with('\n')) {
                             push_span(cur, "\n", &default_style);
                         }
@@ -499,13 +526,19 @@ pub fn parse_plain_markdown_blocks(input: &str) -> Vec<RichBlock> {
                 MdTag::Item => {
                     if !nested_lists.is_empty() {
                         let target = match active.as_mut() {
-                            Some(ActiveBlock::UnorderedList { current: Some(cur), .. })
-                            | Some(ActiveBlock::OrderedList { current: Some(cur), .. })
+                            Some(ActiveBlock::UnorderedList {
+                                current: Some(cur), ..
+                            })
+                            | Some(ActiveBlock::OrderedList {
+                                current: Some(cur), ..
+                            })
                             | Some(ActiveBlock::Quote(cur)) => Some(cur),
                             _ => None,
                         };
                         if let Some(cur) = target {
-                            if !cur.is_empty() && !cur.last().is_some_and(|s| s.text.ends_with('\n')) {
+                            if !cur.is_empty()
+                                && !cur.last().is_some_and(|s| s.text.ends_with('\n'))
+                            {
                                 push_span(cur, "\n", &default_style);
                             }
                             let indent = "  ".repeat(nested_lists.len());
@@ -724,8 +757,12 @@ pub fn parse_plain_markdown_blocks(input: &str) -> Vec<RichBlock> {
                         | Some(ActiveBlock::Heading { spans: s, .. })
                         | Some(ActiveBlock::Quote(s))
                         | Some(ActiveBlock::Table { spans: s, .. }) => Some(s),
-                        Some(ActiveBlock::UnorderedList { current: Some(s), .. })
-                        | Some(ActiveBlock::OrderedList { current: Some(s), .. }) => Some(s),
+                        Some(ActiveBlock::UnorderedList {
+                            current: Some(s), ..
+                        })
+                        | Some(ActiveBlock::OrderedList {
+                            current: Some(s), ..
+                        }) => Some(s),
                         _ => None,
                     };
                     if let Some(buf) = target {
@@ -745,8 +782,12 @@ pub fn parse_plain_markdown_blocks(input: &str) -> Vec<RichBlock> {
                     | Some(ActiveBlock::Heading { spans: s, .. })
                     | Some(ActiveBlock::Quote(s))
                     | Some(ActiveBlock::Table { spans: s, .. }) => Some(s),
-                    Some(ActiveBlock::UnorderedList { current: Some(s), .. })
-                    | Some(ActiveBlock::OrderedList { current: Some(s), .. }) => Some(s),
+                    Some(ActiveBlock::UnorderedList {
+                        current: Some(s), ..
+                    })
+                    | Some(ActiveBlock::OrderedList {
+                        current: Some(s), ..
+                    }) => Some(s),
                     _ => None,
                 };
                 if let Some(buf) = target {
@@ -758,8 +799,12 @@ pub fn parse_plain_markdown_blocks(input: &str) -> Vec<RichBlock> {
                     Some(ActiveBlock::Paragraph(s))
                     | Some(ActiveBlock::Heading { spans: s, .. })
                     | Some(ActiveBlock::Quote(s)) => Some(s),
-                    Some(ActiveBlock::UnorderedList { current: Some(s), .. })
-                    | Some(ActiveBlock::OrderedList { current: Some(s), .. }) => Some(s),
+                    Some(ActiveBlock::UnorderedList {
+                        current: Some(s), ..
+                    })
+                    | Some(ActiveBlock::OrderedList {
+                        current: Some(s), ..
+                    }) => Some(s),
                     _ => None,
                 };
                 if let Some(buf) = target {
@@ -769,8 +814,12 @@ pub fn parse_plain_markdown_blocks(input: &str) -> Vec<RichBlock> {
             MdEvent::TaskListMarker(checked) => {
                 let style = style_stack.last().unwrap_or(&default_style);
                 let target = match active.as_mut() {
-                    Some(ActiveBlock::UnorderedList { current: Some(s), .. })
-                    | Some(ActiveBlock::OrderedList { current: Some(s), .. })
+                    Some(ActiveBlock::UnorderedList {
+                        current: Some(s), ..
+                    })
+                    | Some(ActiveBlock::OrderedList {
+                        current: Some(s), ..
+                    })
                     | Some(ActiveBlock::Quote(s))
                     | Some(ActiveBlock::Paragraph(s)) => Some(s),
                     _ => None,
@@ -1020,7 +1069,10 @@ pub fn blocks_to_markdown(blocks: &[RichBlock]) -> String {
             }
             RichBlock::CodeBlock { lang, code } => {
                 let lang_str = lang.as_deref().unwrap_or("");
-                parts.push(format!("```{lang_str}\n{}\n```", code.trim_end_matches('\n')));
+                parts.push(format!(
+                    "```{lang_str}\n{}\n```",
+                    code.trim_end_matches('\n')
+                ));
             }
             RichBlock::BulletList(items) => {
                 let mut lines = Vec::new();
@@ -1266,10 +1318,9 @@ impl<'a> ParserContext<'a> {
             }
             "hr" => {
                 self.flush_paragraph();
-                self.blocks
-                    .push(RichBlock::Paragraph(vec![RichSpan::plain(
-                        "────────────────────",
-                    )]));
+                self.blocks.push(RichBlock::Paragraph(vec![RichSpan::plain(
+                    "────────────────────",
+                )]));
             }
             "attachment" => {
                 self.flush_paragraph();
@@ -1367,8 +1418,7 @@ impl<'a> ParserContext<'a> {
                                         self.push_inline_text(text.text.as_ref(), style);
                                     }
                                     Node::Element(rel) => {
-                                        if is_ignored_noise_tag(rel.name())
-                                            || has_display_none(rel)
+                                        if is_ignored_noise_tag(rel.name()) || has_display_none(rel)
                                         {
                                             continue;
                                         }
@@ -1512,7 +1562,8 @@ impl<'a> ParserContext<'a> {
         }
 
         if !spans_are_blank(&table_spans) {
-            self.blocks.push(RichBlock::Paragraph(trim_spans(table_spans)));
+            self.blocks
+                .push(RichBlock::Paragraph(trim_spans(table_spans)));
         }
     }
 
@@ -1960,7 +2011,11 @@ fn spans_are_blank(spans: &[RichSpan]) -> bool {
 fn trim_spans(mut spans: Vec<RichSpan>) -> Vec<RichSpan> {
     let start_idx = spans
         .iter()
-        .position(|s| !s.text.trim_start_matches([' ', '\t', '\n', '\r']).is_empty())
+        .position(|s| {
+            !s.text
+                .trim_start_matches([' ', '\t', '\n', '\r'])
+                .is_empty()
+        })
         .unwrap_or(spans.len());
     if start_idx > 0 {
         spans.drain(..start_idx);
@@ -2203,7 +2258,10 @@ mod tests {
 
         let with_file = vec![msg_ref, sample_attachment("f1", "spec.pdf")];
         let plain_with_file = crate::parser::html_and_cards_to_plain(html, &with_file);
-        assert!(plain_with_file.contains("[Attachment: spec.pdf]"), "{plain_with_file}");
+        assert!(
+            plain_with_file.contains("[Attachment: spec.pdf]"),
+            "{plain_with_file}"
+        );
         assert!(!plain_with_file.contains("c-msg-1"), "{plain_with_file}");
 
         assert_eq!(
@@ -2255,7 +2313,10 @@ mod tests {
             "canvas-fallback",
             "hidden-div",
         ] {
-            assert!(!plain.contains(forbidden), "leaked {forbidden} in:\n{plain}");
+            assert!(
+                !plain.contains(forbidden),
+                "leaked {forbidden} in:\n{plain}"
+            );
         }
         assert!(plain.contains("Layout One"), "{plain}");
         assert!(plain.contains("Layout Two"), "{plain}");
@@ -2278,7 +2339,10 @@ mod tests {
         let md = "Line 1\nLine 2\n\n- **item**\n- `code`";
         let blocks = parse_message_blocks(md, &[], &[]);
         let plain = blocks_to_plain(&blocks);
-        assert!(plain.contains("Line 1\nLine 2"), "newline collapsed:\n{plain}");
+        assert!(
+            plain.contains("Line 1\nLine 2"),
+            "newline collapsed:\n{plain}"
+        );
         assert!(plain.contains("- item"), "{plain}");
         assert!(plain.contains("- code"), "{plain}");
         assert!(!plain.contains("**"), "raw ** leaked:\n{plain}");

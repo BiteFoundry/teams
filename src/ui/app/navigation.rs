@@ -292,7 +292,11 @@ impl AppState {
 
         let now_ts = Utc::now().to_rfc3339();
         self.active_marked_read_at = Some((new_key.clone(), now_ts.clone()));
-        if let Some(conv) = self.conversations.iter_mut().find(|c| c.conv_key == new_key) {
+        if let Some(conv) = self
+            .conversations
+            .iter_mut()
+            .find(|c| c.conv_key == new_key)
+        {
             conv.unread_count = 0;
             conv.last_read_at = Some(now_ts.clone());
             self.bump_conversations_gen();
@@ -323,7 +327,8 @@ impl AppState {
         }
 
         if need_members_fetch {
-            self.member_fetched_at.insert(new_key.clone(), Instant::now());
+            self.member_fetched_at
+                .insert(new_key.clone(), Instant::now());
         }
 
         let graph = self.graph.clone();
@@ -494,19 +499,20 @@ impl AppState {
                 return;
             };
             let check_storage = storage.clone();
-            let uncached: Vec<(String, ConversationTarget)> = tokio::task::spawn_blocking(move || {
-                targets
-                    .into_iter()
-                    .filter(|(key, _)| {
-                        check_storage
-                            .list_root_messages(key, 1, None)
-                            .map(|m| m.is_empty())
-                            .unwrap_or(false)
-                    })
-                    .collect()
-            })
-            .await
-            .unwrap_or_default();
+            let uncached: Vec<(String, ConversationTarget)> =
+                tokio::task::spawn_blocking(move || {
+                    targets
+                        .into_iter()
+                        .filter(|(key, _)| {
+                            check_storage
+                                .list_root_messages(key, 1, None)
+                                .map(|m| m.is_empty())
+                                .unwrap_or(false)
+                        })
+                        .collect()
+                })
+                .await
+                .unwrap_or_default();
 
             if uncached.is_empty() {
                 return;
@@ -557,10 +563,7 @@ impl AppState {
                                     let _ = storage.upsert_messages(&msgs);
                                 }
                                 let _ = sync::save_initial_history_cursor_if_absent(
-                                    &storage,
-                                    &conv_key,
-                                    &msgs,
-                                    next_link,
+                                    &storage, &conv_key, &msgs, next_link,
                                 );
                             })
                             .await;

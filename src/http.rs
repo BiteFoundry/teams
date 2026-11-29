@@ -45,7 +45,9 @@ pub(crate) fn ca_sources() -> Vec<CaSource> {
     ca_sources_with(&|name| std::env::var_os(name))
 }
 
-fn client_builder_with(lookup: &dyn Fn(&str) -> Option<OsString>) -> Result<reqwest::ClientBuilder> {
+fn client_builder_with(
+    lookup: &dyn Fn(&str) -> Option<OsString>,
+) -> Result<reqwest::ClientBuilder> {
     let mut builder = reqwest::Client::builder().user_agent(USER_AGENT);
     for source in ca_sources_with(lookup) {
         match source.outcome {
@@ -80,7 +82,9 @@ fn ca_sources_with(lookup: &dyn Fn(&str) -> Option<OsString>) -> Vec<CaSource> {
             let path = PathBuf::from(trimmed);
             let outcome = std::fs::read(&path)
                 .map_err(|e| e.to_string())
-                .and_then(|pem| reqwest::Certificate::from_pem_bundle(&pem).map_err(|e| e.to_string()))
+                .and_then(|pem| {
+                    reqwest::Certificate::from_pem_bundle(&pem).map_err(|e| e.to_string())
+                })
                 .and_then(|certs| {
                     if certs.is_empty() {
                         Err("no PEM certificate found".to_string())
@@ -97,7 +101,11 @@ fn ca_sources_with(lookup: &dyn Fn(&str) -> Option<OsString>) -> Vec<CaSource> {
 fn warn_once(message: String) {
     static SEEN: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
     let seen = SEEN.get_or_init(|| Mutex::new(HashSet::new()));
-    if seen.lock().map(|mut s| s.insert(message.clone())).unwrap_or(false) {
+    if seen
+        .lock()
+        .map(|mut s| s.insert(message.clone()))
+        .unwrap_or(false)
+    {
         eprintln!("{message}");
     }
 }
@@ -133,7 +141,10 @@ fn is_unknown_issuer(err: &(dyn std::error::Error + 'static)) -> bool {
             }
         }
         // io::Error::source() skips the error it wraps, so look inside it explicitly.
-        if let Some(inner) = e.downcast_ref::<std::io::Error>().and_then(|io| io.get_ref()) {
+        if let Some(inner) = e
+            .downcast_ref::<std::io::Error>()
+            .and_then(|io| io.get_ref())
+        {
             if is_unknown_issuer(inner) {
                 return true;
             }
@@ -181,7 +192,10 @@ mod tests {
         for path in [garbage, dir.path().join("missing.pem")] {
             let err = client_builder_with(&lookup(&[(EXTRA_CA_ENV, path.clone())])).unwrap_err();
             let msg = format!("{err:#}");
-            assert!(msg.contains(EXTRA_CA_ENV) && msg.contains(&path.display().to_string()), "{msg}");
+            assert!(
+                msg.contains(EXTRA_CA_ENV) && msg.contains(&path.display().to_string()),
+                "{msg}"
+            );
         }
     }
 
@@ -198,7 +212,10 @@ mod tests {
         assert!(ca_sources_with(&get).iter().all(|s| s.outcome.is_err()));
 
         // All set variables are additive, in precedence order.
-        let get = lookup(&[("NODE_EXTRA_CA_CERTS", fixture()), (EXTRA_CA_ENV, fixture())]);
+        let get = lookup(&[
+            ("NODE_EXTRA_CA_CERTS", fixture()),
+            (EXTRA_CA_ENV, fixture()),
+        ]);
         let vars: Vec<&str> = ca_sources_with(&get).iter().map(|s| s.var).collect();
         assert_eq!(vars, [EXTRA_CA_ENV, "NODE_EXTRA_CA_CERTS"]);
         assert!(ca_sources_with(&lookup(&[])).is_empty());
@@ -215,16 +232,27 @@ mod tests {
         }
         impl std::error::Error for Wrap {
             fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-                self.1.as_deref().map(|e| e as &(dyn std::error::Error + 'static))
+                self.1
+                    .as_deref()
+                    .map(|e| e as &(dyn std::error::Error + 'static))
             }
         }
 
         // reqwest -> hyper -> io::Error(rustls::Error), as a real handshake failure nests it.
         let tls = rustls::Error::InvalidCertificate(rustls::CertificateError::UnknownIssuer);
         let io = std::io::Error::new(std::io::ErrorKind::InvalidData, tls);
-        let chain = Wrap("error sending request".into(), Some(Box::new(Wrap("client error (Connect)".into(), Some(Box::new(io))))));
+        let chain = Wrap(
+            "error sending request".into(),
+            Some(Box::new(Wrap(
+                "client error (Connect)".into(),
+                Some(Box::new(io)),
+            ))),
+        );
         let hint = tls_trust_hint(&chain).expect("unknown issuer gets the hint");
-        assert!(hint.starts_with(TLS_UNTRUSTED_MARKER) && hint.contains(EXTRA_CA_ENV), "{hint}");
+        assert!(
+            hint.starts_with(TLS_UNTRUSTED_MARKER) && hint.contains(EXTRA_CA_ENV),
+            "{hint}"
+        );
 
         // Other certificate problems and transport errors do not.
         for other in [
@@ -232,10 +260,16 @@ mod tests {
             rustls::Error::InvalidCertificate(rustls::CertificateError::NotValidForName),
         ] {
             let io = std::io::Error::new(std::io::ErrorKind::InvalidData, other);
-            assert!(tls_trust_hint(&Wrap("error sending request".into(), Some(Box::new(io)))).is_none());
+            assert!(
+                tls_trust_hint(&Wrap("error sending request".into(), Some(Box::new(io)))).is_none()
+            );
         }
         let refused = std::io::Error::from(std::io::ErrorKind::ConnectionRefused);
-        assert!(tls_trust_hint(&Wrap("error sending request".into(), Some(Box::new(refused)))).is_none());
+        assert!(tls_trust_hint(&Wrap(
+            "error sending request".into(),
+            Some(Box::new(refused))
+        ))
+        .is_none());
         let timeout = std::io::Error::from(std::io::ErrorKind::TimedOut);
         assert!(tls_trust_hint(&timeout).is_none());
     }

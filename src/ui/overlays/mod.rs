@@ -339,9 +339,15 @@ const HELP_SECTIONS: [(&str, &[(&str, &str)]); 4] = [
             ("i / Enter", "Focus Composer / send message"),
             ("Shift+Enter / Ctrl+E", "Newline / external $EDITOR"),
             ("Ctrl+W / Alt+Bksp", "Delete word backward"),
-            ("Ctrl+V / Ctrl+Shift+X", "Paste image/text / clear pending images"),
+            (
+                "Ctrl+V / Ctrl+Shift+X",
+                "Paste image/text / clear pending images",
+            ),
             ("Alt+T / Ctrl+S", "Toggle thread target / channel subject"),
-            ("Ctrl+F / Ctrl+O / Ctrl+T", "File picker (zoxide) / path / tray"),
+            (
+                "Ctrl+F / Ctrl+O / Ctrl+T",
+                "File picker (zoxide) / path / tray",
+            ),
             ("/", "Search messages"),
         ],
     ),

@@ -1,13 +1,19 @@
 //! Soft-delete cache/export, channel thread windows, reply counts, and thread export error reporting E2E tests.
 
 use super::server::*;
-use tempfile::TempDir;
-use std::sync::{Arc, RwLock};
-use axum::{response::IntoResponse, extract::{Path, RawQuery, State}, http::StatusCode, routing::{get, post}, Json, Router};
+use axum::{
+    extract::{Path, RawQuery, State},
+    http::StatusCode,
+    response::IntoResponse,
+    routing::{get, post},
+    Json, Router,
+};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use serde_json::{json, Value};
-use tokio::net::TcpListener;
+use std::sync::{Arc, RwLock};
 use teams_cli::{mcp, models::MessageItem, storage::Storage};
+use tempfile::TempDir;
+use tokio::net::TcpListener;
 
 #[tokio::test]
 async fn regression_teams_bug_06_soft_delete_cache_and_export() {
@@ -179,7 +185,11 @@ async fn regression_teams_bug_06_soft_delete_cache_and_export() {
 
     // Populate cache via read
     let out = run_cli(&["read", "CoreEng/General", "--json"]).await;
-    assert!(out.status.success(), "stderr={}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "stderr={}",
+        String::from_utf8_lossy(&out.stderr)
+    );
 
     // Control 1: server error on delete keeps original message and search hit intact
     *state.fail_delete.write().unwrap() = true;
@@ -193,10 +203,15 @@ async fn regression_teams_bug_06_soft_delete_cache_and_export() {
     // Now succeed delete
     *state.fail_delete.write().unwrap() = false;
     let del_out = run_cli(&["delete", "CoreEng/General", "m-del", "--yes", "--json"]).await;
-    assert!(del_out.status.success(), "stderr={}", String::from_utf8_lossy(&del_out.stderr));
+    assert!(
+        del_out.status.success(),
+        "stderr={}",
+        String::from_utf8_lossy(&del_out.stderr)
+    );
 
     // Offline read (JSON --full): deleted=true, IDs & created_at preserved, metadata cleared
-    let read_json_out = run_cli(&["read", "CoreEng/General", "--offline", "--json", "--full"]).await;
+    let read_json_out =
+        run_cli(&["read", "CoreEng/General", "--offline", "--json", "--full"]).await;
     assert!(read_json_out.status.success());
     let rj: Value = serde_json::from_slice(&read_json_out.stdout).unwrap();
     let del_msg = rj["messages"]
@@ -208,10 +223,22 @@ async fn regression_teams_bug_06_soft_delete_cache_and_export() {
     assert_eq!(del_msg["deleted"], true);
     assert_eq!(del_msg["created_at"], "2026-11-21T09:00:02.000Z");
     assert_eq!(del_msg["body_plain"], "(deleted message)");
-    assert!(del_msg["subject"].is_null(), "subject must be cleared: {del_msg}");
-    assert!(del_msg["attachments"].as_array().unwrap().is_empty(), "attachments must be cleared: {del_msg}");
-    assert!(del_msg["mentions"].as_array().unwrap().is_empty(), "mentions must be cleared: {del_msg}");
-    assert!(del_msg["reactions"].as_array().unwrap().is_empty(), "reactions must be cleared: {del_msg}");
+    assert!(
+        del_msg["subject"].is_null(),
+        "subject must be cleared: {del_msg}"
+    );
+    assert!(
+        del_msg["attachments"].as_array().unwrap().is_empty(),
+        "attachments must be cleared: {del_msg}"
+    );
+    assert!(
+        del_msg["mentions"].as_array().unwrap().is_empty(),
+        "mentions must be cleared: {del_msg}"
+    );
+    assert!(
+        del_msg["reactions"].as_array().unwrap().is_empty(),
+        "reactions must be cleared: {del_msg}"
+    );
 
     // Offline read (text): has "(deleted message)" and no old subject/file/reaction
     let read_txt_out = run_cli(&["read", "CoreEng/General", "--offline"]).await;
@@ -238,7 +265,11 @@ async fn regression_teams_bug_06_soft_delete_cache_and_export() {
         md_path.to_str().unwrap(),
     ])
     .await;
-    assert!(exp_out.status.success(), "stderr={}", String::from_utf8_lossy(&exp_out.stderr));
+    assert!(
+        exp_out.status.success(),
+        "stderr={}",
+        String::from_utf8_lossy(&exp_out.stderr)
+    );
     let md_text = std::fs::read_to_string(&md_path).unwrap();
     assert!(md_text.contains("(deleted message)"), "{md_text}");
     assert!(!md_text.contains("Confidential Subject"), "{md_text}");
@@ -260,7 +291,11 @@ async fn regression_teams_bug_06_soft_delete_cache_and_export() {
 
     // Legacy pre-upgrade deleted row in SQLite (deleted=1 with stale subject/attachments/reactions)
     let db_path = data_dir.join("me-user-1").join("cache.db");
-    assert!(db_path.exists(), "expected user cache db at {}", db_path.display());
+    assert!(
+        db_path.exists(),
+        "expected user cache db at {}",
+        db_path.display()
+    );
     let storage = Storage::open(&db_path).unwrap();
     {
         let conn = storage.conn().lock().unwrap();
@@ -292,7 +327,10 @@ async fn regression_teams_bug_06_soft_delete_cache_and_export() {
         .find(|l| l.contains("m-legacy-del"))
         .expect("legacy deleted line present");
     assert!(legacy_line.contains("(deleted message)"), "{legacy_line}");
-    assert!(!legacy_line.contains("Legacy Stale Subject"), "{legacy_line}");
+    assert!(
+        !legacy_line.contains("Legacy Stale Subject"),
+        "{legacy_line}"
+    );
     assert!(!legacy_line.contains("legacy-file.pdf"), "{legacy_line}");
     assert!(!legacy_line.contains("👍"), "{legacy_line}");
 
@@ -311,7 +349,11 @@ async fn regression_teams_bug_06_soft_delete_cache_and_export() {
     let legacy_md = std::fs::read_to_string(&legacy_md_path).unwrap();
     assert!(!legacy_md.contains("Legacy Stale Subject"), "{legacy_md}");
     assert!(!legacy_md.contains("legacy-file.pdf"), "{legacy_md}");
-    assert_eq!(legacy_md.matches("(deleted message)").count(), 2, "{legacy_md}");
+    assert_eq!(
+        legacy_md.matches("(deleted message)").count(),
+        2,
+        "{legacy_md}"
+    );
 
     server.abort();
 }
@@ -477,8 +519,22 @@ async fn regression_teams_bug_16_read_thread_before_conflict() {
 
     // Both flag orders must exit with code 2, 0 Graph requests, and mention both --thread and --before in stderr
     for bad_args in [
-        &["read", "CoreEng/General", "--thread", "root-1", "--before", "2026-11-21"][..],
-        &["read", "CoreEng/General", "--before", "2026-11-21", "--thread", "root-1"][..],
+        &[
+            "read",
+            "CoreEng/General",
+            "--thread",
+            "root-1",
+            "--before",
+            "2026-11-21",
+        ][..],
+        &[
+            "read",
+            "CoreEng/General",
+            "--before",
+            "2026-11-21",
+            "--thread",
+            "root-1",
+        ][..],
     ] {
         let out = run_cli(bad_args).await;
         assert_eq!(
@@ -510,7 +566,14 @@ async fn regression_teams_bug_16_read_thread_before_conflict() {
     );
 
     // Regression controls: --before alone and --thread alone both succeed
-    let before_only = run_cli(&["read", "CoreEng/General", "--before", "2026-11-21", "--json"]).await;
+    let before_only = run_cli(&[
+        "read",
+        "CoreEng/General",
+        "--before",
+        "2026-11-21",
+        "--json",
+    ])
+    .await;
     assert!(
         before_only.status.success(),
         "stderr={}",
@@ -706,8 +769,23 @@ async fn regression_teams_bug_18_thread_window_reply_count() {
     let tmp = tempfile::tempdir().unwrap();
 
     // limit 2 -> truncated: reply_count null, returned 2, has_more true
-    let out2 = run_cli(&tmp, &["thread", "Engineering/General", "root-1", "--limit", "2", "--json"]).await;
-    assert!(out2.status.success(), "stderr={}", String::from_utf8_lossy(&out2.stderr));
+    let out2 = run_cli(
+        &tmp,
+        &[
+            "thread",
+            "Engineering/General",
+            "root-1",
+            "--limit",
+            "2",
+            "--json",
+        ],
+    )
+    .await;
+    assert!(
+        out2.status.success(),
+        "stderr={}",
+        String::from_utf8_lossy(&out2.stderr)
+    );
     let j2: Value = serde_json::from_slice(&out2.stdout).unwrap();
     assert!(j2["thread"]["root"]["reply_count"].is_null(), "{j2}");
     assert_eq!(j2["thread"]["returned"], 2);
@@ -717,8 +795,23 @@ async fn regression_teams_bug_18_thread_window_reply_count() {
 
     // limit 3 and limit 50 -> complete: reply_count 3, has_more false
     for lim in ["3", "50"] {
-        let out = run_cli(&tmp, &["thread", "Engineering/General", "root-1", "--limit", lim, "--json"]).await;
-        assert!(out.status.success(), "stderr={}", String::from_utf8_lossy(&out.stderr));
+        let out = run_cli(
+            &tmp,
+            &[
+                "thread",
+                "Engineering/General",
+                "root-1",
+                "--limit",
+                lim,
+                "--json",
+            ],
+        )
+        .await;
+        assert!(
+            out.status.success(),
+            "stderr={}",
+            String::from_utf8_lossy(&out.stderr)
+        );
         let j: Value = serde_json::from_slice(&out.stdout).unwrap();
         assert_eq!(j["thread"]["root"]["reply_count"], 3, "limit={lim} {j}");
         assert_eq!(j["thread"]["returned"], 3);
@@ -761,10 +854,22 @@ async fn regression_teams_bug_18_thread_window_reply_count() {
     }
     let off_synced = run_cli(
         &tmp,
-        &["thread", "Engineering/General", "root-1", "--offline", "--limit", "50", "--json"],
+        &[
+            "thread",
+            "Engineering/General",
+            "root-1",
+            "--offline",
+            "--limit",
+            "50",
+            "--json",
+        ],
     )
     .await;
-    assert!(off_synced.status.success(), "stderr={}", String::from_utf8_lossy(&off_synced.stderr));
+    assert!(
+        off_synced.status.success(),
+        "stderr={}",
+        String::from_utf8_lossy(&off_synced.stderr)
+    );
     let j_synced: Value = serde_json::from_slice(&off_synced.stdout).unwrap();
     assert_eq!(j_synced["thread"]["root"]["reply_count"], 4, "{j_synced}");
     assert_eq!(j_synced["thread"]["returned"], 4);
@@ -772,7 +877,11 @@ async fn regression_teams_bug_18_thread_window_reply_count() {
     assert_eq!(j_synced["thread"]["replies"][3]["msg_id"], "reply-4");
 
     // Text output with --limit 2 -> includes "more exist", no "[💬"
-    let txt_out = run_cli(&tmp, &["thread", "Engineering/General", "root-1", "--limit", "2"]).await;
+    let txt_out = run_cli(
+        &tmp,
+        &["thread", "Engineering/General", "root-1", "--limit", "2"],
+    )
+    .await;
     assert!(txt_out.status.success());
     let txt = String::from_utf8_lossy(&txt_out.stdout);
     assert!(txt.contains("more exist"), "{txt}");
@@ -780,18 +889,38 @@ async fn regression_teams_bug_18_thread_window_reply_count() {
 
     // Fresh profile: online --limit 2 -> offline --limit 2 (ok) and offline --limit 3 (exit 1)
     let tmp2 = tempfile::tempdir().unwrap();
-    assert!(
-        run_cli(&tmp2, &["thread", "Engineering/General", "root-1", "--limit", "2", "--json"])
-            .await
-            .status
-            .success()
-    );
+    assert!(run_cli(
+        &tmp2,
+        &[
+            "thread",
+            "Engineering/General",
+            "root-1",
+            "--limit",
+            "2",
+            "--json"
+        ]
+    )
+    .await
+    .status
+    .success());
     let off2 = run_cli(
         &tmp2,
-        &["thread", "Engineering/General", "root-1", "--offline", "--limit", "2", "--json"],
+        &[
+            "thread",
+            "Engineering/General",
+            "root-1",
+            "--offline",
+            "--limit",
+            "2",
+            "--json",
+        ],
     )
     .await;
-    assert!(off2.status.success(), "stderr={}", String::from_utf8_lossy(&off2.stderr));
+    assert!(
+        off2.status.success(),
+        "stderr={}",
+        String::from_utf8_lossy(&off2.stderr)
+    );
     let j_off2: Value = serde_json::from_slice(&off2.stdout).unwrap();
     assert!(j_off2["thread"]["root"]["reply_count"].is_null());
     assert_eq!(j_off2["thread"]["returned"], 2);
@@ -799,7 +928,15 @@ async fn regression_teams_bug_18_thread_window_reply_count() {
 
     let off3 = run_cli(
         &tmp2,
-        &["thread", "Engineering/General", "root-1", "--offline", "--limit", "3", "--json"],
+        &[
+            "thread",
+            "Engineering/General",
+            "root-1",
+            "--offline",
+            "--limit",
+            "3",
+            "--json",
+        ],
     )
     .await;
     assert_eq!(off3.status.code(), Some(1));
@@ -921,28 +1058,62 @@ async fn regression_teams_21_export_include_threads_reports_failed_replies() {
 
     let out_path = cli.path("partial.json");
     let out = cli
-        .run(&["export", "CoreEng/General", "--format", "json", "--include-threads", "--out", out_path.to_str().unwrap()])
+        .run(&[
+            "export",
+            "CoreEng/General",
+            "--format",
+            "json",
+            "--include-threads",
+            "--out",
+            out_path.to_str().unwrap(),
+        ])
         .await;
     let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(!out.status.success(), "a partial export must not exit 0; stderr={stderr}");
-    assert!(stderr.contains("root-bad"), "stderr names the failed root: {stderr}");
-    assert!(stderr.contains("export incomplete: 1 of 2 threads could not be fetched"), "{stderr}");
+    assert!(
+        !out.status.success(),
+        "a partial export must not exit 0; stderr={stderr}"
+    );
+    assert!(
+        stderr.contains("root-bad"),
+        "stderr names the failed root: {stderr}"
+    );
+    assert!(
+        stderr.contains("export incomplete: 1 of 2 threads could not be fetched"),
+        "{stderr}"
+    );
     // The partial export is still written, with the healthy thread and an explicit gap list.
     let doc: Value = serde_json::from_str(&std::fs::read_to_string(&out_path).unwrap()).unwrap();
     let text = doc.to_string();
     assert!(text.contains("fetched reply of root-good"), "{text}");
-    let incomplete = doc["incomplete_threads"].as_array().expect("incomplete_threads present");
+    let incomplete = doc["incomplete_threads"]
+        .as_array()
+        .expect("incomplete_threads present");
     assert_eq!(incomplete.len(), 1, "{incomplete:?}");
     assert_eq!(incomplete[0]["root_msg_id"], "root-bad");
-    assert!(incomplete[0]["error"].as_str().unwrap().contains("500"), "{incomplete:?}");
+    assert!(
+        incomplete[0]["error"].as_str().unwrap().contains("500"),
+        "{incomplete:?}"
+    );
 
     // Control: with every thread fetched the export is clean — exit 0 and no extra key.
     *fail_replies.write().unwrap() = false;
     let ok_path = cli.path("complete.json");
     let ok = cli
-        .run(&["export", "CoreEng/General", "--format", "json", "--include-threads", "--out", ok_path.to_str().unwrap()])
+        .run(&[
+            "export",
+            "CoreEng/General",
+            "--format",
+            "json",
+            "--include-threads",
+            "--out",
+            ok_path.to_str().unwrap(),
+        ])
         .await;
-    assert!(ok.status.success(), "stderr={}", String::from_utf8_lossy(&ok.stderr));
+    assert!(
+        ok.status.success(),
+        "stderr={}",
+        String::from_utf8_lossy(&ok.stderr)
+    );
     let doc: Value = serde_json::from_str(&std::fs::read_to_string(&ok_path).unwrap()).unwrap();
     assert!(doc.get("incomplete_threads").is_none(), "{doc}");
     assert!(doc.to_string().contains("fetched reply of root-bad"));

@@ -523,12 +523,8 @@ impl FilePickerOverlay {
                     } else {
                         let active_sel = self.zoxide_selected.min(dirs.len() - 1);
                         let skip = active_sel.saturating_sub(visible.saturating_sub(1));
-                        for (row, (idx, dir)) in dirs
-                            .iter()
-                            .enumerate()
-                            .skip(skip)
-                            .take(visible)
-                            .enumerate()
+                        for (row, (idx, dir)) in
+                            dirs.iter().enumerate().skip(skip).take(visible).enumerate()
                         {
                             let y = list_start_y + row as u16;
                             let is_sel = idx == active_sel;

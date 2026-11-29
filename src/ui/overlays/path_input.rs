@@ -22,7 +22,10 @@ pub fn expand_path_with_home(input: &str, home: &Path) -> PathBuf {
     if trimmed == "~" {
         return home.to_path_buf();
     }
-    if let Some(rest) = trimmed.strip_prefix("~/").or_else(|| trimmed.strip_prefix("~\\")) {
+    if let Some(rest) = trimmed
+        .strip_prefix("~/")
+        .or_else(|| trimmed.strip_prefix("~\\"))
+    {
         return home.join(rest);
     }
     PathBuf::from(trimmed)
@@ -220,15 +223,27 @@ mod tests {
     fn expands_only_leading_tilde() {
         let home = PathBuf::from("/home/user");
         assert_eq!(expand_path_with_home("~", &home), home);
-        assert_eq!(expand_path_with_home("~/a/b.png", &home), home.join("a/b.png"));
-        assert_eq!(expand_path_with_home(r"~\a\b.png", &home), home.join(r"a\b.png"));
-        assert_eq!(expand_path_with_home(" x/~/y ", &home), PathBuf::from("x/~/y"));
+        assert_eq!(
+            expand_path_with_home("~/a/b.png", &home),
+            home.join("a/b.png")
+        );
+        assert_eq!(
+            expand_path_with_home(r"~\a\b.png", &home),
+            home.join(r"a\b.png")
+        );
+        assert_eq!(
+            expand_path_with_home(" x/~/y ", &home),
+            PathBuf::from("x/~/y")
+        );
     }
 
     #[test]
     fn empty_or_missing_path_shows_error() {
         let mut state = PathInputState::new();
-        assert!(matches!(state.handle(&Action::Activate), OverlayOutcome::Handled));
+        assert!(matches!(
+            state.handle(&Action::Activate),
+            OverlayOutcome::Handled
+        ));
         assert!(state.error.is_some());
     }
 }

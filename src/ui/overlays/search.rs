@@ -283,7 +283,8 @@ mod tests {
         let app = AppState::new(cfg, auth, graph, storage, sync_ctrl, ui_tx);
         let ui = UiState::new();
         let search = SearchOverlay {
-            query: "한글검색어테스트긴쿼리문자열입니다가나다라마바사아자차카타파하_TAIL_TOKEN".into(),
+            query: "한글검색어테스트긴쿼리문자열입니다가나다라마바사아자차카타파하_TAIL_TOKEN"
+                .into(),
             selected: 0,
         };
         let mut terminal = Terminal::new(TestBackend::new(40, 12)).unwrap();
@@ -302,6 +303,9 @@ mod tests {
             .join("\n");
         assert!(text.contains("TAIL_TOKEN"), "tail text clipped:\n{text}");
         assert!(text.contains('▏'), "cursor clipped:\n{text}");
-        assert!(text.contains('‹'), "left overflow indicator missing:\n{text}");
+        assert!(
+            text.contains('‹'),
+            "left overflow indicator missing:\n{text}"
+        );
     }
 }

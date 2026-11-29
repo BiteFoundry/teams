@@ -60,7 +60,10 @@ pub enum HitTarget {
     /// A row in the active navigation pane list.
     NavRow(usize),
     /// Any rendered line belonging to message `msg_index`.
-    Message { scope: MessageScope, msg_index: usize },
+    Message {
+        scope: MessageScope,
+        msg_index: usize,
+    },
     /// Clickable inline action chip on the selected message (`Reply`, `Thread`, `React`, `More`).
     InlineAction {
         scope: MessageScope,

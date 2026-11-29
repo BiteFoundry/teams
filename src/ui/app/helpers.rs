@@ -37,14 +37,23 @@ impl AppState {
                 .find(|m| !m.msg_id.starts_with("optimistic-"))
                 .is_none_or(|first| {
                     self.storage
-                        .list_older_root_messages(conv_key, 1, &first.created_at, Some(&first.msg_id))
+                        .list_older_root_messages(
+                            conv_key,
+                            1,
+                            &first.created_at,
+                            Some(&first.msg_id),
+                        )
                         .map(|older| older.is_empty())
                         .unwrap_or(true)
                 })
     }
 
     /// Selects a root message of the active conversation. When it is cached but older than
-    pub(super) fn prepend_older_messages(&mut self, ui: &mut UiState, messages: Vec<MessageItem>) -> usize {
+    pub(super) fn prepend_older_messages(
+        &mut self,
+        ui: &mut UiState,
+        messages: Vec<MessageItem>,
+    ) -> usize {
         if messages.is_empty() {
             return 0;
         }
@@ -78,8 +87,7 @@ impl AppState {
         });
         let prepended_count = new_older.len();
         if !ui.chat_scroll.follow_tail && ui.chat_scroll.total_lines > 0 {
-            ui.pending_prepend_anchor =
-                Some((ui.chat_scroll.total_lines, ui.chat_scroll.offset));
+            ui.pending_prepend_anchor = Some((ui.chat_scroll.total_lines, ui.chat_scroll.offset));
         }
         if let Some(sel) = ui.chat_scroll.selected_idx {
             ui.chat_scroll.selected_idx = Some(sel + prepended_count);
@@ -113,7 +121,10 @@ impl AppState {
                         .is_none_or(|ts| ts <= read_at.as_str());
                     if stale_unread {
                         c.unread_count = 0;
-                        if c.last_read_at.as_deref().is_none_or(|r| r < read_at.as_str()) {
+                        if c.last_read_at
+                            .as_deref()
+                            .is_none_or(|r| r < read_at.as_str())
+                        {
                             c.last_read_at = Some(read_at.clone());
                         }
                     }
@@ -122,8 +133,16 @@ impl AppState {
         }
     }
 
-    pub(super) fn update_conversation_preview_from_sent(&mut self, conv_key: &str, sent: &MessageItem) {
-        if let Some(conv) = self.conversations.iter_mut().find(|c| c.conv_key == conv_key) {
+    pub(super) fn update_conversation_preview_from_sent(
+        &mut self,
+        conv_key: &str,
+        sent: &MessageItem,
+    ) {
+        if let Some(conv) = self
+            .conversations
+            .iter_mut()
+            .find(|c| c.conv_key == conv_key)
+        {
             let is_newer_or_same = sent.created_at.is_empty()
                 || conv
                     .last_updated_at
@@ -137,15 +156,16 @@ impl AppState {
                     .split_whitespace()
                     .collect::<Vec<_>>()
                     .join(" ");
-                conv.last_msg_preview = Some(if preview.is_empty() && !sent.attachments.is_empty() {
-                    sent.attachments
-                        .first()
-                        .and_then(|a| a.name.clone())
-                        .map(|n| format!("[Attachment: {n}]"))
-                        .unwrap_or_else(|| "[Attachment]".to_string())
-                } else {
-                    preview
-                });
+                conv.last_msg_preview =
+                    Some(if preview.is_empty() && !sent.attachments.is_empty() {
+                        sent.attachments
+                            .first()
+                            .and_then(|a| a.name.clone())
+                            .map(|n| format!("[Attachment: {n}]"))
+                            .unwrap_or_else(|| "[Attachment]".to_string())
+                    } else {
+                        preview
+                    });
                 if !sent.created_at.is_empty() {
                     conv.last_updated_at = Some(sent.created_at.clone());
                 }
@@ -175,7 +195,10 @@ pub(super) fn clamp_chat_selection(messages_len: usize, selected_idx: &mut Optio
     }
 }
 
-pub(super) fn clamp_thread_selection(thread: Option<&ThreadView>, selected_idx: &mut Option<usize>) {
+pub(super) fn clamp_thread_selection(
+    thread: Option<&ThreadView>,
+    selected_idx: &mut Option<usize>,
+) {
     let total = thread.map_or(0, |t| 1 + t.replies.len());
     if let Some(sel) = *selected_idx {
         *selected_idx = if total == 0 {
@@ -194,11 +217,7 @@ pub(super) fn is_expired_page_link_error(err: &anyhow::Error) -> bool {
     )
 }
 
-pub(crate) fn preserve_nav_selection(
-    app: &AppState,
-    ui: &mut UiState,
-    prev_row: Option<NavRow>,
-) {
+pub(crate) fn preserve_nav_selection(app: &AppState, ui: &mut UiState, prev_row: Option<NavRow>) {
     let rows = nav_pane::nav_rows_cached(app, ui);
     if rows.is_empty() {
         ui.nav_selected = 0;
@@ -206,15 +225,15 @@ pub(crate) fn preserve_nav_selection(
     }
     if let Some(prev) = prev_row {
         let matched = match prev {
-            NavRow::Chat { conv_key, .. } => rows.iter().position(
-                |r| matches!(r, NavRow::Chat { conv_key: k, .. } if k == &conv_key),
-            ),
+            NavRow::Chat { conv_key, .. } => rows
+                .iter()
+                .position(|r| matches!(r, NavRow::Chat { conv_key: k, .. } if k == &conv_key)),
             NavRow::TeamChannel { conv_key, .. } => rows.iter().position(
                 |r| matches!(r, NavRow::TeamChannel { conv_key: k, .. } if k == &conv_key),
             ),
-            NavRow::TeamHeader { team_id, .. } => rows.iter().position(
-                |r| matches!(r, NavRow::TeamHeader { team_id: t, .. } if t == &team_id),
-            ),
+            NavRow::TeamHeader { team_id, .. } => rows
+                .iter()
+                .position(|r| matches!(r, NavRow::TeamHeader { team_id: t, .. } if t == &team_id)),
             NavRow::ActivityMention {
                 conv_key, msg_id, ..
             } => rows.iter().position(|r| {
@@ -346,9 +365,9 @@ pub(super) fn apply_changed_messages_incremental(
                 *selected_idx = Some(sel + 1);
             }
         }
-        let is_earlier = earliest_loaded
-            .as_ref()
-            .is_none_or(|(min_ts, min_id)| key.0 < *min_ts || (key.0 == *min_ts && key.1 < *min_id));
+        let is_earlier = earliest_loaded.as_ref().is_none_or(|(min_ts, min_id)| {
+            key.0 < *min_ts || (key.0 == *min_ts && key.1 < *min_id)
+        });
         if is_earlier {
             earliest_loaded = Some(key);
         }
@@ -364,8 +383,7 @@ pub(super) fn merge_optimistic_messages(target: &mut Vec<MessageItem>, incoming:
         .filter(|m| {
             !m.msg_id.starts_with("optimistic-")
                 && !incoming_ids.contains(&m.msg_id)
-                && earliest_incoming_ts
-                    .is_some_and(|ts| m.created_at.as_str() <= ts)
+                && earliest_incoming_ts.is_some_and(|ts| m.created_at.as_str() <= ts)
         })
         .cloned()
         .collect();

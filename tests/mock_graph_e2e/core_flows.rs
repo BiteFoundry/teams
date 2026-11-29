@@ -1,14 +1,32 @@
 //! Core auth, chats, channels, files, agent surfaces, 403 diagnostics, inline preview, and updater E2E tests.
 
 use super::server::*;
-use std::io::Cursor;
-use axum::{response::IntoResponse, extract::State, http::{HeaderMap, StatusCode}, routing::get, Json, Router};
+use axum::{
+    extract::State,
+    http::{HeaderMap, StatusCode},
+    response::IntoResponse,
+    routing::get,
+    Json, Router,
+};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use image::{ImageBuffer, Rgba, RgbaImage};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
+use std::io::Cursor;
+use teams_cli::{
+    auth::{
+        diagnose_access_token_scopes, explain_graph_permission_error, AuthManager, StoredTokens,
+    },
+    config::ImageProtocolPreference,
+    graph::GraphClient,
+    img_preview::{self, TerminalGraphicsCaps, TerminalImageProtocol},
+    mcp,
+    models::{AttachmentInfo, ConversationTarget, MentionInfo, MessageItem, TeamSummary},
+    parser, resolver, serve,
+    storage::Storage,
+    updater,
+};
 use tokio::net::TcpListener;
-use teams_cli::{auth::{diagnose_access_token_scopes, explain_graph_permission_error, AuthManager, StoredTokens}, config::ImageProtocolPreference, graph::GraphClient, img_preview::{self, TerminalGraphicsCaps, TerminalImageProtocol}, mcp, models::{AttachmentInfo, ConversationTarget, MentionInfo, MessageItem, TeamSummary}, parser, resolver, serve, updater, storage::Storage};
 
 #[tokio::test]
 async fn e2e_mock_graph_auth_chats_channels_files_and_agent_surfaces() {
@@ -87,7 +105,9 @@ async fn e2e_mock_graph_auth_chats_channels_files_and_agent_surfaces() {
         vec![],
         None,
     );
-    assert!(outgoing_chat_msg.body_html.contains("<at id=\"0\">Alice</at>"));
+    assert!(outgoing_chat_msg
+        .body_html
+        .contains("<at id=\"0\">Alice</at>"));
     assert!(outgoing_chat_msg
         .body_html
         .contains("<strong>Kubernetes</strong>"));
@@ -136,8 +156,8 @@ async fn e2e_mock_graph_auth_chats_channels_files_and_agent_surfaces() {
     assert_eq!(teams[0].channels.len(), 2);
 
     let all_convs = storage.list_conversations().expect("list_conversations");
-    let deploy_chan =
-        resolver::resolve_from_slice(&all_convs, "Engineering/Deployments").expect("resolve channel");
+    let deploy_chan = resolver::resolve_from_slice(&all_convs, "Engineering/Deployments")
+        .expect("resolve channel");
     assert_eq!(
         deploy_chan.target,
         ConversationTarget::Channel {
@@ -215,7 +235,12 @@ async fn e2e_mock_graph_auth_chats_channels_files_and_agent_surfaces() {
     std::fs::write(&chat_file_path, chat_file_bytes).expect("write chat test file");
 
     let sent_chat_file = graph
-        .send_file(&one_on_one.target, &chat_file_path, Some("<p>Chat attachment</p>"), None)
+        .send_file(
+            &one_on_one.target,
+            &chat_file_path,
+            Some("<p>Chat attachment</p>"),
+            None,
+        )
         .await
         .expect("send_file to chat");
     assert_eq!(sent_chat_file.attachments.len(), 1);
@@ -370,7 +395,9 @@ async fn e2e_mock_graph_auth_chats_channels_files_and_agent_surfaces() {
         .expect("offline compact get_thread response");
     assert_eq!(offline_resp["result"]["isError"], false, "{offline_resp}");
     let compact: Value = serde_json::from_str(
-        offline_resp["result"]["content"][0]["text"].as_str().unwrap(),
+        offline_resp["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap(),
     )
     .unwrap();
     assert_eq!(compact["conversation"]["conv_key"], deploy_chan.conv_key);
@@ -378,8 +405,14 @@ async fn e2e_mock_graph_auth_chats_channels_files_and_agent_surfaces() {
     assert_eq!(compact["thread"]["root"]["body_plain"], root_msg.body_plain);
     assert!(compact["thread"]["root"].get("body_html").is_none());
     assert_eq!(compact["thread"]["replies"].as_array().unwrap().len(), 1);
-    assert_eq!(compact["thread"]["replies"][0]["msg_id"], sent_chan_file.msg_id);
-    assert_eq!(compact["thread"]["replies"][0]["parent_msg_id"], root_msg.msg_id);
+    assert_eq!(
+        compact["thread"]["replies"][0]["msg_id"],
+        sent_chan_file.msg_id
+    );
+    assert_eq!(
+        compact["thread"]["replies"][0]["parent_msg_id"],
+        root_msg.msg_id
+    );
 
     offline_req["params"]["arguments"]["root_msg_id"] = json!("missing");
     let cache_miss = mcp::handle_rpc_line(&cfg, &graph, &storage, &offline_req.to_string())
@@ -415,7 +448,9 @@ async fn e2e_mock_graph_auth_chats_channels_files_and_agent_surfaces() {
         .unwrap();
     assert_eq!(
         edited_thread.root.body_html,
-        root_msg.body_html.replace("Starting production", "Ready &lt;QA&gt;")
+        root_msg
+            .body_html
+            .replace("Starting production", "Ready &lt;QA&gt;")
     );
     assert_eq!(edited_thread.root.subject, root_msg.subject);
     assert_eq!(edited_thread.replies, before_edit.replies);
@@ -444,9 +479,16 @@ async fn e2e_mock_graph_auth_chats_channels_files_and_agent_surfaces() {
     assert_eq!(titled_thread.root, expected_root);
     assert_eq!(titled_thread.replies, edited_thread.replies);
 
-    storage.set_conversation_pinned(&group_chat.conv_key, true).unwrap();
-    storage.increment_conversation_unread(&group_chat.conv_key, 2).unwrap();
-    let mut expected_chat = storage.get_conversation(&group_chat.conv_key).unwrap().unwrap();
+    storage
+        .set_conversation_pinned(&group_chat.conv_key, true)
+        .unwrap();
+    storage
+        .increment_conversation_unread(&group_chat.conv_key, 2)
+        .unwrap();
+    let mut expected_chat = storage
+        .get_conversation(&group_chat.conv_key)
+        .unwrap()
+        .unwrap();
     let update_topic_req = json!({
         "jsonrpc": "2.0", "id": 12, "method": "tools/call",
         "params": {
@@ -461,7 +503,10 @@ async fn e2e_mock_graph_auth_chats_channels_files_and_agent_surfaces() {
     expected_chat.title = "Release group".to_string();
     expected_chat.topic = Some(expected_chat.title.clone());
     assert_eq!(
-        storage.get_conversation(&group_chat.conv_key).unwrap().unwrap(),
+        storage
+            .get_conversation(&group_chat.conv_key)
+            .unwrap()
+            .unwrap(),
         expected_chat
     );
 
@@ -605,7 +650,6 @@ async fn e2e_mock_graph_auth_chats_channels_files_and_agent_surfaces() {
         .unwrap();
 }
 
-
 #[tokio::test]
 async fn e2e_mock_graph_restricted_chat_read_basic_token_and_403_diagnostics() {
     ensure_isolated_env();
@@ -717,11 +761,14 @@ async fn e2e_inline_image_preview_and_self_updater() {
     assert_eq!(rendered.lines.len(), 6);
     for line in &rendered.lines {
         assert!(!line.spans.is_empty());
-        assert!(line.spans.iter().all(|s| !s.content.is_empty() && s.content.chars().all(|c| c == '▀')));
+        assert!(line
+            .spans
+            .iter()
+            .all(|s| !s.content.is_empty() && s.content.chars().all(|c| c == '▀')));
     }
 
-    let ansi_stdout = img_preview::render_ansi_stdout(&png_bytes, 16, 8)
-        .expect("render_ansi_stdout");
+    let ansi_stdout =
+        img_preview::render_ansi_stdout(&png_bytes, 16, 8).expect("render_ansi_stdout");
     assert!(!ansi_stdout.trim().is_empty());
     assert!(
         ansi_stdout.contains('▀')
@@ -783,12 +830,10 @@ async fn e2e_inline_image_preview_and_self_updater() {
     )
     .expect("decode_and_render_for_protocol(Sixel)");
     assert_eq!(sixel_tui.protocol, TerminalImageProtocol::Sixel);
-        assert!(
-            sixel_tui
-                .pixel_payload
-                .as_deref()
-                .is_some_and(|p| p.starts_with("\x1bP0;1;q\"1;1;") && p.ends_with("\x1b\\"))
-        );
+    assert!(sixel_tui
+        .pixel_payload
+        .as_deref()
+        .is_some_and(|p| p.starts_with("\x1bP0;1;q\"1;1;") && p.ends_with("\x1b\\")));
 
     // 1b. End-to-end mock Graph hostedContents inline screenshot synthesis -> fetch -> Halfblock/Sixel render
     ensure_isolated_env();
@@ -809,40 +854,44 @@ async fn e2e_inline_image_preview_and_self_updater() {
     let hosted_app = Router::new()
         .route(
             "/v1.0/chats/c-img/messages",
-            get(|State(st): State<HostedImgMockState>, headers: HeaderMap| async move {
-                if let Some(resp) = check_bearer_header(&headers, "inline-img-tok") {
-                    return resp;
-                }
-                let img_url = format!(
-                    "{}/v1.0/chats/c-img/messages/m-img/hostedContents/hc-1/$value",
-                    st.base_url
-                );
-                Json(json!({
-                    "value": [{
-                        "id": "m-img",
-                        "messageType": "message",
-                        "createdDateTime": "2026-11-18T12:00:00Z",
-                        "from": { "user": { "id": "peer-kim", "displayName": "Alice" } },
-                        "body": {
-                            "contentType": "html",
-                            "content": format!("<p>Screenshot:</p><img src=\"{img_url}\">")
-                        },
-                        "mentions": [],
-                        "attachments": [],
-                        "reactions": []
-                    }]
-                }))
-                .into_response()
-            }),
+            get(
+                |State(st): State<HostedImgMockState>, headers: HeaderMap| async move {
+                    if let Some(resp) = check_bearer_header(&headers, "inline-img-tok") {
+                        return resp;
+                    }
+                    let img_url = format!(
+                        "{}/v1.0/chats/c-img/messages/m-img/hostedContents/hc-1/$value",
+                        st.base_url
+                    );
+                    Json(json!({
+                        "value": [{
+                            "id": "m-img",
+                            "messageType": "message",
+                            "createdDateTime": "2026-11-18T12:00:00Z",
+                            "from": { "user": { "id": "peer-kim", "displayName": "Alice" } },
+                            "body": {
+                                "contentType": "html",
+                                "content": format!("<p>Screenshot:</p><img src=\"{img_url}\">")
+                            },
+                            "mentions": [],
+                            "attachments": [],
+                            "reactions": []
+                        }]
+                    }))
+                    .into_response()
+                },
+            ),
         )
         .route(
             "/v1.0/chats/c-img/messages/m-img/hostedContents/hc-1/$value",
-            get(|State(st): State<HostedImgMockState>, headers: HeaderMap| async move {
-                if let Some(resp) = check_bearer_header(&headers, "inline-img-tok") {
-                    return resp;
-                }
-                (StatusCode::OK, st.png_bytes).into_response()
-            }),
+            get(
+                |State(st): State<HostedImgMockState>, headers: HeaderMap| async move {
+                    if let Some(resp) = check_bearer_header(&headers, "inline-img-tok") {
+                        return resp;
+                    }
+                    (StatusCode::OK, st.png_bytes).into_response()
+                },
+            ),
         )
         .with_state(hosted_state);
 
@@ -888,13 +937,9 @@ async fn e2e_inline_image_preview_and_self_updater() {
         .expect("render fetched hosted:hc-1 halfblocks");
     assert!(!hosted_halfblock.lines.is_empty());
 
-    let hosted_sixel = img_preview::render_ansi_stdout_with_pref(
-        &dl_bytes,
-        16,
-        8,
-        ImageProtocolPreference::Sixel,
-    )
-    .expect("render fetched hosted:hc-1 Sixel");
+    let hosted_sixel =
+        img_preview::render_ansi_stdout_with_pref(&dl_bytes, 16, 8, ImageProtocolPreference::Sixel)
+            .expect("render fetched hosted:hc-1 Sixel");
     assert!(hosted_sixel.starts_with("\x1bP0;1;q\"1;1;"));
     assert!(hosted_sixel.ends_with("\x1b\\\n"));
 
@@ -983,14 +1028,10 @@ async fn e2e_inline_image_preview_and_self_updater() {
             .expect("serve mock GitHub");
     });
 
-    let result = updater::check_or_apply_update_with_api_base(
-        &gh_base,
-        "BiteFoundry/teams",
-        true,
-        false,
-    )
-    .await
-    .expect("check_or_apply_update_with_api_base");
+    let result =
+        updater::check_or_apply_update_with_api_base(&gh_base, "BiteFoundry/teams", true, false)
+            .await
+            .expect("check_or_apply_update_with_api_base");
 
     assert_eq!(result.current_version, env!("CARGO_PKG_VERSION"));
     assert_eq!(result.latest_version, "9.9.9");

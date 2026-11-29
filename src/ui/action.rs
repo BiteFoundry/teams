@@ -956,9 +956,10 @@ fn dispatch_without_overlay(action: Action, app: &mut AppState, ui: &mut UiState
             copy_to_clipboard(&text, ui);
         }
         Action::RequestDeleteMessage { scope, msg_index } => {
-            if let (Some(conv_key), Some(msg)) =
-                (app.active_conv_key.clone(), app.message_at(scope, msg_index))
-            {
+            if let (Some(conv_key), Some(msg)) = (
+                app.active_conv_key.clone(),
+                app.message_at(scope, msg_index),
+            ) {
                 if !msg.is_me {
                     ui.info("You can only delete your own messages");
                     return false;
@@ -983,11 +984,7 @@ fn dispatch_without_overlay(action: Action, app: &mut AppState, ui: &mut UiState
         }
         Action::RequestDeleteSelectedMessage => {
             if let Some((scope, msg_index)) = selected_message_scope_and_index(app, ui) {
-                let _ = dispatch(
-                    Action::RequestDeleteMessage { scope, msg_index },
-                    app,
-                    ui,
-                );
+                let _ = dispatch(Action::RequestDeleteMessage { scope, msg_index }, app, ui);
             }
         }
         Action::DeleteMessage {
@@ -1164,7 +1161,11 @@ fn dispatch_without_overlay(action: Action, app: &mut AppState, ui: &mut UiState
                 let now_ts = Utc::now().to_rfc3339();
                 app.active_marked_read_at = Some((conv_key.clone(), now_ts.clone()));
                 ui.unread_anchor = None;
-                if let Some(conv) = app.conversations.iter_mut().find(|c| c.conv_key == conv_key) {
+                if let Some(conv) = app
+                    .conversations
+                    .iter_mut()
+                    .find(|c| c.conv_key == conv_key)
+                {
                     conv.unread_count = 0;
                     conv.last_read_at = Some(now_ts.clone());
                     app.bump_conversations_gen();
@@ -1301,7 +1302,10 @@ fn dispatch_without_overlay(action: Action, app: &mut AppState, ui: &mut UiState
         }
         Action::CycleImageProtocol => {
             ui.graphics_caps.protocol = ui.graphics_caps.protocol.next_manual();
-            ui.info(format!("Image protocol: {}", ui.graphics_caps.protocol.label()));
+            ui.info(format!(
+                "Image protocol: {}",
+                ui.graphics_caps.protocol.label()
+            ));
             if let Some(Overlay::ImagePreview(preview)) = ui.overlays.last_mut() {
                 preview.error = None;
             }
@@ -1315,8 +1319,9 @@ fn dispatch_without_overlay(action: Action, app: &mut AppState, ui: &mut UiState
                     None
                 }
             });
-            if let Some(super::overlays::image_preview::PreviewTarget::Teams { attachment, .. }) =
-                current
+            if let Some(super::overlays::image_preview::PreviewTarget::Teams {
+                attachment, ..
+            }) = current
             {
                 let graph = app.graph.clone();
                 let dir = app.download_dir.clone();
@@ -1507,8 +1512,11 @@ fn open_html_preview(app: &mut AppState, ui: &mut UiState) {
     let in_thread_context =
         ui.focus() == Focus::Thread || (ui.composer_target_thread && ui.thread_drawer_open);
     let target = if in_thread_context {
-        selected_thread_scope_and_index(app, ui)
-            .or_else(|| app.active_thread.as_ref().map(|_| (MessageScope::ThreadRoot, 0)))
+        selected_thread_scope_and_index(app, ui).or_else(|| {
+            app.active_thread
+                .as_ref()
+                .map(|_| (MessageScope::ThreadRoot, 0))
+        })
     } else {
         selected_message_scope_and_index(app, ui).or_else(|| {
             (!app.messages.is_empty()).then_some((MessageScope::Chat, app.messages.len() - 1))
@@ -1609,21 +1617,34 @@ fn open_links_overlay(app: &AppState, ui: &mut UiState) {
     let (extracted, source_label) = if in_thread_context {
         let mut found = selected_thread_scope_and_index(app, ui)
             .and_then(|(scope, idx)| app.message_at(scope, idx))
-            .map(|msg| (links::extract_links_from_message(msg), msg.author_name.clone()))
+            .map(|msg| {
+                (
+                    links::extract_links_from_message(msg),
+                    msg.author_name.clone(),
+                )
+            })
             .unwrap_or_else(|| (Vec::new(), String::new()));
         if found.0.is_empty() {
             if let Some(ref thread) = app.active_thread {
                 let mut msgs = Vec::with_capacity(1 + thread.replies.len());
                 msgs.push(&thread.root);
                 msgs.extend(thread.replies.iter());
-                found = (links::extract_links_from_messages(&msgs), "Thread".to_string());
+                found = (
+                    links::extract_links_from_messages(&msgs),
+                    "Thread".to_string(),
+                );
             }
         }
         found
     } else {
         selected_message_scope_and_index(app, ui)
             .and_then(|(scope, idx)| app.message_at(scope, idx))
-            .map(|msg| (links::extract_links_from_message(msg), msg.author_name.clone()))
+            .map(|msg| {
+                (
+                    links::extract_links_from_message(msg),
+                    msg.author_name.clone(),
+                )
+            })
             .unwrap_or_else(|| (Vec::new(), String::new()))
     };
 
@@ -1686,10 +1707,7 @@ fn selected_thread_scope_and_index(app: &AppState, ui: &UiState) -> Option<(Mess
     }
 }
 
-fn selected_message_scope_and_index(
-    app: &AppState,
-    ui: &UiState,
-) -> Option<(MessageScope, usize)> {
+fn selected_message_scope_and_index(app: &AppState, ui: &UiState) -> Option<(MessageScope, usize)> {
     match ui.focus() {
         Focus::Thread => selected_thread_scope_and_index(app, ui),
         _ => selected_chat_index(app, ui).map(|i| (MessageScope::Chat, i)),
@@ -1744,7 +1762,10 @@ fn step_selectable_nav_row(rows: &[NavRow], start: usize, delta: i32) -> usize {
         };
         selectable[pos.saturating_add(steps).min(selectable.len() - 1)]
     } else {
-        let pos = selectable.iter().rposition(|&idx| idx <= start).unwrap_or(0);
+        let pos = selectable
+            .iter()
+            .rposition(|&idx| idx <= start)
+            .unwrap_or(0);
         let steps = if selectable[pos] == start {
             (-delta) as usize
         } else {
@@ -1807,22 +1828,14 @@ fn jump_unread(app: &mut AppState, ui: &mut UiState, forward: bool) {
                 app.conversations[active_pos + 1..]
                     .iter()
                     .chain(app.conversations[..active_pos].iter())
-                    .find_map(|c| {
-                        unread_targets
-                            .iter()
-                            .position(|(k, _)| k == &c.conv_key)
-                    })
+                    .find_map(|c| unread_targets.iter().position(|(k, _)| k == &c.conv_key))
                     .unwrap_or(0)
             } else {
                 app.conversations[..active_pos]
                     .iter()
                     .rev()
                     .chain(app.conversations[active_pos + 1..].iter().rev())
-                    .find_map(|c| {
-                        unread_targets
-                            .iter()
-                            .position(|(k, _)| k == &c.conv_key)
-                    })
+                    .find_map(|c| unread_targets.iter().position(|(k, _)| k == &c.conv_key))
                     .unwrap_or(unread_targets.len() - 1)
             }
         } else if forward {
@@ -2053,26 +2066,24 @@ fn handle_click(column: u16, row: u16, app: &mut AppState, ui: &mut UiState) -> 
                 let clicked_target = HitTarget::OverlayItem { index };
                 let now = Instant::now();
                 let should_activate = match ui.overlays.last() {
-                    Some(Overlay::FilePicker(picker)) => {
-                        match picker.mode {
-                            super::overlays::file_picker::PickerMode::ZoxideJump => true,
-                            super::overlays::file_picker::PickerMode::Browse => {
-                                let is_dir = picker
-                                    .filtered_entries()
-                                    .get(index)
-                                    .is_some_and(|e| e.is_dir);
-                                if is_dir {
-                                    true
-                                } else {
-                                    let was_selected = picker.selected == index;
-                                    let is_repeat_click = ui.last_click.is_some_and(
-                                        |(_, _, _, prev_hit)| prev_hit == clicked_target,
-                                    );
-                                    was_selected && is_repeat_click
-                                }
+                    Some(Overlay::FilePicker(picker)) => match picker.mode {
+                        super::overlays::file_picker::PickerMode::ZoxideJump => true,
+                        super::overlays::file_picker::PickerMode::Browse => {
+                            let is_dir = picker
+                                .filtered_entries()
+                                .get(index)
+                                .is_some_and(|e| e.is_dir);
+                            if is_dir {
+                                true
+                            } else {
+                                let was_selected = picker.selected == index;
+                                let is_repeat_click = ui
+                                    .last_click
+                                    .is_some_and(|(_, _, _, prev_hit)| prev_hit == clicked_target);
+                                was_selected && is_repeat_click
                             }
                         }
-                    }
+                    },
                     Some(_) => true,
                     None => false,
                 };
@@ -2454,13 +2465,14 @@ fn paste_clipboard(app: &mut AppState, ui: &mut UiState) {
                                 .and_then(|n| n.to_str())
                                 .unwrap_or("teams-pasted.png")
                                 .to_string();
-                            let preview = crate::img_preview::decode_and_render_halfblocks_with_cell_px(
-                                &png_bytes,
-                                crate::img_preview::FitBox::fixed(24, 5),
-                                paste_bg_rgb,
-                                paste_cell_px,
-                            )
-                            .ok();
+                            let preview =
+                                crate::img_preview::decode_and_render_halfblocks_with_cell_px(
+                                    &png_bytes,
+                                    crate::img_preview::FitBox::fixed(24, 5),
+                                    paste_bg_rgb,
+                                    paste_cell_px,
+                                )
+                                .ok();
                             let toast_msg = format!(
                                 "Attached clipboard image: {} ({width}x{height})",
                                 saved_path.display()
@@ -2501,11 +2513,8 @@ fn paste_clipboard(app: &mut AppState, ui: &mut UiState) {
                             .and_then(|n| n.to_str())
                             .unwrap_or("teams-pasted.png")
                             .to_string();
-                        ui.composer.stage_inline_image(
-                            png_bytes,
-                            "image/png",
-                            Some(file_name),
-                        );
+                        ui.composer
+                            .stage_inline_image(png_bytes, "image/png", Some(file_name));
                         ui.set_focus(Focus::Composer);
                         ui.info(format!(
                             "Attached clipboard image: {} ({width}x{height})",
@@ -2848,7 +2857,10 @@ mod tests {
         assert_eq!(app.messages.len(), 290);
         assert_eq!(app.messages[0].msg_id, id(10));
         assert_eq!(ui.chat_scroll.selected_idx, Some(0));
-        assert!(app.messages.windows(2).all(|w| w[0].created_at < w[1].created_at));
+        assert!(app
+            .messages
+            .windows(2)
+            .all(|w| w[0].created_at < w[1].created_at));
         assert!(ui.pending_reveal_selection);
 
         // Beyond the span cap: nothing is loaded, the user is told what to do.
@@ -3020,19 +3032,38 @@ mod tests {
             ratatui::layout::Rect::new(80, 30, 40, 5),
             HitTarget::ThreadComposer,
         );
-        dispatch(Action::Click { column: 90, row: 32 }, &mut app, &mut ui);
+        dispatch(
+            Action::Click {
+                column: 90,
+                row: 32,
+            },
+            &mut app,
+            &mut ui,
+        );
         assert!(ui.composer_target_thread);
         assert_eq!(ui.focus(), Focus::Composer);
 
-        dispatch(Action::SelectNarrowPane(NarrowPane::List), &mut app, &mut ui);
+        dispatch(
+            Action::SelectNarrowPane(NarrowPane::List),
+            &mut app,
+            &mut ui,
+        );
         assert_eq!(ui.narrow_pane, NarrowPane::List);
         assert_eq!(ui.focus(), Focus::Nav);
 
-        dispatch(Action::SelectNarrowPane(NarrowPane::Chat), &mut app, &mut ui);
+        dispatch(
+            Action::SelectNarrowPane(NarrowPane::Chat),
+            &mut app,
+            &mut ui,
+        );
         assert_eq!(ui.narrow_pane, NarrowPane::Chat);
         assert_eq!(ui.focus(), Focus::Composer);
 
-        dispatch(Action::SelectNarrowPane(NarrowPane::Thread), &mut app, &mut ui);
+        dispatch(
+            Action::SelectNarrowPane(NarrowPane::Thread),
+            &mut app,
+            &mut ui,
+        );
         assert_eq!(ui.narrow_pane, NarrowPane::Thread);
         assert_eq!(ui.focus(), Focus::Thread);
 
@@ -3225,7 +3256,11 @@ mod tests {
         );
 
         // Clicking inline hosted image attachment opens Overlay::ImagePreview focused on hosted:1.
-        assert!(!dispatch(Action::Click { column: 4, row: 5 }, &mut app, &mut ui));
+        assert!(!dispatch(
+            Action::Click { column: 4, row: 5 },
+            &mut app,
+            &mut ui
+        ));
         assert_eq!(ui.chat_scroll.selected_idx, Some(0));
         assert_eq!(ui.attach_index, 0);
         assert!(matches!(
@@ -3236,7 +3271,11 @@ mod tests {
 
         // Close preview, then click a PDF attachment -> triggers download instead of ImagePreview.
         ui.overlays.clear();
-        assert!(!dispatch(Action::Click { column: 4, row: 8 }, &mut app, &mut ui));
+        assert!(!dispatch(
+            Action::Click { column: 4, row: 8 },
+            &mut app,
+            &mut ui
+        ));
         assert_eq!(ui.chat_scroll.selected_idx, Some(1));
         assert!(ui.overlays.is_empty());
         assert!(ui
@@ -3263,7 +3302,9 @@ mod tests {
     #[test]
     fn save_pasted_png_in_dir_writes_valid_png_file() {
         let dir = tempfile::tempdir().unwrap();
-        let rgba = vec![255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 0, 255];
+        let rgba = vec![
+            255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 0, 255,
+        ];
         let (path, png_bytes) =
             save_pasted_png_in_dir(dir.path(), 2, 2, rgba, 1_700_000_000_123).unwrap();
         assert_eq!(
@@ -3584,7 +3625,12 @@ mod tests {
                 let text: String = r
                     .lines
                     .iter()
-                    .map(|l| l.spans.iter().map(|s| s.content.as_ref()).collect::<String>())
+                    .map(|l| {
+                        l.spans
+                            .iter()
+                            .map(|s| s.content.as_ref())
+                            .collect::<String>()
+                    })
                     .collect::<Vec<_>>()
                     .join("\n");
                 assert!(text.contains("Approved"), "expected Approved in:\n{text}");
@@ -3608,13 +3654,10 @@ mod tests {
         dispatch(Action::Input('o'), &mut app, &mut ui);
         let mut served_url = None;
         for _ in 0..10 {
-            if let Some(msg) = tokio::time::timeout(
-                std::time::Duration::from_secs(3),
-                ui_rx.recv(),
-            )
-            .await
-            .ok()
-            .flatten()
+            if let Some(msg) = tokio::time::timeout(std::time::Duration::from_secs(3), ui_rx.recv())
+                .await
+                .ok()
+                .flatten()
             {
                 if let crate::ui::app::UiMsg::HtmlServed { ref url } = msg {
                     served_url = Some(url.clone());
@@ -3632,11 +3675,15 @@ mod tests {
         let without_scheme = url.strip_prefix("http://").unwrap();
         let (host_port, path_tail) = without_scheme.split_once('/').unwrap();
         let mut stream = TcpStream::connect(host_port).await.unwrap();
-        let req = format!("GET /{path_tail} HTTP/1.1\r\nHost: {host_port}\r\nConnection: close\r\n\r\n");
+        let req =
+            format!("GET /{path_tail} HTTP/1.1\r\nHost: {host_port}\r\nConnection: close\r\n\r\n");
         stream.write_all(req.as_bytes()).await.unwrap();
         let mut resp = String::new();
         stream.read_to_string(&mut resp).await.unwrap();
-        assert!(resp.starts_with("HTTP/1.1 200 OK"), "unexpected response: {resp}");
+        assert!(
+            resp.starts_with("HTTP/1.1 200 OK"),
+            "unexpected response: {resp}"
+        );
         assert!(resp.contains("Release Report"));
         assert!(resp.contains("Approve"));
 
@@ -3748,11 +3795,10 @@ mod tests {
 
         // Pump UiMsgs until ImageAutoRoutedToHtml switches overlay to HtmlPreview
         for _ in 0..10 {
-            if let Some(msg) =
-                tokio::time::timeout(std::time::Duration::from_secs(3), ui_rx.recv())
-                    .await
-                    .ok()
-                    .flatten()
+            if let Some(msg) = tokio::time::timeout(std::time::Duration::from_secs(3), ui_rx.recv())
+                .await
+                .ok()
+                .flatten()
             {
                 app.handle_ui_msg(&mut ui, msg);
                 if ui.overlays.last().map(Overlay::kind) == Some(OverlayKind::HtmlPreview) {
@@ -3780,11 +3826,10 @@ mod tests {
         );
         dispatch(Action::Click { column: 6, row: 6 }, &mut app, &mut ui);
         for _ in 0..10 {
-            if let Some(msg) =
-                tokio::time::timeout(std::time::Duration::from_secs(3), ui_rx.recv())
-                    .await
-                    .ok()
-                    .flatten()
+            if let Some(msg) = tokio::time::timeout(std::time::Duration::from_secs(3), ui_rx.recv())
+                .await
+                .ok()
+                .flatten()
             {
                 app.handle_ui_msg(&mut ui, msg);
                 if ui.overlays.last().map(Overlay::kind) == Some(OverlayKind::HtmlPreview) {
@@ -3808,7 +3853,8 @@ mod tests {
         let before_notify = ui.notify;
         ui.push_overlay(Overlay::settings());
         ui.hitmap.clear();
-        ui.hitmap.add_line(5, 5, 30, HitTarget::OverlayItem { index: 0 });
+        ui.hitmap
+            .add_line(5, 5, 30, HitTarget::OverlayItem { index: 0 });
         dispatch(Action::Click { column: 10, row: 5 }, &mut app, &mut ui);
         assert_ne!(ui.notify, before_notify, "Settings click must activate row");
         ui.overlays.clear();
@@ -3816,14 +3862,19 @@ mod tests {
         // 2) Presence overlay: single-click row 1 closes & sets presence.
         ui.push_overlay(Overlay::presence());
         ui.hitmap.clear();
-        ui.hitmap.add_line(5, 6, 30, HitTarget::OverlayItem { index: 1 });
+        ui.hitmap
+            .add_line(5, 6, 30, HitTarget::OverlayItem { index: 1 });
         dispatch(Action::Click { column: 10, row: 6 }, &mut app, &mut ui);
-        assert!(ui.overlays.is_empty(), "Presence click must activate and close");
+        assert!(
+            ui.overlays.is_empty(),
+            "Presence click must activate and close"
+        );
 
         // 3) RoomInfo overlay: single-click button 3 ("Close") closes overlay.
         ui.push_overlay(Overlay::room_info());
         ui.hitmap.clear();
-        ui.hitmap.add_line(5, 7, 15, HitTarget::OverlayItem { index: 3 });
+        ui.hitmap
+            .add_line(5, 7, 15, HitTarget::OverlayItem { index: 3 });
         dispatch(Action::Click { column: 8, row: 7 }, &mut app, &mut ui);
         assert!(ui.overlays.is_empty(), "RoomInfo Close click must activate");
 
@@ -3836,7 +3887,8 @@ mod tests {
         }];
         ui.push_overlay(Overlay::new_chat());
         ui.hitmap.clear();
-        ui.hitmap.add_line(5, 8, 30, HitTarget::OverlayItem { index: 0 });
+        ui.hitmap
+            .add_line(5, 8, 30, HitTarget::OverlayItem { index: 0 });
         dispatch(Action::Click { column: 10, row: 8 }, &mut app, &mut ui);
         assert!(matches!(
             ui.overlays.last(),
@@ -3856,8 +3908,10 @@ mod tests {
         );
         ui.push_overlay(Overlay::FilePicker(picker));
         ui.hitmap.clear();
-        ui.hitmap.add_line(5, 5, 30, HitTarget::OverlayItem { index: 0 }); // alpha_dir
-        ui.hitmap.add_line(5, 6, 30, HitTarget::OverlayItem { index: 1 }); // notes.txt
+        ui.hitmap
+            .add_line(5, 5, 30, HitTarget::OverlayItem { index: 0 }); // alpha_dir
+        ui.hitmap
+            .add_line(5, 6, 30, HitTarget::OverlayItem { index: 1 }); // notes.txt
 
         // First click on file (index 1): selects only, does NOT close/send.
         dispatch(Action::Click { column: 10, row: 6 }, &mut app, &mut ui);
@@ -3868,7 +3922,10 @@ mod tests {
 
         // Second click on same file (index 1): activates & closes FilePicker.
         dispatch(Action::Click { column: 10, row: 6 }, &mut app, &mut ui);
-        assert!(ui.overlays.is_empty(), "Second click on file must activate FilePicker");
+        assert!(
+            ui.overlays.is_empty(),
+            "Second click on file must activate FilePicker"
+        );
 
         // Reopen and single-click directory (index 0): enters directory immediately.
         let picker2 = super::super::overlays::file_picker::FilePickerOverlay::open_dir(
@@ -3898,7 +3955,10 @@ mod tests {
         assert!(ui.composer.subject_focused);
         assert_eq!(ui.focus(), Focus::Composer);
         dispatch(Action::Click { column: 5, row: 10 }, &mut app, &mut ui);
-        assert!(ui.composer.subject_focused, "Repeated SubjectInput click must not toggle off");
+        assert!(
+            ui.composer.subject_focused,
+            "Repeated SubjectInput click must not toggle off"
+        );
 
         // Clicking Composer body returns focus to message body (subject_focused = false).
         dispatch(Action::Click { column: 5, row: 11 }, &mut app, &mut ui);
@@ -3971,8 +4031,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn right_click_blocked_over_modal_and_selects_message_with_effective_attachments_and_links()
-    {
+    async fn right_click_blocked_over_modal_and_selects_message_with_effective_attachments_and_links(
+    ) {
         let (mut app, mut ui) = crate::ui::app::tests::make_test_app();
         app.active_conv_key = Some("chat:c1".into());
         let msg0 = crate::models::MessageItem {
@@ -4025,14 +4085,25 @@ mod tests {
 
         // 1) Blocked when another modal (Settings) is open.
         ui.push_overlay(Overlay::settings());
-        dispatch(Action::OpenContextMenuAt { column: 6, row: 8 }, &mut app, &mut ui);
+        dispatch(
+            Action::OpenContextMenuAt { column: 6, row: 8 },
+            &mut app,
+            &mut ui,
+        );
         assert_eq!(ui.overlays.len(), 1);
-        assert_eq!(ui.overlays.last().map(Overlay::kind), Some(OverlayKind::Settings));
+        assert_eq!(
+            ui.overlays.last().map(Overlay::kind),
+            Some(OverlayKind::Settings)
+        );
         ui.overlays.clear();
 
         // 2) Right-clicking InlineAction on msg 1 selects msg 1, offers Download Attachment (hosted image),
         //    and its Extract Links action targets msg 1 directly.
-        dispatch(Action::OpenContextMenuAt { column: 6, row: 8 }, &mut app, &mut ui);
+        dispatch(
+            Action::OpenContextMenuAt { column: 6, row: 8 },
+            &mut app,
+            &mut ui,
+        );
         assert_eq!(ui.chat_scroll.selected_idx, Some(1));
         let Some(Overlay::ContextMenu(menu)) = ui.overlays.last() else {
             panic!("expected ContextMenu");
@@ -4170,11 +4241,19 @@ mod tests {
         ui.nav_selected = 2;
         app.handle_core_event(
             &mut ui,
-            crate::models::CoreEvent::TeamsUpdated(vec![track5_team("t1", "Core", &[("ch1", "General")])]),
+            crate::models::CoreEvent::TeamsUpdated(vec![track5_team(
+                "t1",
+                "Core",
+                &[("ch1", "General")],
+            )]),
         );
         let rows = nav_pane::nav_row_count(&app, &ui);
         assert_eq!(rows, 2);
-        assert!(ui.nav_selected < rows, "selection {} past {rows} rows", ui.nav_selected);
+        assert!(
+            ui.nav_selected < rows,
+            "selection {} past {rows} rows",
+            ui.nav_selected
+        );
         assert!(nav_pane::nav_row_at(&app, &ui, ui.nav_selected).is_some());
 
         // Every team gone: the selection resets to 0.

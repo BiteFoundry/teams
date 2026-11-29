@@ -178,7 +178,12 @@ impl LinksOverlay {
                 Paragraph::new(Line::from(Span::styled(text, row_style))),
                 Rect::new(inner.x, y, inner.width, 1),
             );
-            hitmap.add_line(inner.x, y, inner.width, HitTarget::OverlayItem { index: idx });
+            hitmap.add_line(
+                inner.x,
+                y,
+                inner.width,
+                HitTarget::OverlayItem { index: idx },
+            );
         }
 
         if has_footer {
@@ -432,6 +437,9 @@ mod tests {
 
         assert_eq!(overlay.handle(&Action::CloseOverlay), OverlayOutcome::Close);
         assert_eq!(overlay.handle(&Action::Input('q')), OverlayOutcome::Close);
-        assert_eq!(overlay.handle(&Action::QuitConfirm), OverlayOutcome::NotHandled);
+        assert_eq!(
+            overlay.handle(&Action::QuitConfirm),
+            OverlayOutcome::NotHandled
+        );
     }
 }

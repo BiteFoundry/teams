@@ -74,9 +74,8 @@ pub(crate) fn upsert_conversations_with_null_topics(
 
         for item in items {
             let target_json = serde_json::to_string(&item.target)?;
-            let clear_topic = i32::from(
-                item.topic.is_none() && clear_null_topic_keys.contains(&item.conv_key),
-            );
+            let clear_topic =
+                i32::from(item.topic.is_none() && clear_null_topic_keys.contains(&item.conv_key));
             stmt.execute(params![
                 item.conv_key,
                 target_json,
@@ -121,7 +120,8 @@ pub(crate) fn save_updated_chat_topic(
             chat.web_url,
         ],
     )?;
-    let saved = get_conversation(&tx, &chat.conv_key)?.context("Updated chat is missing from the cache")?;
+    let saved =
+        get_conversation(&tx, &chat.conv_key)?.context("Updated chat is missing from the cache")?;
     tx.commit()?;
     Ok(saved)
 }
@@ -156,8 +156,12 @@ pub(crate) fn upsert_joined_teams_and_prune(
     let fetched: HashMap<&str, Option<HashSet<String>>> = teams
         .iter()
         .map(|team| {
-            let channels = (!channel_fetch_failed.contains(&team.id))
-                .then(|| team.channels.iter().map(|ch| ch.target().conv_key()).collect());
+            let channels = (!channel_fetch_failed.contains(&team.id)).then(|| {
+                team.channels
+                    .iter()
+                    .map(|ch| ch.target().conv_key())
+                    .collect()
+            });
             (team.id.as_str(), channels)
         })
         .collect();
@@ -169,7 +173,10 @@ pub(crate) fn upsert_joined_teams_and_prune(
     };
     {
         let mut del_team = tx.prepare_cached("DELETE FROM teams WHERE team_id = ?1")?;
-        for team_id in cached_team_ids.iter().filter(|id| !fetched.contains_key(id.as_str())) {
+        for team_id in cached_team_ids
+            .iter()
+            .filter(|id| !fetched.contains_key(id.as_str()))
+        {
             del_team.execute(params![team_id])?;
         }
     }
@@ -875,7 +882,10 @@ pub fn list_root_messages_from(
         LIMIT ?4
         ",
     )?;
-    let rows = stmt.query_map(params![conv_key, from_sort, from_msg_id, limit as i64], map_message_row)?;
+    let rows = stmt.query_map(
+        params![conv_key, from_sort, from_msg_id, limit as i64],
+        map_message_row,
+    )?;
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
 }
 
@@ -961,7 +971,10 @@ pub fn list_thread_replies(
         LIMIT ?3
         ",
     )?;
-    let rows = stmt.query_map(params![conv_key, root_msg_id, limit as i64], map_message_row)?;
+    let rows = stmt.query_map(
+        params![conv_key, root_msg_id, limit as i64],
+        map_message_row,
+    )?;
     let mut out = Vec::new();
     for row in rows {
         out.push(row?);
@@ -970,11 +983,7 @@ pub fn list_thread_replies(
     Ok(out)
 }
 
-pub fn get_message(
-    conn: &Connection,
-    conv_key: &str,
-    msg_id: &str,
-) -> Result<Option<MessageItem>> {
+pub fn get_message(conn: &Connection, conv_key: &str, msg_id: &str) -> Result<Option<MessageItem>> {
     let mut stmt = conn.prepare_cached(
         "
         SELECT
@@ -1042,7 +1051,12 @@ pub(crate) fn save_fetched_thread(
          VALUES (?1, ?2, ?3, ?4)
          ON CONFLICT(conv_key, root_msg_id) DO UPDATE SET
              reply_ids_json = excluded.reply_ids_json, complete = excluded.complete",
-        params![thread.conv_key, thread.root.msg_id, serde_json::to_string(&reply_ids)?, complete],
+        params![
+            thread.conv_key,
+            thread.root.msg_id,
+            serde_json::to_string(&reply_ids)?,
+            complete
+        ],
     )?;
     tx.commit()?;
     Ok(())
@@ -1136,7 +1150,8 @@ pub(crate) fn get_fetched_thread(
     if complete {
         // The window is a snapshot from the last online read. Sync keeps writing replies and
         // tombstones for the same root afterwards, so reconcile with the rows cached now.
-        let Some((merged, live)) = merge_thread_window_with_cache(&tx, conv_key, root_msg_id, &ids)?
+        let Some((merged, live)) =
+            merge_thread_window_with_cache(&tx, conv_key, root_msg_id, &ids)?
         else {
             return Ok(None);
         };
@@ -1242,7 +1257,11 @@ pub fn upsert_members(conn: &mut Connection, conv_key: &str, members: &[MemberIn
     Ok(())
 }
 
-pub fn replace_members(conn: &mut Connection, conv_key: &str, members: &[MemberInfo]) -> Result<()> {
+pub fn replace_members(
+    conn: &mut Connection,
+    conv_key: &str,
+    members: &[MemberInfo],
+) -> Result<()> {
     let tx = conn.transaction()?;
     {
         if !members.is_empty() {
@@ -1395,8 +1414,8 @@ pub fn delete_sync_cursor_with_link(
     scope_key: &str,
     delta_link: &str,
 ) -> Result<bool> {
-    let mut stmt = conn
-        .prepare_cached("DELETE FROM sync_cursors WHERE scope_key = ?1 AND delta_link = ?2")?;
+    let mut stmt =
+        conn.prepare_cached("DELETE FROM sync_cursors WHERE scope_key = ?1 AND delta_link = ?2")?;
     Ok(stmt.execute(params![scope_key, delta_link])? > 0)
 }
 
@@ -1425,7 +1444,10 @@ pub fn save_sync_cursor(conn: &Connection, cursor: &SyncCursor) -> Result<()> {
 /// - the stored cursor is EOF, or its oldest timestamp is not newer than the new one: keep it.
 ///
 /// Timestamps are compared as sort keys, because writers store them raw or normalised.
-pub(crate) fn save_history_cursor_if_deeper(conn: &mut Connection, cursor: &SyncCursor) -> Result<bool> {
+pub(crate) fn save_history_cursor_if_deeper(
+    conn: &mut Connection,
+    cursor: &SyncCursor,
+) -> Result<bool> {
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let keep_existing = match get_sync_cursor(&tx, &cursor.scope_key)? {
         None => false,
@@ -1437,7 +1459,10 @@ pub(crate) fn save_history_cursor_if_deeper(conn: &mut Connection, cursor: &Sync
                     .map(crate::storage::db::normalize_timestamp_sort_key)
                     .filter(|key| !key.is_empty())
             };
-            match (sort_key(&existing.oldest_msg_ts), sort_key(&cursor.oldest_msg_ts)) {
+            match (
+                sort_key(&existing.oldest_msg_ts),
+                sort_key(&cursor.oldest_msg_ts),
+            ) {
                 (Some(old), Some(new)) => old <= new,
                 _ => false,
             }
@@ -1522,8 +1547,7 @@ fn map_message_row(row: &Row<'_>) -> rusqlite::Result<MessageItem> {
     let attachments: Vec<AttachmentInfo> =
         serde_json::from_str(&attachments_json).unwrap_or_default();
     let mentions: Vec<MentionInfo> = serde_json::from_str(&mentions_json).unwrap_or_default();
-    let reactions: Vec<ReactionSummary> =
-        serde_json::from_str(&reactions_json).unwrap_or_default();
+    let reactions: Vec<ReactionSummary> = serde_json::from_str(&reactions_json).unwrap_or_default();
 
     Ok(MessageItem {
         msg_key: row.get(0)?,
@@ -1609,7 +1633,12 @@ fn build_message_preview(msg: &MessageItem) -> String {
         return single_line;
     }
 
-    if let Some(subj) = msg.subject.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+    if let Some(subj) = msg
+        .subject
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         truncate_chars(subj, MAX_CHARS)
     } else if let Some(att) = msg.attachments.iter().find(|a| !a.is_message_reference()) {
         let label = format!(

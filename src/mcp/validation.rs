@@ -22,10 +22,8 @@ fn validate_schema_additional_properties(name: &str, arguments: &Value) -> Resul
                 continue;
             };
             let schema = &tool["inputSchema"];
-            let disallow_additional = schema
-                .get("additionalProperties")
-                .and_then(Value::as_bool)
-                == Some(false);
+            let disallow_additional =
+                schema.get("additionalProperties").and_then(Value::as_bool) == Some(false);
             let props: HashSet<String> = schema
                 .get("properties")
                 .and_then(Value::as_object)
@@ -112,7 +110,12 @@ pub(super) fn validate_tool_args(name: &str, arguments: &Value) -> Result<(), St
         }
         "send_message" => {
             args.reject_unknown(&[
-                "target", "markdown", "subject", "mentions", "important", "compact",
+                "target",
+                "markdown",
+                "subject",
+                "mentions",
+                "important",
+                "compact",
             ])?;
             args.required_str("target")?;
             args.required_text("markdown")?;
@@ -123,7 +126,12 @@ pub(super) fn validate_tool_args(name: &str, arguments: &Value) -> Result<(), St
         }
         "reply_message" => {
             args.reject_unknown(&[
-                "target", "msg_id", "markdown", "mentions", "important", "compact",
+                "target",
+                "msg_id",
+                "markdown",
+                "mentions",
+                "important",
+                "compact",
             ])?;
             args.required_str("target")?;
             args.required_str("msg_id")?;
@@ -134,7 +142,12 @@ pub(super) fn validate_tool_args(name: &str, arguments: &Value) -> Result<(), St
         }
         "send_file" => {
             args.reject_unknown(&[
-                "target", "path", "caption", "thread_root_id", "inline", "compact",
+                "target",
+                "path",
+                "caption",
+                "thread_root_id",
+                "inline",
+                "compact",
             ])?;
             args.required_str("target")?;
             args.required_str("path")?;
@@ -152,7 +165,13 @@ pub(super) fn validate_tool_args(name: &str, arguments: &Value) -> Result<(), St
         }
         "edit_message" => {
             args.reject_unknown(&[
-                "target", "msg_id", "markdown", "find", "replace", "subject", "thread_root_id",
+                "target",
+                "msg_id",
+                "markdown",
+                "find",
+                "replace",
+                "subject",
+                "thread_root_id",
             ])?;
             args.required_str("target")?;
             args.required_str("msg_id")?;
@@ -229,7 +248,11 @@ impl<'a> Args<'a> {
     }
 
     fn reject_unknown(&self, allowed: &[&str]) -> Result<(), String> {
-        if let Some(key) = self.object()?.keys().find(|key| !allowed.contains(&key.as_str())) {
+        if let Some(key) = self
+            .object()?
+            .keys()
+            .find(|key| !allowed.contains(&key.as_str()))
+        {
             return Err(format!("unsupported argument: {key}"));
         }
         Ok(())

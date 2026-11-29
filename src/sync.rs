@@ -322,14 +322,9 @@ pub struct SyncController {
 pub enum SyncCommand {
     RefreshConversations,
     SyncActiveNow,
-    SyncChannelHistory {
-        team_id: String,
-        channel_id: String,
-    },
+    SyncChannelHistory { team_id: String, channel_id: String },
     NotifyUserActivity,
-    SetWindowFocus {
-        focused: bool,
-    },
+    SetWindowFocus { focused: bool },
     Shutdown,
 }
 
@@ -414,7 +409,10 @@ fn compute_messages_signature(messages: &[MessageItem]) -> u64 {
     hasher.finish()
 }
 
-fn filter_changed_messages_ref(messages: &[MessageItem], changed_ids: &[String]) -> Vec<MessageItem> {
+fn filter_changed_messages_ref(
+    messages: &[MessageItem],
+    changed_ids: &[String],
+) -> Vec<MessageItem> {
     if changed_ids.is_empty() {
         return Vec::new();
     }
@@ -1566,8 +1564,7 @@ async fn sync_active_focus_inner(
                 if !(is_periodic && prev_sig == Some(sig)) {
                     let replies_for_db = replies.clone();
                     let changed_rows =
-                        run_storage(storage, move |st| st.upsert_messages(&replies_for_db))
-                            .await?;
+                        run_storage(storage, move |st| st.upsert_messages(&replies_for_db)).await?;
                     if !is_focus_still_current(live_focus_rx, focus) {
                         return Ok(());
                     }
@@ -1627,13 +1624,15 @@ async fn poll_chats_tier2_with_rolling_cache(
         let existing = run_storage(storage, |st| st.list_conversations()).await?;
         for conv in existing {
             if !conv.kind.is_channel() {
-                chat_cache.entry(conv.conv_key).or_insert(ChatPollCacheEntry {
-                    last_msg_id: conv.last_msg_id,
-                    last_updated_at: conv.last_updated_at,
-                    last_msg_preview: conv.last_msg_preview,
-                    title: conv.title,
-                    unread_count: conv.unread_count,
-                });
+                chat_cache
+                    .entry(conv.conv_key)
+                    .or_insert(ChatPollCacheEntry {
+                        last_msg_id: conv.last_msg_id,
+                        last_updated_at: conv.last_updated_at,
+                        last_msg_preview: conv.last_msg_preview,
+                        title: conv.title,
+                        unread_count: conv.unread_count,
+                    });
             }
         }
         *chat_cache_seeded = true;
@@ -2072,7 +2071,8 @@ async fn poll_channels_tier3_rotating(
         return Ok(());
     }
 
-    let mut picked_this_tick: HashSet<String> = HashSet::with_capacity(BACKGROUND_CHANNEL_BATCH_SIZE);
+    let mut picked_this_tick: HashSet<String> =
+        HashSet::with_capacity(BACKGROUND_CHANNEL_BATCH_SIZE);
     let mut batch: Vec<ChannelPollCandidate> = Vec::with_capacity(BACKGROUND_CHANNEL_BATCH_SIZE);
 
     for _ in 0..BACKGROUND_CHANNEL_BATCH_SIZE {
@@ -2216,7 +2216,12 @@ async fn refresh_all_conversations_with_cache(
                 );
                 // Ensure the currently focused channel is always prioritized inside the refresh budget.
                 let initial_live_active = live_focus_rx
-                    .and_then(|rx| rx.borrow().target.as_ref().map(ConversationTarget::conv_key))
+                    .and_then(|rx| {
+                        rx.borrow()
+                            .target
+                            .as_ref()
+                            .map(ConversationTarget::conv_key)
+                    })
                     .or_else(|| fallback_active_conv_key.map(str::to_string));
                 if let Some(ref active_key) = initial_live_active {
                     if let Some(pos) = candidates.iter().position(|c| &c.conv_key == active_key) {
@@ -2241,7 +2246,10 @@ async fn refresh_all_conversations_with_cache(
                             let live_active = live_focus_rx
                                 .as_ref()
                                 .and_then(|rx| {
-                                    rx.borrow().target.as_ref().map(ConversationTarget::conv_key)
+                                    rx.borrow()
+                                        .target
+                                        .as_ref()
+                                        .map(ConversationTarget::conv_key)
                                 })
                                 .or(fallback_active);
                             let is_active = live_active.as_deref() == Some(cand.conv_key.as_str());
@@ -2298,7 +2306,9 @@ async fn clear_channel_delta_cursor(
     let cleared = SyncCursor {
         scope_key: conv_key.to_string(),
         delta_link: None,
-        oldest_msg_ts: expected.as_ref().and_then(|cursor| cursor.oldest_msg_ts.clone()),
+        oldest_msg_ts: expected
+            .as_ref()
+            .and_then(|cursor| cursor.oldest_msg_ts.clone()),
         synced_at: chrono::Utc::now().to_rfc3339(),
     };
     run_storage(storage, move |st| {
@@ -2381,7 +2391,12 @@ async fn refresh_channel_delta_once(
         let eligible_unread: HashSet<&str> = messages
             .iter()
             .filter(|message| {
-                if !incremental || !mark_unread_on_new || focused_now || message.is_me || message.deleted {
+                if !incremental
+                    || !mark_unread_on_new
+                    || focused_now
+                    || message.is_me
+                    || message.deleted
+                {
                     return false;
                 }
                 let Ok(created) = chrono::DateTime::parse_from_rfc3339(&message.created_at) else {
@@ -2416,7 +2431,8 @@ async fn refresh_channel_delta_once(
         return Ok(ChannelDeltaOutcome::default());
     };
 
-    let any_summary_changed = !newly_inserted.is_empty() || !outcome.preview_updated_convs.is_empty();
+    let any_summary_changed =
+        !newly_inserted.is_empty() || !outcome.preview_updated_convs.is_empty();
     if !outcome.changed_ids.is_empty() {
         let _ = event_tx.send(CoreEvent::MessagesUpdated {
             conv_key: conv_key.to_string(),
@@ -2426,7 +2442,9 @@ async fn refresh_channel_delta_once(
             changed_msg_ids: Some(outcome.changed_ids),
         });
     }
-    Ok(ChannelDeltaOutcome { any_summary_changed })
+    Ok(ChannelDeltaOutcome {
+        any_summary_changed,
+    })
 }
 
 async fn sync_channel_history(
@@ -2490,10 +2508,11 @@ pub(crate) fn build_notification_candidate(
     conv_title: &str,
     messages: &[MessageItem],
 ) -> Option<NotificationCandidate> {
-    let newest = messages
-        .iter()
-        .filter(|m| !m.deleted)
-        .max_by(|a, b| a.created_at.cmp(&b.created_at).then(a.msg_id.cmp(&b.msg_id)))?;
+    let newest = messages.iter().filter(|m| !m.deleted).max_by(|a, b| {
+        a.created_at
+            .cmp(&b.created_at)
+            .then(a.msg_id.cmp(&b.msg_id))
+    })?;
     if newest.is_me {
         return None;
     }
@@ -2515,7 +2534,11 @@ mod tests {
     use super::*;
     use crate::auth::{AuthManager, StoredTokens};
 
-    fn chat_summary(id: &str, last_msg_id: Option<&str>, updated: Option<&str>) -> ConversationSummary {
+    fn chat_summary(
+        id: &str,
+        last_msg_id: Option<&str>,
+        updated: Option<&str>,
+    ) -> ConversationSummary {
         let target = ConversationTarget::Chat {
             chat_id: id.to_string(),
         };
@@ -2666,7 +2689,10 @@ mod tests {
             while event_rx.recv().await.is_some() {}
         })
         .await;
-        assert!(closed.is_ok(), "both sync lanes should terminate when controller is dropped");
+        assert!(
+            closed.is_ok(),
+            "both sync lanes should terminate when controller is dropped"
+        );
     }
 
     #[test]
@@ -2689,9 +2715,7 @@ mod tests {
 
         // Idle (120s .. 600s): 4x — skips 3 out of 4 ticks
         let (idle_4x, seq_4x) = state.idle_snapshot(epoch + Duration::from_secs(150));
-        let results_4x: Vec<bool> = (0..8)
-            .map(|_| tracker.on_tick(idle_4x, seq_4x))
-            .collect();
+        let results_4x: Vec<bool> = (0..8).map(|_| tracker.on_tick(idle_4x, seq_4x)).collect();
         assert_eq!(
             results_4x,
             vec![false, false, false, true, false, false, false, true]
@@ -2790,16 +2814,15 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(saved.delta_link.as_deref(), Some(next_url));
-        assert_eq!(
-            saved.oldest_msg_ts.as_deref(),
-            Some("2026-11-15T09:00:00Z")
-        );
+        assert_eq!(saved.oldest_msg_ts.as_deref(), Some("2026-11-15T09:00:00Z"));
         assert!(!saved.is_history_eof());
 
         // 2) Subsequent sync must NOT overwrite an existing deeper history cursor
         let deeper_cursor = SyncCursor {
             scope_key: SyncCursor::history_scope(conv_key),
-            delta_link: Some("https://graph.microsoft.com/v1.0/chats/c1/messages?$skiptoken=page3".to_string()),
+            delta_link: Some(
+                "https://graph.microsoft.com/v1.0/chats/c1/messages?$skiptoken=page3".to_string(),
+            ),
             oldest_msg_ts: Some("2026-11-10T00:00:00Z".to_string()),
             synced_at: "2026-11-15T10:05:00Z".to_string(),
         };
@@ -2955,7 +2978,9 @@ mod tests {
             SyncErrorKind::Unauthorized401
         );
         assert_eq!(
-            classify_sync_error(&anyhow::anyhow!("Token expired (exp: 123, auth_mode=env_token)")),
+            classify_sync_error(&anyhow::anyhow!(
+                "Token expired (exp: 123, auth_mode=env_token)"
+            )),
             SyncErrorKind::Unauthorized401
         );
         // URL containing "403" must not misclassify a 500 response as 403 Forbidden.
@@ -3012,8 +3037,12 @@ mod tests {
             "400 Bad Request [syncStateNotFound]"
         )));
         assert!(!is_expired_delta_error(&anyhow::anyhow!("403 Forbidden")));
-        assert!(!is_expired_delta_error(&anyhow::anyhow!("401 Unauthorized")));
-        assert!(!is_expired_delta_error(&anyhow::anyhow!("429 Too Many Requests")));
+        assert!(!is_expired_delta_error(&anyhow::anyhow!(
+            "401 Unauthorized"
+        )));
+        assert!(!is_expired_delta_error(&anyhow::anyhow!(
+            "429 Too Many Requests"
+        )));
     }
 
     #[test]
@@ -3156,7 +3185,9 @@ mod tests {
         storage
             .save_sync_cursor(&SyncCursor {
                 scope_key: "chan:t1:ch1".to_string(),
-                delta_link: Some(format!("http://{addr}/v1.0/teams/t1/channels/ch1/messages/delta?state=stale")),
+                delta_link: Some(format!(
+                    "http://{addr}/v1.0/teams/t1/channels/ch1/messages/delta?state=stale"
+                )),
                 oldest_msg_ts: None,
                 synced_at: "2026-11-16T09:00:00Z".to_string(),
             })
@@ -3174,7 +3205,8 @@ mod tests {
             .is_none());
 
         // Ok with new_delta_link = None must preserve an existing delta_link.
-        let keep_url = format!("http://{addr}/v1.0/teams/t1/channels/ch1/messages/delta?state=keep");
+        let keep_url =
+            format!("http://{addr}/v1.0/teams/t1/channels/ch1/messages/delta?state=keep");
         storage
             .save_sync_cursor(&SyncCursor {
                 scope_key: "chan:t1:ch1".to_string(),
@@ -3316,7 +3348,10 @@ mod tests {
                 Ok(Some(CoreEvent::SyncError(err))) => {
                     panic!("background poll must not emit SyncError: {err}");
                 }
-                Ok(Some(CoreEvent::SyncStateChanged { busy: false, summary })) => {
+                Ok(Some(CoreEvent::SyncStateChanged {
+                    busy: false,
+                    summary,
+                })) => {
                     if summary == POLL_RETRY_SUMMARY {
                         saw_retry_summary = true;
                     } else if saw_retry_summary && summary == "Synced" {
@@ -3333,8 +3368,14 @@ mod tests {
                 }
             }
         }
-        assert!(saw_retry_summary, "expected POLL_RETRY_SUMMARY on transient failure");
-        assert!(saw_recovered_synced, "expected Synced after transient recovery");
+        assert!(
+            saw_retry_summary,
+            "expected POLL_RETRY_SUMMARY on transient failure"
+        );
+        assert!(
+            saw_recovered_synced,
+            "expected Synced after transient recovery"
+        );
 
         ctrl.request(SyncCommand::Shutdown);
         server.abort();
@@ -3342,7 +3383,10 @@ mod tests {
 
     #[tokio::test]
     async fn test_chat_sync_producers_emit_exact_changed_msg_ids_and_notifications() {
-        use axum::{routing::{get, post}, Json, Router};
+        use axum::{
+            routing::{get, post},
+            Json, Router,
+        };
         use std::sync::atomic::AtomicUsize;
 
         let chat_stage = Arc::new(AtomicUsize::new(0));
@@ -3925,11 +3969,19 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(
-            storage.get_message("chat:c-bg-1", "bg-1").unwrap().unwrap().body_plain,
+            storage
+                .get_message("chat:c-bg-1", "bg-1")
+                .unwrap()
+                .unwrap()
+                .body_plain,
             "bg-older-EDITED"
         );
         assert_eq!(
-            storage.get_message("chat:c-bg-1", "bg-2").unwrap().unwrap().body_plain,
+            storage
+                .get_message("chat:c-bg-1", "bg-2")
+                .unwrap()
+                .unwrap()
+                .body_plain,
             "bg-last-EDITED"
         );
         assert_eq!(
@@ -4014,7 +4066,9 @@ mod tests {
         storage
             .save_sync_cursor(&SyncCursor {
                 scope_key: "chan:t1:ch1".to_string(),
-                delta_link: Some(format!("http://{addr}/v1.0/teams/t1/channels/ch1/messages/delta?s=1")),
+                delta_link: Some(format!(
+                    "http://{addr}/v1.0/teams/t1/channels/ch1/messages/delta?s=1"
+                )),
                 oldest_msg_ts: None,
                 synced_at: "2026-11-20T05:00:00Z".to_string(),
             })
@@ -4035,12 +4089,21 @@ mod tests {
         .await
         .unwrap();
         let cm1_after = storage.get_message("chan:t1:ch1", "cm-1").unwrap().unwrap();
-        assert!(cm1_after.deleted, "@removed tombstone must mark cm-1 deleted");
-        assert_eq!(cm1_after.author_name, "Alice", "tombstone must preserve author");
+        assert!(
+            cm1_after.deleted,
+            "@removed tombstone must mark cm-1 deleted"
+        );
+        assert_eq!(
+            cm1_after.author_name, "Alice",
+            "tombstone must preserve author"
+        );
         let cm2 = storage.get_message("chan:t1:ch1", "cm-2").unwrap().unwrap();
         assert_eq!(cm2.mentions.len(), 1);
         let ch_conv = storage.get_conversation("chan:t1:ch1").unwrap().unwrap();
-        assert_eq!(ch_conv.unread_count, 1, "inactive channel must record unread_count on new message");
+        assert_eq!(
+            ch_conv.unread_count, 1,
+            "inactive channel must record unread_count on new message"
+        );
 
         server.abort();
     }
@@ -4058,14 +4121,23 @@ mod tests {
         let mut err_backoff = ErrorBackoffState::new(1000);
         let (tx, mut rx) = mpsc::unbounded_channel();
 
-        let err = anyhow::anyhow!(
-            "Graph API error (GET /chats/deleted-chat/messages): 404 Not Found"
+        let err =
+            anyhow::anyhow!("Graph API error (GET /chats/deleted-chat/messages): 404 Not Found");
+        handle_lane1_error(
+            &err,
+            &focus,
+            &shared,
+            &mut restricted,
+            &mut err_backoff,
+            &tx,
         );
-        handle_lane1_error(&err, &focus, &shared, &mut restricted, &mut err_backoff, &tx);
 
         assert!(restricted.contains("chat:deleted-chat"));
         assert!(!err_backoff.is_degraded());
-        assert!(rx.try_recv().is_err(), "404 must not emit transient retry spinner");
+        assert!(
+            rx.try_recv().is_err(),
+            "404 must not emit transient retry spinner"
+        );
     }
 
     #[tokio::test]
@@ -4249,7 +4321,11 @@ mod tests {
         }
 
         let recorded_sizes = batch_sizes.lock().unwrap().clone();
-        assert_eq!(recorded_sizes.len(), 2, "must emit exactly 1 $batch per tick");
+        assert_eq!(
+            recorded_sizes.len(),
+            2,
+            "must emit exactly 1 $batch per tick"
+        );
         assert!(
             recorded_sizes.iter().all(|&n| n <= MAX_TIER2_BATCH_SUBREQS),
             "every $batch must stay within 20-subrequest budget: {recorded_sizes:?}"
@@ -4287,7 +4363,10 @@ mod tests {
                 }
             }
         }
-        assert!(saw_beyond_event, "expected MessagesUpdated for beyond-page-1 chat");
+        assert!(
+            saw_beyond_event,
+            "expected MessagesUpdated for beyond-page-1 chat"
+        );
 
         server.abort();
     }
@@ -4350,7 +4429,8 @@ mod tests {
         let mut cfg_pinned = HashSet::new();
         cfg_pinned.insert("chan:t1:ch-02".to_string());
         let restricted = HashSet::new();
-        let cands5 = build_channel_poll_candidates(&teams5, &convs5, &cfg_pinned, None, &restricted);
+        let cands5 =
+            build_channel_poll_candidates(&teams5, &convs5, &cfg_pinned, None, &restricted);
         let mut rot5 = ChannelRotationState::default();
         let tick1 = rot5.select_next_batch(&cands5, BACKGROUND_CHANNEL_BATCH_SIZE);
         assert_eq!(tick1.len(), 5);
@@ -4384,7 +4464,11 @@ mod tests {
             .chain(batch2)
             .map(|c| c.conv_key)
             .collect();
-        assert_eq!(seen10.len(), 10, "all 10 channels must be checked in 2 ticks without starvation");
+        assert_eq!(
+            seen10.len(),
+            10,
+            "all 10 channels must be checked in 2 ticks without starvation"
+        );
 
         // 3) 22 channels (1 active excluded -> 21 inactive) -> 21st channel reached by tick 5, strict 5/tick cap.
         let teams22 = make_channels(22);
@@ -4412,7 +4496,11 @@ mod tests {
                 seen21.insert(c.conv_key);
             }
         }
-        assert_eq!(seen21.len(), 21, "all 21 inactive channels including #21 must be polled within 5 ticks");
+        assert_eq!(
+            seen21.len(),
+            21,
+            "all 21 inactive channels including #21 must be polled within 5 ticks"
+        );
     }
 
     #[test]
@@ -4424,7 +4512,10 @@ mod tests {
 
         controller.notify_activity();
 
-        assert!(matches!(nudge_rx.try_recv(), Ok(SyncCommand::NotifyUserActivity)));
+        assert!(matches!(
+            nudge_rx.try_recv(),
+            Ok(SyncCommand::NotifyUserActivity)
+        ));
         let (_, after) = controller.shared.idle_snapshot(Instant::now());
         assert_eq!(before, after);
     }
@@ -4457,7 +4548,10 @@ mod tests {
             .unwrap()
             .is_none());
         assert_eq!(storage.get_sync_cursor(key).unwrap(), Some(new_cursor));
-        assert_eq!(storage.list_root_messages(key, 1, None).unwrap()[0].body_plain, "latest edit");
+        assert_eq!(
+            storage.list_root_messages(key, 1, None).unwrap()[0].body_plain,
+            "latest edit"
+        );
     }
 
     #[tokio::test]
@@ -4643,7 +4737,10 @@ mod tests {
             0
         );
         while let Ok(event) = event_rx.try_recv() {
-            if let CoreEvent::MessagesUpdated { notify_candidate, .. } = event {
+            if let CoreEvent::MessagesUpdated {
+                notify_candidate, ..
+            } = event
+            {
                 assert!(notify_candidate.is_none());
             }
         }
@@ -4656,7 +4753,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_background_channel_delta_unread_notifications_edits_reactions_deletes_and_search() {
+    async fn test_background_channel_delta_unread_notifications_edits_reactions_deletes_and_search()
+    {
         use axum::{routing::get, Json, Router};
         use std::sync::atomic::AtomicUsize;
 
@@ -4794,11 +4892,18 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(
-            storage.get_conversation("chan:t1:ch1").unwrap().unwrap().unread_count,
+            storage
+                .get_conversation("chan:t1:ch1")
+                .unwrap()
+                .unwrap()
+                .unread_count,
             0
         );
         while let Ok(ev) = event_rx.try_recv() {
-            if let CoreEvent::MessagesUpdated { notify_candidate, .. } = ev {
+            if let CoreEvent::MessagesUpdated {
+                notify_candidate, ..
+            } = ev
+            {
                 assert!(notify_candidate.is_none(), "initial sync must not notify");
             }
         }
@@ -4818,14 +4923,20 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(
-            storage.get_conversation("chan:t1:ch1").unwrap().unwrap().unread_count,
+            storage
+                .get_conversation("chan:t1:ch1")
+                .unwrap()
+                .unwrap()
+                .unread_count,
             1
         );
         let mut saw_notify = false;
         let mut saw_sidebar_convs = false;
         while let Ok(ev) = event_rx.try_recv() {
             match ev {
-                CoreEvent::MessagesUpdated { notify_candidate, .. } => {
+                CoreEvent::MessagesUpdated {
+                    notify_candidate, ..
+                } => {
                     saw_notify = notify_candidate.is_some();
                 }
                 CoreEvent::ConversationsUpdated(convs) => {
@@ -4838,7 +4949,13 @@ mod tests {
         }
         assert!(saw_notify);
         assert!(saw_sidebar_convs);
-        assert_eq!(storage.search_messages("FRESH-ALPHA-KEYWORD", None, 10).unwrap().len(), 1);
+        assert_eq!(
+            storage
+                .search_messages("FRESH-ALPHA-KEYWORD", None, 10)
+                .unwrap()
+                .len(),
+            1
+        );
 
         // Stage 2: Re-delivery of same message -> unread stays 1, 0 notifications.
         stage.store(2, Ordering::SeqCst);
@@ -4855,10 +4972,17 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(
-            storage.get_conversation("chan:t1:ch1").unwrap().unwrap().unread_count,
+            storage
+                .get_conversation("chan:t1:ch1")
+                .unwrap()
+                .unwrap()
+                .unread_count,
             1
         );
-        assert!(event_rx.try_recv().is_err(), "re-delivery should emit zero events");
+        assert!(
+            event_rx.try_recv().is_err(),
+            "re-delivery should emit zero events"
+        );
 
         // Stage 3: Same-ID edit -> unread stays 1, notify = None, search updated.
         stage.store(3, Ordering::SeqCst);
@@ -4875,16 +4999,35 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(
-            storage.get_conversation("chan:t1:ch1").unwrap().unwrap().unread_count,
+            storage
+                .get_conversation("chan:t1:ch1")
+                .unwrap()
+                .unwrap()
+                .unread_count,
             1
         );
         while let Ok(ev) = event_rx.try_recv() {
-            if let CoreEvent::MessagesUpdated { notify_candidate, .. } = ev {
+            if let CoreEvent::MessagesUpdated {
+                notify_candidate, ..
+            } = ev
+            {
                 assert!(notify_candidate.is_none(), "edit must not notify");
             }
         }
-        assert_eq!(storage.search_messages("FRESH-ALPHA-KEYWORD", None, 10).unwrap().len(), 0);
-        assert_eq!(storage.search_messages("EDITED-BETA-KEYWORD", None, 10).unwrap().len(), 1);
+        assert_eq!(
+            storage
+                .search_messages("FRESH-ALPHA-KEYWORD", None, 10)
+                .unwrap()
+                .len(),
+            0
+        );
+        assert_eq!(
+            storage
+                .search_messages("EDITED-BETA-KEYWORD", None, 10)
+                .unwrap()
+                .len(),
+            1
+        );
 
         // Stage 4: Reaction -> unread stays 1, notify = None, reaction stored.
         stage.store(4, Ordering::SeqCst);
@@ -4901,16 +5044,28 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(
-            storage.get_conversation("chan:t1:ch1").unwrap().unwrap().unread_count,
+            storage
+                .get_conversation("chan:t1:ch1")
+                .unwrap()
+                .unwrap()
+                .unread_count,
             1
         );
         while let Ok(ev) = event_rx.try_recv() {
-            if let CoreEvent::MessagesUpdated { notify_candidate, .. } = ev {
+            if let CoreEvent::MessagesUpdated {
+                notify_candidate, ..
+            } = ev
+            {
                 assert!(notify_candidate.is_none(), "reaction must not notify");
             }
         }
         assert_eq!(
-            storage.get_message("chan:t1:ch1", "cm-1").unwrap().unwrap().reactions.len(),
+            storage
+                .get_message("chan:t1:ch1", "cm-1")
+                .unwrap()
+                .unwrap()
+                .reactions
+                .len(),
             1
         );
 
@@ -4929,11 +5084,27 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(
-            storage.get_conversation("chan:t1:ch1").unwrap().unwrap().unread_count,
+            storage
+                .get_conversation("chan:t1:ch1")
+                .unwrap()
+                .unwrap()
+                .unread_count,
             1
         );
-        assert_eq!(storage.search_messages("EDITED-BETA-KEYWORD", None, 10).unwrap().len(), 0);
-        assert!(storage.get_message("chan:t1:ch1", "cm-1").unwrap().unwrap().deleted);
+        assert_eq!(
+            storage
+                .search_messages("EDITED-BETA-KEYWORD", None, 10)
+                .unwrap()
+                .len(),
+            0
+        );
+        assert!(
+            storage
+                .get_message("chan:t1:ch1", "cm-1")
+                .unwrap()
+                .unwrap()
+                .deleted
+        );
         assert_eq!(
             storage
                 .get_conversation("chan:t1:ch1")
@@ -4960,11 +5131,17 @@ mod tests {
         let summary = storage.get_conversation("chan:t1:ch1").unwrap().unwrap();
         assert_eq!(summary.unread_count, 1);
         assert_eq!(
-            storage.search_messages("UNCACHED-HISTORICAL-EDIT", None, 10).unwrap().len(),
+            storage
+                .search_messages("UNCACHED-HISTORICAL-EDIT", None, 10)
+                .unwrap()
+                .len(),
             1
         );
         while let Ok(event) = event_rx.try_recv() {
-            if let CoreEvent::MessagesUpdated { notify_candidate, .. } = event {
+            if let CoreEvent::MessagesUpdated {
+                notify_candidate, ..
+            } = event
+            {
                 assert!(notify_candidate.is_none());
             }
         }
@@ -4984,9 +5161,11 @@ mod tests {
         .unwrap();
         let summary = storage.get_conversation("chan:t1:ch1").unwrap().unwrap();
         assert_eq!(summary.unread_count, 2);
-        assert!(matches!(event_rx.try_recv(), Ok(CoreEvent::MessagesUpdated {
+        assert!(
+            matches!(event_rx.try_recv(), Ok(CoreEvent::MessagesUpdated {
             notify_candidate: Some(candidate), ..
-        }) if candidate.preview == "DELAYED-ORIGINAL"));
+        }) if candidate.preview == "DELAYED-ORIGINAL")
+        );
 
         server.abort();
     }
@@ -5225,7 +5404,10 @@ mod tests {
             }
         }
         assert!(saw_fast, "expected fast current focus event");
-        assert!(!saw_slow, "stale slow focus response must never emit MessagesUpdated");
+        assert!(
+            !saw_slow,
+            "stale slow focus response must never emit MessagesUpdated"
+        );
 
         ctrl.request(SyncCommand::Shutdown);
         server.abort();
@@ -5368,14 +5550,24 @@ mod tests {
         )
         .await
         .unwrap();
-        assert!(storage.get_message("chat:c-ok", "c-ok-m1").unwrap().is_some());
-        assert!(storage.get_message("chat:c-throttled", "c-throttled-m1").unwrap().is_none());
+        assert!(storage
+            .get_message("chat:c-ok", "c-ok-m1")
+            .unwrap()
+            .is_some());
+        assert!(storage
+            .get_message("chat:c-throttled", "c-throttled-m1")
+            .unwrap()
+            .is_none());
         assert_eq!(
-            chat_cache.get("chat:c-ok").and_then(|e| e.last_msg_id.as_deref()),
+            chat_cache
+                .get("chat:c-ok")
+                .and_then(|e| e.last_msg_id.as_deref()),
             Some("c-ok-m1")
         );
         assert_ne!(
-            chat_cache.get("chat:c-throttled").and_then(|e| e.last_msg_id.as_deref()),
+            chat_cache
+                .get("chat:c-throttled")
+                .and_then(|e| e.last_msg_id.as_deref()),
             Some("c-throttled-m1"),
             "a throttled chat must not be recorded as clean"
         );
@@ -5393,14 +5585,25 @@ mod tests {
         .await
         .unwrap();
         let urls = batch_urls.lock().unwrap().clone();
-        assert_eq!(urls.len(), 2, "one $batch per tick, no extra request in the same tick: {urls:?}");
+        assert_eq!(
+            urls.len(),
+            2,
+            "one $batch per tick, no extra request in the same tick: {urls:?}"
+        );
         assert!(
-            urls[1].iter().any(|u| u.contains("/chats/c-throttled/messages")),
+            urls[1]
+                .iter()
+                .any(|u| u.contains("/chats/c-throttled/messages")),
             "tick 2 must retry the throttled chat: {urls:?}"
         );
-        assert!(storage.get_message("chat:c-throttled", "c-throttled-m1").unwrap().is_some());
+        assert!(storage
+            .get_message("chat:c-throttled", "c-throttled-m1")
+            .unwrap()
+            .is_some());
         assert_eq!(
-            chat_cache.get("chat:c-throttled").and_then(|e| e.last_msg_id.as_deref()),
+            chat_cache
+                .get("chat:c-throttled")
+                .and_then(|e| e.last_msg_id.as_deref()),
             Some("c-throttled-m1")
         );
 
@@ -5437,7 +5640,10 @@ mod tests {
             }
         };
         let app = Router::new()
-            .route("/v1.0/teams/t1/channels/ch-gone/messages/delta", get(gone_route.clone()))
+            .route(
+                "/v1.0/teams/t1/channels/ch-gone/messages/delta",
+                get(gone_route.clone()),
+            )
             .route("/v1.0/teams/t1/channels/ch-gone/messages", get(gone_route))
             .route(
                 "/v1.0/teams/t1/channels/ch-live/messages/delta",
@@ -5503,8 +5709,15 @@ mod tests {
         .await
         .expect("a deleted channel must not fail the tick");
         assert_eq!(gone_hits.load(Ordering::SeqCst), 1);
-        assert_eq!(live_hits.load(Ordering::SeqCst), 1, "the other channel is polled in the same tick");
-        assert!(storage.get_message("chan:t1:ch-live", "live-1").unwrap().is_some());
+        assert_eq!(
+            live_hits.load(Ordering::SeqCst),
+            1,
+            "the other channel is polled in the same tick"
+        );
+        assert!(storage
+            .get_message("chan:t1:ch-live", "live-1")
+            .unwrap()
+            .is_some());
         assert!(restricted.contains("chan:t1:ch-gone"));
         assert!(!restricted.contains("chan:t1:ch-live"));
 
@@ -5528,8 +5741,12 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn refresh_all_conversations_overlaps_channel_deltas_and_presence_and_emits_teams_early() {
-        use axum::{routing::{get, post}, Json, Router};
+    async fn refresh_all_conversations_overlaps_channel_deltas_and_presence_and_emits_teams_early()
+    {
+        use axum::{
+            routing::{get, post},
+            Json, Router,
+        };
         use tokio::sync::Barrier;
 
         let barrier = Arc::new(Barrier::new(3));
@@ -5691,9 +5908,17 @@ mod tests {
             teams_pos < last_convs_pos,
             "TeamsUpdated should be emitted before final post-delta ConversationsUpdated"
         );
-        assert!(events.iter().any(|e| matches!(e, CoreEvent::PresenceUpdated(_))));
-        assert!(storage.get_message("chan:t1:ch1", "m-ch1").unwrap().is_some());
-        assert!(storage.get_message("chan:t1:ch2", "m-ch2").unwrap().is_some());
+        assert!(events
+            .iter()
+            .any(|e| matches!(e, CoreEvent::PresenceUpdated(_))));
+        assert!(storage
+            .get_message("chan:t1:ch1", "m-ch1")
+            .unwrap()
+            .is_some());
+        assert!(storage
+            .get_message("chan:t1:ch2", "m-ch2")
+            .unwrap()
+            .is_some());
 
         server.abort();
     }
@@ -5814,11 +6039,26 @@ mod tests {
         )
         .await
         .expect("channel rotation batch must execute concurrently");
-        assert!(res.is_err(), "transient 500 must be surfaced to backoff tracker");
-        assert!(storage.get_message("chan:t1:ch1", "m-ch1").unwrap().is_some());
-        assert!(storage.get_message("chan:t1:ch2", "m-ch2").unwrap().is_some());
-        assert!(storage.get_message("chan:t1:ch4", "m-ch4").unwrap().is_some());
-        assert!(storage.get_message("chan:t1:ch5", "m-ch5").unwrap().is_some());
+        assert!(
+            res.is_err(),
+            "transient 500 must be surfaced to backoff tracker"
+        );
+        assert!(storage
+            .get_message("chan:t1:ch1", "m-ch1")
+            .unwrap()
+            .is_some());
+        assert!(storage
+            .get_message("chan:t1:ch2", "m-ch2")
+            .unwrap()
+            .is_some());
+        assert!(storage
+            .get_message("chan:t1:ch4", "m-ch4")
+            .unwrap()
+            .is_some());
+        assert!(storage
+            .get_message("chan:t1:ch5", "m-ch5")
+            .unwrap()
+            .is_some());
         assert!(rotation.polled_in_round.contains("chan:t1:ch1"));
         assert!(rotation.polled_in_round.contains("chan:t1:ch2"));
         assert!(rotation.polled_in_round.contains("chan:t1:ch4"));

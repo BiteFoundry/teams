@@ -1,13 +1,30 @@
 //! Built CLI binary hyphen inputs, Markdown lists/links/mentions, quote-replies, partial edits, and FTS5 search E2E tests.
 
 use super::server::*;
-use tempfile::TempDir;
-use std::{collections::HashMap, sync::{Arc, RwLock}};
-use axum::{response::IntoResponse, extract::{Path, State}, http::StatusCode, routing::{get, post}, Json, Router};
+use axum::{
+    extract::{Path, State},
+    http::StatusCode,
+    response::IntoResponse,
+    routing::{get, post},
+    Json, Router,
+};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use serde_json::{json, Value};
+use std::{
+    collections::HashMap,
+    sync::{Arc, RwLock},
+};
+use teams_cli::{
+    auth::{AuthManager, StoredTokens},
+    config::AppConfig,
+    graph::GraphClient,
+    mcp,
+    models::{ConversationTarget, MessageItem},
+    serve,
+    storage::Storage,
+};
+use tempfile::TempDir;
 use tokio::net::TcpListener;
-use teams_cli::{auth::{AuthManager, StoredTokens}, config::AppConfig, graph::GraphClient, mcp, models::{ConversationTarget, MessageItem}, serve, storage::Storage};
 
 #[tokio::test]
 async fn e2e_built_cli_hyphen_inputs_markdown_lists_and_partial_edit_mock_graph() {
@@ -401,13 +418,52 @@ async fn e2e_built_cli_hyphen_inputs_markdown_lists_and_partial_edit_mock_graph(
     for bad_args in [
         &["send", "chat:19:cli-chat@thread.v2", "--json"][..],
         &["send", "chat:19:cli-chat@thread.v2", "--dry-run"][..],
-        &["send", "chat:19:cli-chat@thread.v2", "body", "--subject", "--json"][..],
-        &["send", "chat:19:cli-chat@thread.v2", "body", "--subject", "--dry-run"][..],
+        &[
+            "send",
+            "chat:19:cli-chat@thread.v2",
+            "body",
+            "--subject",
+            "--json",
+        ][..],
+        &[
+            "send",
+            "chat:19:cli-chat@thread.v2",
+            "body",
+            "--subject",
+            "--dry-run",
+        ][..],
         &["edit", "chat:19:cli-chat@thread.v2", "m-orig", "--dry-run"][..],
-        &["edit", "chat:19:cli-chat@thread.v2", "m-orig", "--find", "old", "--replace", "--json"][..],
-        &["edit", "chat:19:cli-chat@thread.v2", "m-orig", "--find", "old", "--replace", "--dry-run"][..],
-        &["update-chat", "chat:19:cli-chat@thread.v2", "--topic", "--json"][..],
-        &["new-chat", "--to", "peer@example.invalid", "--message", "--json"][..],
+        &[
+            "edit",
+            "chat:19:cli-chat@thread.v2",
+            "m-orig",
+            "--find",
+            "old",
+            "--replace",
+            "--json",
+        ][..],
+        &[
+            "edit",
+            "chat:19:cli-chat@thread.v2",
+            "m-orig",
+            "--find",
+            "old",
+            "--replace",
+            "--dry-run",
+        ][..],
+        &[
+            "update-chat",
+            "chat:19:cli-chat@thread.v2",
+            "--topic",
+            "--json",
+        ][..],
+        &[
+            "new-chat",
+            "--to",
+            "peer@example.invalid",
+            "--message",
+            "--json",
+        ][..],
     ] {
         let out = run_cli(bad_args).await;
         assert_eq!(
@@ -418,7 +474,13 @@ async fn e2e_built_cli_hyphen_inputs_markdown_lists_and_partial_edit_mock_graph(
             String::from_utf8_lossy(&out.stderr)
         );
     }
-    let help_out = run_cli(&["send", "chat:19:cli-chat@thread.v2", "- 목록 항목", "--help"]).await;
+    let help_out = run_cli(&[
+        "send",
+        "chat:19:cli-chat@thread.v2",
+        "- 목록 항목",
+        "--help",
+    ])
+    .await;
     assert!(help_out.status.success(), "{:?}", help_out.stderr);
     let help_stdout = String::from_utf8_lossy(&help_out.stdout);
     assert!(
@@ -426,15 +488,30 @@ async fn e2e_built_cli_hyphen_inputs_markdown_lists_and_partial_edit_mock_graph(
         "unexpected help output: {help_stdout}"
     );
     let short_help_out = run_cli(&["send", "chat:19:cli-chat@thread.v2", "-h"]).await;
-    assert!(short_help_out.status.success(), "{:?}", short_help_out.stderr);
+    assert!(
+        short_help_out.status.success(),
+        "{:?}",
+        short_help_out.stderr
+    );
     assert!(String::from_utf8_lossy(&short_help_out.stdout).contains("Usage:"));
-    let subject_help_out = run_cli(&["send", "chat:19:cli-chat@thread.v2", "body", "--subject", "--help"]).await;
+    let subject_help_out = run_cli(&[
+        "send",
+        "chat:19:cli-chat@thread.v2",
+        "body",
+        "--subject",
+        "--help",
+    ])
+    .await;
     assert!(
         subject_help_out.status.success() || subject_help_out.status.code() == Some(2),
         "unexpected status for --subject --help: {:?}",
         subject_help_out.status
     );
-    assert_eq!(state.total_writes(), 0, "failed parses and --help must perform 0 writes");
+    assert_eq!(
+        state.total_writes(),
+        0,
+        "failed parses and --help must perform 0 writes"
+    );
 
     // 2. Chat send: two-line list + mention + trailing --json
     let out = run_cli(&[
@@ -446,13 +523,27 @@ async fn e2e_built_cli_hyphen_inputs_markdown_lists_and_partial_edit_mock_graph(
         "--json",
     ])
     .await;
-    assert!(out.status.success(), "stderr={}", String::from_utf8_lossy(&out.stderr));
-    let chat_send_payload = state.posted_chat_messages.read().unwrap().last().unwrap().1.clone();
+    assert!(
+        out.status.success(),
+        "stderr={}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let chat_send_payload = state
+        .posted_chat_messages
+        .read()
+        .unwrap()
+        .last()
+        .unwrap()
+        .1
+        .clone();
     assert_eq!(
         chat_send_payload["body"]["content"],
         "<ul><li>first <at id=\"0\">Alice</at></li><li>second</li></ul>"
     );
-    assert_eq!(chat_send_payload["mentions"][0]["mentioned"]["user"]["id"], "peer-kim");
+    assert_eq!(
+        chat_send_payload["mentions"][0]["mentioned"]["user"]["id"],
+        "peer-kim"
+    );
 
     // 3. Chat send: blank line ends list + numbered text keeps '7.' + fenced code block preserves literal hyphens
     let out = run_cli(&[
@@ -461,8 +552,19 @@ async fn e2e_built_cli_hyphen_inputs_markdown_lists_and_partial_edit_mock_graph(
         "- 목록 항목\n- 둘째 항목\n\n7. keep seven\n8. keep eight\n\n```\n- code line 1\n- code line 2\n```",
     ])
     .await;
-    assert!(out.status.success(), "stderr={}", String::from_utf8_lossy(&out.stderr));
-    let code_payload = state.posted_chat_messages.read().unwrap().last().unwrap().1.clone();
+    assert!(
+        out.status.success(),
+        "stderr={}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let code_payload = state
+        .posted_chat_messages
+        .read()
+        .unwrap()
+        .last()
+        .unwrap()
+        .1
+        .clone();
     assert_eq!(
         code_payload["body"]["content"],
         "<ul><li>목록 항목</li><li>둘째 항목</li></ul><p>7. keep seven<br>8. keep eight</p><pre><code>- code line 1\n- code line 2</code></pre>"
@@ -480,7 +582,11 @@ async fn e2e_built_cli_hyphen_inputs_markdown_lists_and_partial_edit_mock_graph(
         "--json",
     ])
     .await;
-    assert!(out.status.success(), "stderr={}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "stderr={}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let chan_send_payload = state
         .posted_channel_messages
         .read()
@@ -494,7 +600,10 @@ async fn e2e_built_cli_hyphen_inputs_markdown_lists_and_partial_edit_mock_graph(
         chan_send_payload["body"]["content"],
         "<ul><li>first <at id=\"0\">Alice</at></li><li>second</li></ul>"
     );
-    assert_eq!(chan_send_payload["mentions"][0]["mentioned"]["user"]["id"], "peer-kim");
+    assert_eq!(
+        chan_send_payload["mentions"][0]["mentioned"]["user"]["id"],
+        "peer-kim"
+    );
 
     // 5. Chat reply & Channel reply: one <ul>, two <li> in order, and @mention
     let out = run_cli(&[
@@ -507,11 +616,30 @@ async fn e2e_built_cli_hyphen_inputs_markdown_lists_and_partial_edit_mock_graph(
         "--json",
     ])
     .await;
-    assert!(out.status.success(), "stderr={}", String::from_utf8_lossy(&out.stderr));
-    let chat_reply_payload = state.posted_chat_messages.read().unwrap().last().unwrap().1.clone();
+    assert!(
+        out.status.success(),
+        "stderr={}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let chat_reply_payload = state
+        .posted_chat_messages
+        .read()
+        .unwrap()
+        .last()
+        .unwrap()
+        .1
+        .clone();
     let chat_reply_html = chat_reply_payload["body"]["content"].as_str().unwrap();
-    assert_eq!(chat_reply_html.matches("<ul>").count(), 1, "{chat_reply_html}");
-    assert_eq!(chat_reply_html.matches("<li>").count(), 2, "{chat_reply_html}");
+    assert_eq!(
+        chat_reply_html.matches("<ul>").count(),
+        1,
+        "{chat_reply_html}"
+    );
+    assert_eq!(
+        chat_reply_html.matches("<li>").count(),
+        2,
+        "{chat_reply_html}"
+    );
     assert!(
         chat_reply_html.ends_with("<ul><li>first <at id=\"0\">Alice</at></li><li>second</li></ul>"),
         "{chat_reply_html}"
@@ -527,7 +655,11 @@ async fn e2e_built_cli_hyphen_inputs_markdown_lists_and_partial_edit_mock_graph(
         "--json",
     ])
     .await;
-    assert!(out.status.success(), "stderr={}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "stderr={}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let chan_reply_payload = state
         .posted_channel_replies
         .read()
@@ -540,7 +672,10 @@ async fn e2e_built_cli_hyphen_inputs_markdown_lists_and_partial_edit_mock_graph(
         chan_reply_payload["body"]["content"],
         "<ul><li>first <at id=\"0\">Alice</at></li><li>second</li></ul>"
     );
-    assert_eq!(chan_reply_payload["mentions"][0]["mentioned"]["user"]["id"], "peer-kim");
+    assert_eq!(
+        chan_reply_payload["mentions"][0]["mentioned"]["user"]["id"],
+        "peer-kim"
+    );
 
     // 6. Explicit `--flag=value` and positional `--` send literal `--dry-run`
     let out = run_cli(&[
@@ -551,7 +686,11 @@ async fn e2e_built_cli_hyphen_inputs_markdown_lists_and_partial_edit_mock_graph(
         "--dry-run",
     ])
     .await;
-    assert!(out.status.success(), "stderr={}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "stderr={}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let literal_payload = state
         .posted_channel_messages
         .read()
@@ -575,10 +714,20 @@ async fn e2e_built_cli_hyphen_inputs_markdown_lists_and_partial_edit_mock_graph(
         "--json",
     ])
     .await;
-    assert!(out.status.success(), "stderr={}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "stderr={}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let created_chat = state.created_chats.read().unwrap().last().unwrap().clone();
     assert_eq!(created_chat["topic"], "- 새 주제");
-    let new_chat_msg = state.posted_chat_messages.read().unwrap().last().unwrap().clone();
+    let new_chat_msg = state
+        .posted_chat_messages
+        .read()
+        .unwrap()
+        .last()
+        .unwrap()
+        .clone();
     assert_eq!(new_chat_msg.0, "19:created-chat@thread.v2");
     assert_eq!(
         new_chat_msg.1["body"]["content"],
@@ -593,7 +742,11 @@ async fn e2e_built_cli_hyphen_inputs_markdown_lists_and_partial_edit_mock_graph(
         "--json",
     ])
     .await;
-    assert!(out.status.success(), "stderr={}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "stderr={}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let updated_topic = state
         .updated_chat_topics
         .read()
@@ -613,7 +766,11 @@ async fn e2e_built_cli_hyphen_inputs_markdown_lists_and_partial_edit_mock_graph(
         "--json",
     ])
     .await;
-    assert!(out.status.success(), "stderr={}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "stderr={}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let full_edit_patch = state
         .patched_chat_messages
         .read()
@@ -638,7 +795,11 @@ async fn e2e_built_cli_hyphen_inputs_markdown_lists_and_partial_edit_mock_graph(
         "NEW",
     ])
     .await;
-    assert!(out.status.success(), "stderr={}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "stderr={}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let unique_patch = state
         .patched_chat_messages
         .read()
@@ -663,7 +824,11 @@ async fn e2e_built_cli_hyphen_inputs_markdown_lists_and_partial_edit_mock_graph(
         "- 완료 항목",
     ])
     .await;
-    assert!(out.status.success(), "stderr={}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "stderr={}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let hyphen_patch = state
         .patched_chat_messages
         .read()
@@ -933,7 +1098,8 @@ async fn regression_teams_bug_01_single_quote_reply_blockquote() {
 
     let assert_single_reply_bq = |html: &str, expected_id: &str, expected_body: &str, ctx: &str| {
         assert_eq!(
-            html.matches("itemtype=\"http://schema.skype.com/Reply\"").count(),
+            html.matches("itemtype=\"http://schema.skype.com/Reply\"")
+                .count(),
             1,
             "{ctx}: expected exactly 1 Skype Reply blockquote, got: {html}"
         );
@@ -950,36 +1116,107 @@ async fn regression_teams_bug_01_single_quote_reply_blockquote() {
 
     // 1. CLI cached & uncached (both in-window and single-message fallback outside window)
     let tmp_cached = tempfile::tempdir().unwrap();
-    assert!(run_cli(&tmp_cached, &["read", "QuoteChat", "--json"]).await.status.success());
-    let out = run_cli(&tmp_cached, &["reply", "QuoteChat", "m-orig", "CLI cached body", "--json"]).await;
-    assert!(out.status.success(), "stderr={}", String::from_utf8_lossy(&out.stderr));
-    let html = state.posted_chat_bodies.read().unwrap().last().unwrap().clone();
+    assert!(run_cli(&tmp_cached, &["read", "QuoteChat", "--json"])
+        .await
+        .status
+        .success());
+    let out = run_cli(
+        &tmp_cached,
+        &["reply", "QuoteChat", "m-orig", "CLI cached body", "--json"],
+    )
+    .await;
+    assert!(
+        out.status.success(),
+        "stderr={}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let html = state
+        .posted_chat_bodies
+        .read()
+        .unwrap()
+        .last()
+        .unwrap()
+        .clone();
     assert_single_reply_bq(&html, "m-orig", "CLI cached body", "CLI cached");
 
     // User-written markdown blockquote in reply preserves both Skype Reply + user blockquote
     let out_user_bq = run_cli(
         &tmp_cached,
-        &["reply", "QuoteChat", "m-orig", "> user quote line\n\nMy response", "--json"],
+        &[
+            "reply",
+            "QuoteChat",
+            "m-orig",
+            "> user quote line\n\nMy response",
+            "--json",
+        ],
     )
     .await;
     assert!(out_user_bq.status.success());
-    let html_user_bq = state.posted_chat_bodies.read().unwrap().last().unwrap().clone();
-    assert_single_reply_bq(&html_user_bq, "m-orig", "My response", "CLI with user blockquote");
+    let html_user_bq = state
+        .posted_chat_bodies
+        .read()
+        .unwrap()
+        .last()
+        .unwrap()
+        .clone();
+    assert_single_reply_bq(
+        &html_user_bq,
+        "m-orig",
+        "My response",
+        "CLI with user blockquote",
+    );
     assert!(
         html_user_bq.contains("<blockquote>user quote line</blockquote>"),
         "user markdown blockquote must be preserved: {html_user_bq}"
     );
 
     let tmp_uncached = tempfile::tempdir().unwrap();
-    let out_u1 = run_cli(&tmp_uncached, &["reply", "QuoteChat", "m-orig", "CLI uncached body", "--json"]).await;
+    let out_u1 = run_cli(
+        &tmp_uncached,
+        &[
+            "reply",
+            "QuoteChat",
+            "m-orig",
+            "CLI uncached body",
+            "--json",
+        ],
+    )
+    .await;
     assert!(out_u1.status.success());
-    let html_u1 = state.posted_chat_bodies.read().unwrap().last().unwrap().clone();
+    let html_u1 = state
+        .posted_chat_bodies
+        .read()
+        .unwrap()
+        .last()
+        .unwrap()
+        .clone();
     assert_single_reply_bq(&html_u1, "m-orig", "CLI uncached body", "CLI uncached");
 
-    let out_u2 = run_cli(&tmp_uncached, &["reply", "QuoteChat", "m-older-99", "CLI fallback body", "--json"]).await;
+    let out_u2 = run_cli(
+        &tmp_uncached,
+        &[
+            "reply",
+            "QuoteChat",
+            "m-older-99",
+            "CLI fallback body",
+            "--json",
+        ],
+    )
+    .await;
     assert!(out_u2.status.success());
-    let html_u2 = state.posted_chat_bodies.read().unwrap().last().unwrap().clone();
-    assert_single_reply_bq(&html_u2, "m-older-99", "CLI fallback body", "CLI single-GET fallback");
+    let html_u2 = state
+        .posted_chat_bodies
+        .read()
+        .unwrap()
+        .last()
+        .unwrap()
+        .clone();
+    assert_single_reply_bq(
+        &html_u2,
+        "m-older-99",
+        "CLI fallback body",
+        "CLI single-GET fallback",
+    );
 
     // 2. MCP cached & uncached
     let cfg = AppConfig {
@@ -999,7 +1236,9 @@ async fn regression_teams_bug_01_single_quote_reply_blockquote() {
         auth_mode: "access_token".into(),
     };
     let auth = AuthManager::from_tokens(cfg.clone(), tokens);
-    let graph = GraphClient::new(cfg.clone(), auth).unwrap().with_my_user_id("me-user-1");
+    let graph = GraphClient::new(cfg.clone(), auth)
+        .unwrap()
+        .with_my_user_id("me-user-1");
 
     for (label, warm_cache) in [("MCP uncached", false), ("MCP cached", true)] {
         let storage = Storage::open_in_memory().unwrap();
@@ -1028,7 +1267,13 @@ async fn regression_teams_bug_01_single_quote_reply_blockquote() {
             .await
             .unwrap();
         assert_eq!(resp["result"]["isError"], false, "{label}: {resp}");
-        let html_mcp = state.posted_chat_bodies.read().unwrap().last().unwrap().clone();
+        let html_mcp = state
+            .posted_chat_bodies
+            .read()
+            .unwrap()
+            .last()
+            .unwrap()
+            .clone();
         assert_single_reply_bq(&html_mcp, "m-orig", &body_text, label);
     }
 
@@ -1064,14 +1309,34 @@ async fn regression_teams_bug_01_single_quote_reply_blockquote() {
             .await
             .unwrap();
         assert_eq!(resp.status(), reqwest::StatusCode::OK, "{label}");
-        let html_http = state.posted_chat_bodies.read().unwrap().last().unwrap().clone();
+        let html_http = state
+            .posted_chat_bodies
+            .read()
+            .unwrap()
+            .last()
+            .unwrap()
+            .clone();
         assert_single_reply_bq(&html_http, "m-orig", &body_text, label);
         api_task.abort();
     }
 
     // Regression control: Channel thread reply uses /replies endpoint with 0 Skype Reply blockquotes
-    let chan_rep = run_cli(&tmp_cached, &["reply", "Eng/General", "root-1", "Channel reply text", "--json"]).await;
-    assert!(chan_rep.status.success(), "stderr={}", String::from_utf8_lossy(&chan_rep.stderr));
+    let chan_rep = run_cli(
+        &tmp_cached,
+        &[
+            "reply",
+            "Eng/General",
+            "root-1",
+            "Channel reply text",
+            "--json",
+        ],
+    )
+    .await;
+    assert!(
+        chan_rep.status.success(),
+        "stderr={}",
+        String::from_utf8_lossy(&chan_rep.stderr)
+    );
     {
         let chan_posts = state.posted_channel_reply_bodies.read().unwrap();
         assert_eq!(chan_posts.len(), 1);
@@ -1083,7 +1348,13 @@ async fn regression_teams_bug_01_single_quote_reply_blockquote() {
     let posts_before = state.posted_chat_bodies.read().unwrap().len();
     let missing_rep = run_cli(
         &tmp_uncached,
-        &["reply", "QuoteChat", "nonexistent-msg-999", "Should not post", "--json"],
+        &[
+            "reply",
+            "QuoteChat",
+            "nonexistent-msg-999",
+            "Should not post",
+            "--json",
+        ],
     )
     .await;
     assert!(
@@ -1098,7 +1369,8 @@ async fn regression_teams_bug_01_single_quote_reply_blockquote() {
     );
     let missing_stderr = String::from_utf8_lossy(&missing_rep.stderr);
     assert!(
-        missing_stderr.contains("Cannot reply: message nonexistent-msg-999 was not found in this chat"),
+        missing_stderr
+            .contains("Cannot reply: message nonexistent-msg-999 was not found in this chat"),
         "unexpected stderr: {missing_stderr}"
     );
     let missing_json: Value =
@@ -1148,7 +1420,10 @@ async fn regression_teams_bug_10_markdown_links_and_mentions() {
                 }))
             }),
         )
-        .route("/v1.0/me/joinedTeams", get(|| async { Json(json!({ "value": [] })) }))
+        .route(
+            "/v1.0/me/joinedTeams",
+            get(|| async { Json(json!({ "value": [] })) }),
+        )
         .route(
             "/v1.0/chats/{chat_id}/messages",
             post(
@@ -1268,10 +1543,9 @@ async fn regression_teams_bug_10_markdown_links_and_mentions() {
     );
 
     // 2. Balanced parentheses inside URL
-    let p2 = run_send(&[
-        "See [Rust](https://en.wikipedia.org/wiki/Rust_(programming_language)) docs",
-    ])
-    .await;
+    let p2 =
+        run_send(&["See [Rust](https://en.wikipedia.org/wiki/Rust_(programming_language)) docs"])
+            .await;
     assert_eq!(
         p2["body"]["content"],
         "<p>See <a href=\"https://en.wikipedia.org/wiki/Rust_(programming_language)\">Rust</a> docs</p>"
@@ -1372,10 +1646,8 @@ async fn regression_teams_bug_10_markdown_links_and_mentions() {
     .await;
     assert!(!partial_unused.status.success());
     assert_eq!(state.posted.read().unwrap().len(), posted_before);
-    assert!(
-        String::from_utf8_lossy(&partial_unused.stderr)
-            .contains("Mention not found in message body: @Nobody (u-unused)")
-    );
+    assert!(String::from_utf8_lossy(&partial_unused.stderr)
+        .contains("Mention not found in message body: @Nobody (u-unused)"));
 
     // 7. Regression controls: plain link, space-separated Korean mention, HTML escaping
     let p7 = run_send(&[
@@ -1443,7 +1715,9 @@ fn regression_teams_bug_07_short_token_multiword_search() {
         peer_user_id: None,
         web_url: None,
     };
-    storage.upsert_conversations(&[conv1.clone(), conv2.clone()]).unwrap();
+    storage
+        .upsert_conversations(&[conv1.clone(), conv2.clone()])
+        .unwrap();
 
     let mk = |conv_key: &str, id: &str, ts: &str, body: &str, subj: Option<&str>| MessageItem {
         msg_key: MessageItem::make_msg_key(conv_key, id),
@@ -1473,13 +1747,55 @@ fn regression_teams_bug_07_short_token_multiword_search() {
 
     storage
         .upsert_messages(&[
-            mk(&conv1.conv_key, "s1", "2026-11-21T09:00:01Z", "프로덕션 배포 오늘 완료", None),
-            mk(&conv1.conv_key, "s2", "2026-11-21T09:00:02Z", "deploy release v2", None),
-            mk(&conv1.conv_key, "s3", "2026-11-21T09:00:03Z", "canary rollout will deploy at noon", None),
-            mk(&conv1.conv_key, "s4", "2026-11-21T09:00:04Z", "프로덕션 배포만 진행", None),
-            mk(&conv1.conv_key, "s5", "2026-11-21T09:00:05Z", "progress 100% ok", None),
-            mk(&conv1.conv_key, "s6", "2026-11-21T09:00:06Z", "progress 1000 ok", None),
-            mk(&conv2.conv_key, "s7", "2026-11-21T09:00:07Z", "프로덕션 배포 오늘 완료", None),
+            mk(
+                &conv1.conv_key,
+                "s1",
+                "2026-11-21T09:00:01Z",
+                "프로덕션 배포 오늘 완료",
+                None,
+            ),
+            mk(
+                &conv1.conv_key,
+                "s2",
+                "2026-11-21T09:00:02Z",
+                "deploy release v2",
+                None,
+            ),
+            mk(
+                &conv1.conv_key,
+                "s3",
+                "2026-11-21T09:00:03Z",
+                "canary rollout will deploy at noon",
+                None,
+            ),
+            mk(
+                &conv1.conv_key,
+                "s4",
+                "2026-11-21T09:00:04Z",
+                "프로덕션 배포만 진행",
+                None,
+            ),
+            mk(
+                &conv1.conv_key,
+                "s5",
+                "2026-11-21T09:00:05Z",
+                "progress 100% ok",
+                None,
+            ),
+            mk(
+                &conv1.conv_key,
+                "s6",
+                "2026-11-21T09:00:06Z",
+                "progress 1000 ok",
+                None,
+            ),
+            mk(
+                &conv2.conv_key,
+                "s7",
+                "2026-11-21T09:00:07Z",
+                "프로덕션 배포 오늘 완료",
+                None,
+            ),
         ])
         .unwrap();
 

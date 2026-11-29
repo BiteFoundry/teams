@@ -551,7 +551,9 @@ impl AuthManager {
                     return Ok(cur.clone());
                 }
             }
-            let refreshed = self.run_external_refresh_cmd(current.as_ref(), false).await?;
+            let refreshed = self
+                .run_external_refresh_cmd(current.as_ref(), false)
+                .await?;
             if refreshed.access_token == failed_access_token {
                 bail!("External token refresh returned the same rejected token.");
             }
@@ -568,7 +570,8 @@ impl AuthManager {
             }
             bail!("External token file is expired or was rejected. Refresh your token or set TEAMS_TOKEN_REFRESH_CMD.");
         }
-        self.refresh_oauth_serialized(Some(failed_access_token), None).await
+        self.refresh_oauth_serialized(Some(failed_access_token), None)
+            .await
     }
 
     async fn run_external_refresh_cmd(
@@ -842,22 +845,25 @@ impl AuthManager {
             .send()
             .await
             .map_err(|e| {
-                let context = crate::http::request_context("Failed to send Device Code request".into(), &e);
+                let context =
+                    crate::http::request_context("Failed to send Device Code request".into(), &e);
                 anyhow::Error::new(e).context(context)
             })?;
 
         let status = res.status();
         let body_text = res.text().await.unwrap_or_default();
         if !status.is_success() {
-            bail!("Failed to start Device Code flow ({}): {}", status, body_text);
+            bail!(
+                "Failed to start Device Code flow ({}): {}",
+                status,
+                body_text
+            );
         }
         let dc: DeviceCodeResponse =
             serde_json::from_str(&body_text).context("Failed to parse Device Code response")?;
 
         eprintln!("\n[Microsoft Teams Login - Device Code]");
-        eprintln!(
-            "Open the following URL in your browser and enter the code:"
-        );
+        eprintln!("Open the following URL in your browser and enter the code:");
         eprintln!("  URL : {}", dc.verification_uri);
         eprintln!("  Code: {}", dc.user_code);
         if let Some(msg) = dc.message.as_deref().filter(|s| !s.trim().is_empty()) {
@@ -890,7 +896,8 @@ impl AuthManager {
                 .send()
                 .await
                 .map_err(|e| {
-                    let context = crate::http::request_context("Failed to poll Device Code token".into(), &e);
+                    let context =
+                        crate::http::request_context("Failed to poll Device Code token".into(), &e);
                     anyhow::Error::new(e).context(context)
                 })?;
 
@@ -953,7 +960,9 @@ impl AuthManager {
         let bind_port = preferred_port.unwrap_or(0);
         let listener = TcpListener::bind(("127.0.0.1", bind_port))
             .await
-            .with_context(|| format!("Failed to bind local callback port (127.0.0.1:{bind_port})"))?;
+            .with_context(|| {
+                format!("Failed to bind local callback port (127.0.0.1:{bind_port})")
+            })?;
         let actual_port = listener.local_addr()?.port();
         let redirect_uri = format!("http://localhost:{actual_port}");
         let scope = self.config.effective_scopes().join(" ");
@@ -1044,13 +1053,11 @@ impl AuthManager {
                 req = req.header("Origin", trimmed);
             }
         }
-        let res = req
-            .send()
-            .await
-            .map_err(|e| {
-                let context = crate::http::request_context("Failed to send OAuth token request".into(), &e);
-                anyhow::Error::new(e).context(context)
-            })?;
+        let res = req.send().await.map_err(|e| {
+            let context =
+                crate::http::request_context("Failed to send OAuth token request".into(), &e);
+            anyhow::Error::new(e).context(context)
+        })?;
         let status = res.status();
         let text = res.text().await.unwrap_or_default();
         if !status.is_success() {
@@ -1271,7 +1278,10 @@ fn is_truthy_env(val: Option<&str>) -> bool {
 /// `"default"` account, so existing sign-ins keep working; any other `TEAMS_CONFIG_DIR` gets an
 /// account derived from its path, so two profiles never read or overwrite each other's token.
 fn keyring_account() -> String {
-    keyring_account_for(&crate::config::config_dir(), &crate::config::default_config_dir())
+    keyring_account_for(
+        &crate::config::config_dir(),
+        &crate::config::default_config_dir(),
+    )
 }
 
 fn keyring_account_for(config_dir: &Path, default_config_dir: &Path) -> String {
@@ -1415,9 +1425,7 @@ fn should_open_browser_with_env(
         return true;
     }
     let has_non_empty = |v: Option<&str>| v.map(|s| !s.trim().is_empty()).unwrap_or(false);
-    has_non_empty(display)
-        || has_non_empty(wayland_display)
-        || has_non_empty(wsl_distro_name)
+    has_non_empty(display) || has_non_empty(wayland_display) || has_non_empty(wsl_distro_name)
 }
 
 fn should_open_browser() -> bool {
@@ -1503,7 +1511,12 @@ pub fn diagnose_access_token_scopes(access_token: &str) -> TokenScopeDiagnostics
         })
     };
 
-    let can_read_chats = has_any(&["Chat.Read", "Chat.ReadWrite", "Chat.Read.All", "Chat.ReadWrite.All"]);
+    let can_read_chats = has_any(&[
+        "Chat.Read",
+        "Chat.ReadWrite",
+        "Chat.Read.All",
+        "Chat.ReadWrite.All",
+    ]);
     let has_chat_basic = has_any(&["Chat.ReadBasic", "Chat.ReadBasic.All"]);
     let chat_read_basic_only = has_chat_basic && !can_read_chats;
     let can_send_chats = has_any(&["Chat.ReadWrite", "Chat.ReadWrite.All", "ChatMessage.Send"]);
@@ -1566,10 +1579,7 @@ fn contains_http_403_token(s: &str) -> bool {
 
 /// Converts a raw Graph 403 / insufficient-privileges error into an actionable English explanation with token scope context.
 pub fn explain_graph_permission_error(err_msg: &str, access_token: Option<&str>) -> Option<String> {
-    let detail = err_msg
-        .split_once("): ")
-        .map(|(_, d)| d)
-        .unwrap_or(err_msg);
+    let detail = err_msg.split_once("): ").map(|(_, d)| d).unwrap_or(err_msg);
     let lower = detail.to_ascii_lowercase();
     let looks_forbidden = contains_http_403_token(&lower)
         || lower.contains("forbidden")
@@ -1879,7 +1889,10 @@ pub fn read_external_token_file(path: &Path, config: &AppConfig) -> Result<Store
     parse_external_token_str(&raw, "token_file", config, &path.display().to_string())
 }
 
-async fn execute_external_refresh_shell(cmd_str: &str, token_file: Option<&Path>) -> Result<String> {
+async fn execute_external_refresh_shell(
+    cmd_str: &str,
+    token_file: Option<&Path>,
+) -> Result<String> {
     #[cfg(windows)]
     let mut cmd = {
         use std::os::windows::process::CommandExt;
@@ -1961,7 +1974,10 @@ fn format_local_exp(ts: i64) -> String {
 
 async fn accept_pkce_callback(listener: &TcpListener, expected_state: &str) -> Result<String> {
     loop {
-        let (mut socket, _) = listener.accept().await.context("Failed to accept callback connection")?;
+        let (mut socket, _) = listener
+            .accept()
+            .await
+            .context("Failed to accept callback connection")?;
 
         let mut buf = Vec::with_capacity(4096);
         let read_res = tokio::time::timeout(Duration::from_secs(5), async {
@@ -1996,29 +2012,22 @@ async fn accept_pkce_callback(listener: &TcpListener, expected_state: &str) -> R
         let parsed = match Url::parse(&format!("http://localhost{target}")) {
             Ok(u) => u,
             Err(_) => {
-                let _ = write_http_response(
-                    &mut socket,
-                    "400 Bad Request",
-                    "<h1>Invalid request</h1>",
-                )
-                .await;
+                let _ =
+                    write_http_response(&mut socket, "400 Bad Request", "<h1>Invalid request</h1>")
+                        .await;
                 continue;
             }
         };
 
         if !matches!(parsed.path(), "/" | "/callback") {
-            let _ =
-                write_http_response(&mut socket, "404 Not Found", "<h1>Not Found</h1>").await;
+            let _ = write_http_response(&mut socket, "404 Not Found", "<h1>Not Found</h1>").await;
             continue;
         }
 
         let params: HashMap<String, String> = parsed.query_pairs().into_owned().collect();
 
         if let Some(err) = params.get("error") {
-            let desc = params
-                .get("error_description")
-                .cloned()
-                .unwrap_or_default();
+            let desc = params.get("error_description").cloned().unwrap_or_default();
             let html = format!(
                 "<!doctype html><html><body style=\"font-family:sans-serif;padding:2rem\"><h2>Login Failed</h2><p>{}: {}</p></body></html>",
                 html_escape(err),
@@ -2137,10 +2146,17 @@ mod tests {
 
         let a = keyring_account_for(&work, &default_dir);
         let b = keyring_account_for(&home, &default_dir);
-        assert!(a.starts_with("profile-") && a.len() == "profile-".len() + 16, "{a}");
+        assert!(
+            a.starts_with("profile-") && a.len() == "profile-".len() + 16,
+            "{a}"
+        );
         assert_ne!(a, b);
         assert_ne!(a, "default");
-        assert_eq!(a, keyring_account_for(&work, &default_dir), "stable across calls");
+        assert_eq!(
+            a,
+            keyring_account_for(&work, &default_dir),
+            "stable across calls"
+        );
 
         // Trailing separators do not make a new profile; the directory need not exist.
         let mut trailing = work.to_string_lossy().into_owned();
@@ -2148,7 +2164,10 @@ mod tests {
         assert_eq!(keyring_account_for(Path::new(&trailing), &default_dir), a);
         let mut default_trailing = default_dir.to_string_lossy().into_owned();
         default_trailing.push(std::path::MAIN_SEPARATOR);
-        assert_eq!(keyring_account_for(Path::new(&default_trailing), &default_dir), "default");
+        assert_eq!(
+            keyring_account_for(Path::new(&default_trailing), &default_dir),
+            "default"
+        );
 
         #[cfg(windows)]
         {
@@ -2693,10 +2712,7 @@ mod tests {
 
         let returned = mgr.valid_access_token().await.unwrap();
         assert_eq!(returned, fresh_jwt);
-        assert_eq!(
-            mgr.current_tokens().await.unwrap().access_token,
-            fresh_jwt
-        );
+        assert_eq!(mgr.current_tokens().await.unwrap().access_token, fresh_jwt);
     }
 
     #[tokio::test]
@@ -2774,7 +2790,10 @@ mod tests {
         std::fs::write(&token_path, &expired_jwt).unwrap();
         let err = mgr.valid_access_token().await.unwrap_err();
         let msg = err.to_string();
-        assert!(msg.contains("External token refresh failed"), "unexpected error: {msg}");
+        assert!(
+            msg.contains("External token refresh failed"),
+            "unexpected error: {msg}"
+        );
         assert!(msg.contains("exp:"), "missing exp in error: {msg}");
     }
 
@@ -3022,8 +3041,14 @@ mod tests {
             Some(&read_only_jwt),
         )
         .expect("write 403 must be explained");
-        assert!(explained_patch.contains("denied this write"), "{explained_patch}");
-        assert!(!explained_patch.contains("read scopes"), "{explained_patch}");
+        assert!(
+            explained_patch.contains("denied this write"),
+            "{explained_patch}"
+        );
+        assert!(
+            !explained_patch.contains("read scopes"),
+            "{explained_patch}"
+        );
 
         assert_eq!(
             explain_graph_permission_error(
@@ -3063,8 +3088,14 @@ mod tests {
         let dir = tempdir().unwrap();
         let token_path = dir.path().join("ext_tok.json");
         let now = chrono::Utc::now().timestamp();
-        let jwt1 = make_test_jwt_with_encoder(&serde_json::json!({ "exp": now + 3600, "oid": "u-1" }), false);
-        let jwt2 = make_test_jwt_with_encoder(&serde_json::json!({ "exp": now + 7200, "oid": "u-2-longer" }), false);
+        let jwt1 = make_test_jwt_with_encoder(
+            &serde_json::json!({ "exp": now + 3600, "oid": "u-1" }),
+            false,
+        );
+        let jwt2 = make_test_jwt_with_encoder(
+            &serde_json::json!({ "exp": now + 7200, "oid": "u-2-longer" }),
+            false,
+        );
 
         std::fs::write(&token_path, &jwt1).unwrap();
         let cfg = AppConfig {
@@ -3129,9 +3160,10 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
 
-        let server_task = tokio::spawn(async move {
-            accept_pkce_callback(&listener, "expected-state-123").await
-        });
+        let server_task =
+            tokio::spawn(
+                async move { accept_pkce_callback(&listener, "expected-state-123").await },
+            );
 
         let client = reqwest::Client::new();
         // Stray request without state/code -> 400 Bad Request, listener keeps waiting

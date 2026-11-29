@@ -100,7 +100,12 @@ impl ConfirmDialog {
                 Paragraph::new(Span::styled(cancel_label, theme.muted_style())),
                 Rect::new(cancel_x, btn_y, w, 1),
             );
-            hitmap.add_line(cancel_x, btn_y, w, HitTarget::Button(ButtonId::ConfirmCancel));
+            hitmap.add_line(
+                cancel_x,
+                btn_y,
+                w,
+                HitTarget::Button(ButtonId::ConfirmCancel),
+            );
         }
     }
 }
@@ -142,7 +147,11 @@ mod tests {
             .collect();
         assert!(text.contains("[Enter] Confirm"));
         assert!(text.contains("[Esc] Cancel"));
-        assert!(hitmap.region_of(HitTarget::Button(ButtonId::ConfirmOk)).is_some());
-        assert!(hitmap.region_of(HitTarget::Button(ButtonId::ConfirmCancel)).is_some());
+        assert!(hitmap
+            .region_of(HitTarget::Button(ButtonId::ConfirmOk))
+            .is_some());
+        assert!(hitmap
+            .region_of(HitTarget::Button(ButtonId::ConfirmCancel))
+            .is_some());
     }
 }

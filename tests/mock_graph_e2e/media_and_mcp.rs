@@ -1,13 +1,27 @@
 //! Attachment downloads, upload conflict handling, MCP schema/compact output, gateway retry safety, and UPN/nextLink security E2E tests.
 
 use super::server::*;
-use tempfile::TempDir;
-use std::sync::{Arc, RwLock};
-use axum::{response::IntoResponse, extract::{Path, RawQuery, State}, http::{header, HeaderMap, StatusCode}, routing::{get, post}, Json, Router};
+use axum::{
+    extract::{Path, RawQuery, State},
+    http::{header, HeaderMap, StatusCode},
+    response::IntoResponse,
+    routing::{get, post},
+    Json, Router,
+};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use serde_json::{json, Value};
+use std::sync::{Arc, RwLock};
+use teams_cli::{
+    auth::{AuthManager, StoredTokens},
+    config::AppConfig,
+    graph::GraphClient,
+    mcp,
+    models::ConversationTarget,
+    serve,
+    storage::Storage,
+};
+use tempfile::TempDir;
 use tokio::net::TcpListener;
-use teams_cli::{auth::{AuthManager, StoredTokens}, config::AppConfig, graph::GraphClient, mcp, models::ConversationTarget, serve, storage::Storage};
 
 #[tokio::test]
 async fn regression_teams_bug_13_download_by_single_message_get() {
@@ -267,19 +281,39 @@ async fn regression_teams_bug_13_download_by_single_message_get() {
     };
 
     // Seed conversations only (not messages)
-    assert!(run_cli(&["chats", "--refresh", "--json"]).await.status.success());
-    assert!(run_cli(&["teams", "--refresh", "--json"]).await.status.success());
+    assert!(run_cli(&["chats", "--refresh", "--json"])
+        .await
+        .status
+        .success());
+    assert!(run_cli(&["teams", "--refresh", "--json"])
+        .await
+        .status
+        .success());
 
     // 1. Download attachment from chat message outside recent 50 (d01) -> single GET, no list GET
     state.requested_paths.write().unwrap().clear();
-    let out = run_cli(&["download", "DlChat", "d01", "--out", dl_dir.to_str().unwrap(), "--json"]).await;
-    assert!(out.status.success(), "stderr={}", String::from_utf8_lossy(&out.stderr));
+    let out = run_cli(&[
+        "download",
+        "DlChat",
+        "d01",
+        "--out",
+        dl_dir.to_str().unwrap(),
+        "--json",
+    ])
+    .await;
+    assert!(
+        out.status.success(),
+        "stderr={}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let dj: Value = serde_json::from_slice(&out.stdout).unwrap();
     let saved = std::path::PathBuf::from(dj["path"].as_str().unwrap());
     assert_eq!(std::fs::read(&saved).unwrap(), expected_chat_bytes);
     let paths1 = state.requested_paths.read().unwrap().clone();
     assert!(
-        paths1.iter().any(|p| p == "GET:/chats/19:dl@thread.v2/messages/d01"),
+        paths1
+            .iter()
+            .any(|p| p == "GET:/chats/19:dl@thread.v2/messages/d01"),
         "expected single-message GET, got: {paths1:?}"
     );
     assert!(
@@ -291,7 +325,15 @@ async fn regression_teams_bug_13_download_by_single_message_get() {
     state.requested_paths.write().unwrap().clear();
     let dl_dir2 = tmp.path().join("dl2");
     std::fs::create_dir_all(&dl_dir2).unwrap();
-    let out2 = run_cli(&["download", "DlChat", "d01", "--out", dl_dir2.to_str().unwrap(), "--json"]).await;
+    let out2 = run_cli(&[
+        "download",
+        "DlChat",
+        "d01",
+        "--out",
+        dl_dir2.to_str().unwrap(),
+        "--json",
+    ])
+    .await;
     assert!(out2.status.success());
     let paths2 = state.requested_paths.read().unwrap().clone();
     assert!(
@@ -313,13 +355,20 @@ async fn regression_teams_bug_13_download_by_single_message_get() {
     .await;
     assert_eq!(out_404.status.code(), Some(1));
     let err_404 = String::from_utf8_lossy(&out_404.stderr);
-    assert!(err_404.contains("404"), "expected 404 error, got: {err_404}");
-    let out_404_json: Value = serde_json::from_slice(&out_404.stdout)
-        .expect("--json 404 error must emit JSON on stdout");
+    assert!(
+        err_404.contains("404"),
+        "expected 404 error, got: {err_404}"
+    );
+    let out_404_json: Value =
+        serde_json::from_slice(&out_404.stdout).expect("--json 404 error must emit JSON on stdout");
     assert_eq!(out_404_json["ok"], false);
     assert_eq!(out_404_json["error"]["code"], "not_found");
     assert_eq!(out_404_json["error"]["http_status"], 404);
-    assert_eq!(std::fs::read_dir(&dl_dir_404).unwrap().count(), 0, "no file should be created on 404");
+    assert_eq!(
+        std::fs::read_dir(&dl_dir_404).unwrap().count(),
+        0,
+        "no file should be created on 404"
+    );
 
     // 4. Regression control: channel reply attachment uses ONLY /messages/{root}/replies/{id}
     state.requested_paths.write().unwrap().clear();
@@ -523,7 +572,9 @@ async fn regression_teams_bug_14_mcp_list_chats_schema_and_presence_reset() {
         auth_mode: "access_token".into(),
     };
     let auth = AuthManager::from_tokens(cfg.clone(), tokens);
-    let graph = GraphClient::new(cfg.clone(), auth).unwrap().with_my_user_id("me-user-1");
+    let graph = GraphClient::new(cfg.clone(), auth)
+        .unwrap()
+        .with_my_user_id("me-user-1");
     let storage = Storage::open_in_memory().unwrap();
 
     // Part A: Server has 5 chats -> list_chats(limit=2) returns 2, then list_chats(limit=5) returns 5
@@ -538,17 +589,23 @@ async fn regression_teams_bug_14_mcp_list_chats_schema_and_presence_reset() {
         let cfg = cfg.clone();
         let graph = graph.clone();
         let storage = storage.clone();
-        async move { mcp::handle_rpc_line(&cfg, &graph, &storage, &line).await.unwrap() }
+        async move {
+            mcp::handle_rpc_line(&cfg, &graph, &storage, &line)
+                .await
+                .unwrap()
+        }
     };
 
     let r2 = call_mcp("list_chats", json!({ "limit": 2 })).await;
     assert_eq!(r2["result"]["isError"], false, "{r2}");
-    let p2: Value = serde_json::from_str(r2["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    let p2: Value =
+        serde_json::from_str(r2["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
     assert_eq!(p2["chats"].as_array().unwrap().len(), 2);
 
     let r5 = call_mcp("list_chats", json!({ "limit": 5 })).await;
     assert_eq!(r5["result"]["isError"], false, "{r5}");
-    let p5: Value = serde_json::from_str(r5["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    let p5: Value =
+        serde_json::from_str(r5["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
     assert_eq!(
         p5["chats"].as_array().unwrap().len(),
         5,
@@ -559,7 +616,8 @@ async fn regression_teams_bug_14_mcp_list_chats_schema_and_presence_reset() {
     let hits_before = *state.chats_get_count.read().unwrap();
     let r50 = call_mcp("list_chats", json!({ "limit": 50 })).await;
     assert_eq!(r50["result"]["isError"], false);
-    let p50: Value = serde_json::from_str(r50["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    let p50: Value =
+        serde_json::from_str(r50["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
     assert_eq!(p50["chats"].as_array().unwrap().len(), 5);
     assert_eq!(
         *state.chats_get_count.read().unwrap(),
@@ -618,7 +676,9 @@ async fn regression_teams_bug_14_mcp_list_chats_schema_and_presence_reset() {
         .unwrap();
     assert_eq!(http_resp.status(), reqwest::StatusCode::OK);
     let cached_after_http = http_storage.get_presences().unwrap();
-    let p_http = cached_after_http.get("me-user-1").expect("presence cached after HTTP reset");
+    let p_http = cached_after_http
+        .get("me-user-1")
+        .expect("presence cached after HTTP reset");
     assert_eq!(
         p_http.availability, "Busy",
         "HTTP Reset must store actual Graph presence, not literal Reset: {p_http:?}"
@@ -810,7 +870,11 @@ async fn regression_teams_bug_20_compact_default_and_full() {
     let tmp = tempfile::tempdir().unwrap();
 
     let def_out = run_cli(&tmp, &["read", "Release Room", "--json"]).await;
-    assert!(def_out.status.success(), "stderr={}", String::from_utf8_lossy(&def_out.stderr));
+    assert!(
+        def_out.status.success(),
+        "stderr={}",
+        String::from_utf8_lossy(&def_out.stderr)
+    );
     let alias_out = run_cli(&tmp, &["read", "Release Room", "--json", "--compact"]).await;
     assert!(alias_out.status.success());
     assert_eq!(def_out.stdout, alias_out.stdout);
@@ -836,10 +900,16 @@ async fn regression_teams_bug_20_compact_default_and_full() {
     assert!(m5.get("deleted").is_none(), "{m5}");
 
     let m6 = msgs.iter().find(|m| m["msg_id"] == "c-msg-6").unwrap();
-    assert_eq!(m6["body_plain"], "> Alice Kim\n> Check the rollout plan\nLegacy quote reply");
+    assert_eq!(
+        m6["body_plain"],
+        "> Alice Kim\n> Check the rollout plan\nLegacy quote reply"
+    );
     assert_eq!(m6["reply_to_id"], "c-msg-1");
 
-    assert!(j["hint"].as_str().unwrap().ends_with("--json --full --limit 30"));
+    assert!(j["hint"]
+        .as_str()
+        .unwrap()
+        .ends_with("--json --full --limit 30"));
     assert_eq!(j["omitted"]["fields"].as_array().unwrap().len(), 24);
 
     // --json --full returns full objects without omitted/hint and preserves messageReference attachment
@@ -848,12 +918,21 @@ async fn regression_teams_bug_20_compact_default_and_full() {
     let jf: Value = serde_json::from_slice(&full_out.stdout).unwrap();
     assert!(jf.get("omitted").is_none());
     assert!(jf.get("hint").is_none());
-    let fm2 = jf["messages"].as_array().unwrap().iter().find(|m| m["msg_id"] == "c-msg-2").unwrap();
+    let fm2 = jf["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["msg_id"] == "c-msg-2")
+        .unwrap();
     assert!(fm2.get("body_html").is_some());
     assert_eq!(fm2["attachments"][0]["content_type"], "messageReference");
 
     // --json --compact --full exits 2
-    let conflict = run_cli(&tmp, &["read", "Release Room", "--json", "--compact", "--full"]).await;
+    let conflict = run_cli(
+        &tmp,
+        &["read", "Release Room", "--json", "--compact", "--full"],
+    )
+    .await;
     assert_eq!(conflict.status.code(), Some(2));
 
     // MCP get_messages default (compact) vs compact: false (full)
@@ -891,7 +970,11 @@ async fn regression_teams_bug_20_compact_default_and_full() {
     assert!(mp_full["messages"][0].get("body_html").is_some());
 
     // W6a: send --json returns compact ack by default; --json --full returns full object
-    let send_compact = run_cli(&tmp, &["send", "Release Room", "Compact ack body", "--json"]).await;
+    let send_compact = run_cli(
+        &tmp,
+        &["send", "Release Room", "Compact ack body", "--json"],
+    )
+    .await;
     assert!(
         send_compact.status.success(),
         "stderr={}",
@@ -899,7 +982,10 @@ async fn regression_teams_bug_20_compact_default_and_full() {
     );
     let sc_json: Value = serde_json::from_slice(&send_compact.stdout).unwrap();
     assert_eq!(sc_json["ok"], true);
-    assert_eq!(sc_json["conversation"]["conv_key"], "chat:19:release-room@thread.v2");
+    assert_eq!(
+        sc_json["conversation"]["conv_key"],
+        "chat:19:release-room@thread.v2"
+    );
     assert_eq!(sc_json["message"]["msg_id"], "c-msg-sent-1");
     assert!(sc_json["message"].get("body_html").is_none(), "{sc_json}");
 
@@ -929,7 +1015,9 @@ async fn regression_teams_bug_20_compact_default_and_full() {
     .unwrap();
     assert_eq!(mcp_send_def["result"]["isError"], false, "{mcp_send_def}");
     let msd_json: Value = serde_json::from_str(
-        mcp_send_def["result"]["content"][0]["text"].as_str().unwrap(),
+        mcp_send_def["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap(),
     )
     .unwrap();
     assert_eq!(msd_json["message"]["msg_id"], "c-msg-sent-1");
@@ -945,7 +1033,9 @@ async fn regression_teams_bug_20_compact_default_and_full() {
     .unwrap();
     assert_eq!(mcp_send_full["result"]["isError"], false, "{mcp_send_full}");
     let msf_json: Value = serde_json::from_str(
-        mcp_send_full["result"]["content"][0]["text"].as_str().unwrap(),
+        mcp_send_full["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap(),
     )
     .unwrap();
     assert!(msf_json["message"].get("body_html").is_some(), "{msf_json}");
@@ -965,25 +1055,41 @@ async fn regression_teams_28_small_upload_renames_on_conflict() {
     let (_cfg, graph) = build_direct_graph_client(&base_url, dir.path(), "tok-28");
 
     let local = dir.path().join("report.pdf");
-    let chat = ConversationTarget::Chat { chat_id: "19:chat-28@thread.v2".to_string() };
+    let chat = ConversationTarget::Chat {
+        chat_id: "19:chat-28@thread.v2".to_string(),
+    };
     let channel = ConversationTarget::Channel {
         team_id: "team-dev".to_string(),
         channel_id: "19:deploy@thread.tacv2".to_string(),
     };
 
-    for (target, first_id) in [(&chat, "drive-item-chat-1"), (&channel, "sp-item-drive-sp-dev-1")] {
+    for (target, first_id) in [
+        (&chat, "drive-item-chat-1"),
+        (&channel, "sp-item-drive-sp-dev-1"),
+    ] {
         std::fs::write(&local, b"first version").unwrap();
         let first = graph.upload_reference_file(target, &local).await.unwrap();
         std::fs::write(&local, b"second, different version").unwrap();
         let second = graph.upload_reference_file(target, &local).await.unwrap();
 
         assert_eq!(first.drive_item_id.as_deref(), Some(first_id));
-        assert_ne!(first.drive_item_id, second.drive_item_id, "second upload must be a new driveItem");
+        assert_ne!(
+            first.drive_item_id, second.drive_item_id,
+            "second upload must be a new driveItem"
+        );
         assert_eq!(first.name, "report.pdf");
-        assert_eq!(second.name, "report 1.pdf", "attachment name follows Graph's rename");
+        assert_eq!(
+            second.name, "report 1.pdf",
+            "attachment name follows Graph's rename"
+        );
         // The earlier item is untouched by the second upload.
         assert_eq!(
-            state.uploaded_files.read().unwrap().get(first_id).map(Vec::as_slice),
+            state
+                .uploaded_files
+                .read()
+                .unwrap()
+                .get(first_id)
+                .map(Vec::as_slice),
             Some(&b"first version"[..])
         );
     }
@@ -991,7 +1097,10 @@ async fn regression_teams_28_small_upload_renames_on_conflict() {
     let queries = state.upload_queries.read().unwrap().clone();
     assert_eq!(queries.len(), 4);
     for q in &queries {
-        assert_eq!(q, "@microsoft.graph.conflictBehavior=rename", "PUT must carry the literal conflict query");
+        assert_eq!(
+            q, "@microsoft.graph.conflictBehavior=rename",
+            "PUT must carry the literal conflict query"
+        );
     }
 }
 
@@ -1003,7 +1112,11 @@ async fn regression_teams_28_post_not_retried_on_gateway_error() {
     let gateway_posts = Arc::new(AtomicUsize::new(0));
     let throttled_posts = Arc::new(AtomicUsize::new(0));
     let flaky_gets = Arc::new(AtomicUsize::new(0));
-    let (gp, tp, fg) = (gateway_posts.clone(), throttled_posts.clone(), flaky_gets.clone());
+    let (gp, tp, fg) = (
+        gateway_posts.clone(),
+        throttled_posts.clone(),
+        flaky_gets.clone(),
+    );
 
     let app = Router::new()
         .route(
@@ -1061,7 +1174,10 @@ async fn regression_teams_28_post_not_retried_on_gateway_error() {
     assert!(msg.contains("): 504"), "status stays parseable: {msg}");
 
     // 429 is a pre-processing rejection: still retried.
-    let sent: Value = graph.post_json("/chats/throttled/messages", &body).await.unwrap();
+    let sent: Value = graph
+        .post_json("/chats/throttled/messages", &body)
+        .await
+        .unwrap();
     assert_eq!(sent["id"], "sent-after-throttle");
     assert_eq!(throttled_posts.load(Ordering::SeqCst), 2);
 
@@ -1086,7 +1202,10 @@ async fn regression_teams_01_bearer_not_sent_to_foreign_next_link() {
         let (hits, seen) = (fh.clone(), fa.clone());
         async move {
             hits.fetch_add(1, Ordering::SeqCst);
-            if let Some(v) = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()) {
+            if let Some(v) = headers
+                .get(header::AUTHORIZATION)
+                .and_then(|v| v.to_str().ok())
+            {
                 seen.write().unwrap().push(v.to_string());
             }
             Json(json!({ "value": [] }))
@@ -1116,9 +1235,19 @@ async fn regression_teams_01_bearer_not_sent_to_foreign_next_link() {
         .await
         .expect_err("the walk must stop instead of following the foreign link with a token");
     let msg = format!("{err:#}");
-    assert!(msg.contains("Refusing to send Graph credentials to an unexpected host: 127.0.0.1"), "{msg}");
-    assert!(!msg.contains("skiptoken"), "only the host is reported: {msg}");
-    assert_eq!(foreign_hits.load(Ordering::SeqCst), 0, "no request may reach the foreign host");
+    assert!(
+        msg.contains("Refusing to send Graph credentials to an unexpected host: 127.0.0.1"),
+        "{msg}"
+    );
+    assert!(
+        !msg.contains("skiptoken"),
+        "only the host is reported: {msg}"
+    );
+    assert_eq!(
+        foreign_hits.load(Ordering::SeqCst),
+        0,
+        "no request may reach the foreign host"
+    );
     assert!(foreign_auth.read().unwrap().is_empty());
 
     // The same guard covers a cursor handed in directly (e.g. one read back from SQLite).
@@ -1155,10 +1284,16 @@ async fn regression_teams_16_create_chat_escapes_quoted_and_guest_upn() {
     let dir = tempfile::tempdir().unwrap();
     let (_cfg, graph) = build_direct_graph_client(&base_url, dir.path(), "tok-16");
 
-    graph.create_chat(&["o'brien@contoso.com".to_string()], None).await.unwrap();
+    graph
+        .create_chat(&["o'brien@contoso.com".to_string()], None)
+        .await
+        .unwrap();
     graph
         .create_chat(
-            &["guest_ext.com#EXT#@tenant.onmicrosoft.com".to_string(), "bob@contoso.com".to_string()],
+            &[
+                "guest_ext.com#EXT#@tenant.onmicrosoft.com".to_string(),
+                "bob@contoso.com".to_string(),
+            ],
             Some("Guests"),
         )
         .await

@@ -2,15 +2,15 @@
 
 use chrono::Utc;
 
+use super::super::hitmap::MessageScope;
+use super::super::toast::ToastKind;
+use super::helpers::is_expired_page_link_error;
+use super::{AppState, UiMsg, UiState};
 use crate::auth;
 use crate::models::{
     ConversationSummary, ConversationTarget, MessageItem, OutgoingMessage, QuotedReply, SyncCursor,
 };
 use crate::parser;
-use super::super::hitmap::MessageScope;
-use super::super::toast::ToastKind;
-use super::helpers::is_expired_page_link_error;
-use super::{AppState, UiMsg, UiState};
 
 impl AppState {
     pub fn send_composer(&mut self, ui: &mut UiState) {
@@ -372,7 +372,12 @@ impl AppState {
 
                         let combined = match db_ts.as_deref() {
                             Some(ts) => write_storage
-                                .list_older_root_messages(&db_conv, batch_size, ts, db_id.as_deref())
+                                .list_older_root_messages(
+                                    &db_conv,
+                                    batch_size,
+                                    ts,
+                                    db_id.as_deref(),
+                                )
                                 .unwrap_or_default(),
                             None => write_storage
                                 .list_root_messages(&db_conv, batch_size, None)
@@ -466,7 +471,8 @@ impl AppState {
         let tx = self.ui_tx.clone();
 
         tokio::spawn(async move {
-            type PagedChatsResult = anyhow::Result<(Vec<ConversationSummary>, Option<String>, bool)>;
+            type PagedChatsResult =
+                anyhow::Result<(Vec<ConversationSummary>, Option<String>, bool)>;
             let mut paged: Option<PagedChatsResult> = None;
             if let Some(ref link) = saved_next_link {
                 match graph.list_chats_page(50, Some(link)).await {
@@ -492,13 +498,10 @@ impl AppState {
             }
             let res = match paged {
                 Some(res) => res,
-                None => graph
-                    .list_chats(fallback_target_count)
-                    .await
-                    .map(|chats| {
-                        let eof = chats.len() < fallback_target_count;
-                        (chats, None, eof)
-                    }),
+                None => graph.list_chats(fallback_target_count).await.map(|chats| {
+                    let eof = chats.len() < fallback_target_count;
+                    (chats, None, eof)
+                }),
             };
 
             match res {

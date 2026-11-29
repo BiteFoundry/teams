@@ -9,7 +9,9 @@ use std::collections::HashMap;
 use std::fmt;
 use std::sync::Arc;
 
-use bitefoundry_html::pulldown_cmark::{Event as MdEvent, Options as MdOptions, Parser as MdParser};
+use bitefoundry_html::pulldown_cmark::{
+    Event as MdEvent, Options as MdOptions, Parser as MdParser,
+};
 use bitefoundry_html::{ContentKind, HtmlEffect, HtmlTheme, HtmlViewSession, SourceKind};
 use ratatui::{
     layout::Rect,
@@ -148,10 +150,12 @@ impl HtmlPreviewOverlay {
     }
 
     pub fn title(&self) -> &str {
-        self.session.title().unwrap_or(match self.session.source_kind() {
-            SourceKind::Markdown => "Markdown Preview",
-            SourceKind::Html => "HTML Preview",
-        })
+        self.session
+            .title()
+            .unwrap_or(match self.session.source_kind() {
+                SourceKind::Markdown => "Markdown Preview",
+                SourceKind::Html => "HTML Preview",
+            })
     }
 
     pub fn raw_html(&self) -> &str {
@@ -443,10 +447,9 @@ impl HtmlPreviewOverlay {
         }
         visible_pills.reverse();
 
-        let title_budget = rect
-            .width
-            .saturating_sub(2 + if pills_w > 0 { pills_w + 2 } else { 0 })
-            as usize;
+        let title_budget =
+            rect.width
+                .saturating_sub(2 + if pills_w > 0 { pills_w + 2 } else { 0 }) as usize;
 
         let mode_badge = if self.session.raw_mode {
             "RAW"
@@ -499,11 +502,11 @@ impl HtmlPreviewOverlay {
             return;
         }
 
-        let status_text = self
-            .session
-            .last_status
-            .clone()
-            .or_else(|| self.last_served_url.as_ref().map(|u| format!("Serving: {u}")));
+        let status_text = self.session.last_status.clone().or_else(|| {
+            self.last_served_url
+                .as_ref()
+                .map(|u| format!("Serving: {u}"))
+        });
         let has_status = status_text.is_some() && inner.height >= 3;
         let reserved_bottom = if has_status { 2u16 } else { 1u16 };
         let viewport_h = inner.height.saturating_sub(reserved_bottom);
@@ -579,7 +582,8 @@ impl HtmlPreviewOverlay {
             let g_end = g.line_start.saturating_add(g.line_count);
             let cache_k = (g.node_id.0, content_w, ui.graphics_caps.protocol);
             let needs_decode = self.graphic_cache.get(&cache_k).is_none_or(|c| {
-                c.cell_px != ui.graphics_caps.cell_px || !Arc::ptr_eq(&c.source_bytes, &g.image_bytes)
+                c.cell_px != ui.graphics_caps.cell_px
+                    || !Arc::ptr_eq(&c.source_bytes, &g.image_bytes)
             });
             if needs_decode {
                 let fit = FitBox::fixed(content_w, g.line_count.clamp(1, u16::MAX as usize) as u16);
@@ -675,12 +679,7 @@ impl HtmlPreviewOverlay {
 
         let show_scrollbar = total_lines > vh && inner.width > content_w;
         if show_scrollbar {
-            let sb_area = Rect::new(
-                inner.right().saturating_sub(1),
-                inner.y,
-                1,
-                viewport_h,
-            );
+            let sb_area = Rect::new(inner.right().saturating_sub(1), inner.y, 1, viewport_h);
             let mut sb_state = ScrollbarState::new(max_scroll_y.saturating_add(1) as usize)
                 .position(self.session.scroll_y as usize);
             let scrollbar = Scrollbar::new(ScrollbarOrientation::VerticalRight)
@@ -690,12 +689,8 @@ impl HtmlPreviewOverlay {
         }
 
         if let Some(status) = status_text.filter(|_| has_status) {
-            let status_area = Rect::new(
-                inner.x,
-                inner.y.saturating_add(viewport_h),
-                inner.width,
-                1,
-            );
+            let status_area =
+                Rect::new(inner.x, inner.y.saturating_add(viewport_h), inner.width, 1);
             frame.render_widget(
                 Paragraph::new(Span::styled(
                     crate::ui::truncate_width(&format!(" ℹ {status}"), status_area.width as usize),
@@ -747,7 +742,10 @@ pub fn adaptive_card_to_html(att: &AttachmentInfo) -> Option<(String, String)> {
 
     let mut html = String::new();
     html.push_str("<section class=\"adaptive-card\">");
-    html.push_str(&format!("<h1>{}</h1>", card_markdown_to_html_inline(&card_title)));
+    html.push_str(&format!(
+        "<h1>{}</h1>",
+        card_markdown_to_html_inline(&card_title)
+    ));
     if let Some(sub) = subtitle {
         html.push_str(&format!(
             "<p><em>{}</em></p>",
@@ -877,7 +875,10 @@ fn card_markdown_to_html_blocks(input: &str) -> String {
 fn card_markdown_to_html_inline(input: &str) -> String {
     let rendered = card_markdown_to_html_blocks(input);
     let trimmed = rendered.trim();
-    if let Some(inner) = trimmed.strip_prefix("<p>").and_then(|s| s.strip_suffix("</p>")) {
+    if let Some(inner) = trimmed
+        .strip_prefix("<p>")
+        .and_then(|s| s.strip_suffix("</p>"))
+    {
         if !inner.contains("</p>") {
             return inner.to_string();
         }
@@ -1010,9 +1011,15 @@ mod tests {
             .unwrap();
 
         assert!(overlay.last_content_area.width > 0);
-        assert!(hitmap.region_of(HitTarget::Button(ButtonId::HtmlToggleRaw)).is_some());
-        assert!(hitmap.region_of(HitTarget::Button(ButtonId::HtmlOpenBrowser)).is_some());
-        assert!(hitmap.region_of(HitTarget::Button(ButtonId::ConfirmCancel)).is_some());
+        assert!(hitmap
+            .region_of(HitTarget::Button(ButtonId::HtmlToggleRaw))
+            .is_some());
+        assert!(hitmap
+            .region_of(HitTarget::Button(ButtonId::HtmlOpenBrowser))
+            .is_some());
+        assert!(hitmap
+            .region_of(HitTarget::Button(ButtonId::ConfirmCancel))
+            .is_some());
 
         // Focus text input with Tab, activate to edit, type chars, finish with Enter
         overlay.handle(&Action::Tab);
@@ -1022,7 +1029,10 @@ mod tests {
         overlay.handle(&Action::Backspace);
         overlay.handle(&Action::Input('z'));
         // Esc exits input editing rather than closing the modal
-        assert_eq!(overlay.handle(&Action::CloseOverlay), OverlayOutcome::Handled);
+        assert_eq!(
+            overlay.handle(&Action::CloseOverlay),
+            OverlayOutcome::Handled
+        );
         assert!(!overlay.is_editing_input());
 
         // Click the link via screen coordinates
@@ -1188,7 +1198,10 @@ mod tests {
         assert_eq!(ui.pending_pixel_graphics.len(), 1);
         let pg = ui.pending_pixel_graphics[0].clone();
         assert_eq!(pg.protocol, TerminalImageProtocol::Sixel);
-        assert!(pg.payload.as_deref().is_some_and(|p| p.starts_with("\x1bP")));
+        assert!(pg
+            .payload
+            .as_deref()
+            .is_some_and(|p| p.starts_with("\x1bP")));
 
         ui.active_pixel_graphics = vec![(pg.cache_key.clone(), pg.rect, pg.protocol)];
         let mut skipped = 0usize;
@@ -1206,7 +1219,10 @@ mod tests {
                 }
             })
             .unwrap();
-        assert_eq!(skipped, (pg.rect.width as usize) * (pg.rect.height as usize));
+        assert_eq!(
+            skipped,
+            (pg.rect.width as usize) * (pg.rect.height as usize)
+        );
     }
 
     #[tokio::test]
@@ -1233,9 +1249,13 @@ mod tests {
             thumbnail_url: None,
         };
         assert!(HtmlPreviewOverlay::is_markdown_attachment(&md_mime_att));
-        assert!(HtmlPreviewOverlay::is_previewable_markup_attachment(&md_mime_att));
+        assert!(HtmlPreviewOverlay::is_previewable_markup_attachment(
+            &md_mime_att
+        ));
         assert!(HtmlPreviewOverlay::is_markdown_attachment(&md_octet_att));
-        assert!(HtmlPreviewOverlay::is_previewable_markup_attachment(&md_octet_att));
+        assert!(HtmlPreviewOverlay::is_previewable_markup_attachment(
+            &md_octet_att
+        ));
 
         let row_mime = AttachmentRow {
             scope: MessageScope::Chat,
@@ -1342,10 +1362,22 @@ mod tests {
         let theme = HtmlPreviewOverlay::html_theme(&Theme::midnight_dark());
         let rendered = overlay.session.render(80, &theme, false);
         let text = rendered_text(&rendered.lines);
-        assert!(text.contains("Title"), "rendered markdown missing title:\n{text}");
-        assert!(text.contains("bold"), "rendered markdown missing bold text:\n{text}");
-        assert!(text.contains("link"), "rendered markdown missing link text:\n{text}");
-        assert!(!text.contains("**"), "raw ** leaked in rendered markdown:\n{text}");
+        assert!(
+            text.contains("Title"),
+            "rendered markdown missing title:\n{text}"
+        );
+        assert!(
+            text.contains("bold"),
+            "rendered markdown missing bold text:\n{text}"
+        );
+        assert!(
+            text.contains("link"),
+            "rendered markdown missing link text:\n{text}"
+        );
+        assert!(
+            !text.contains("**"),
+            "raw ** leaked in rendered markdown:\n{text}"
+        );
 
         // 4. `r` toggles raw mode showing `# Title`
         assert_eq!(overlay.handle(&Action::Input('r')), OverlayOutcome::Handled);

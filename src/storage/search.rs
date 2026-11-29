@@ -16,10 +16,7 @@ struct SearchQueryContext {
 impl SearchQueryContext {
     fn new(trimmed_query: &str) -> Self {
         let query_lower = trimmed_query.to_lowercase();
-        let tokens_lower = query_lower
-            .split_whitespace()
-            .map(str::to_string)
-            .collect();
+        let tokens_lower = query_lower.split_whitespace().map(str::to_string).collect();
         Self {
             query_lower,
             tokens_lower,
@@ -49,9 +46,7 @@ pub fn search_messages(
         if let Some(fts_query) =
             build_fts_query_from_tokens(trimmed, &tokens, all_tokens_at_least_3)
         {
-            if let Ok(hits) =
-                run_fts_search(conn, &fts_query, &query_ctx, conv_key_filter, limit)
-            {
+            if let Ok(hits) = run_fts_search(conn, &fts_query, &query_ctx, conv_key_filter, limit) {
                 return Ok(hits);
             }
         }
@@ -198,7 +193,10 @@ fn run_like_search(
     Ok(hits)
 }
 
-fn map_search_hit_row(row: &Row<'_>, query_ctx: &SearchQueryContext) -> rusqlite::Result<SearchHit> {
+fn map_search_hit_row(
+    row: &Row<'_>,
+    query_ctx: &SearchQueryContext,
+) -> rusqlite::Result<SearchHit> {
     let conv_key: String = row.get(0)?;
     let conv_title: String = row.get(1)?;
     let kind_opt: Option<String> = row.get(2)?;

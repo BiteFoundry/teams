@@ -223,7 +223,10 @@ fn render_markdown_with_mentions(
                 quote_lines.push(render_inline(content, &mut tracker));
                 i += 1;
             }
-            blocks.push(format!("<blockquote>{}</blockquote>", quote_lines.join("<br>")));
+            blocks.push(format!(
+                "<blockquote>{}</blockquote>",
+                quote_lines.join("<br>")
+            ));
             continue;
         }
 
@@ -506,9 +509,7 @@ fn parse_markdown_link(rest: &str) -> LinkParse<'_> {
 
 fn is_safe_url(url: &str) -> bool {
     let lower = url.trim().to_ascii_lowercase();
-    lower.starts_with("https://")
-        || lower.starts_with("http://")
-        || lower.starts_with("mailto:")
+    lower.starts_with("https://") || lower.starts_with("http://") || lower.starts_with("mailto:")
 }
 
 fn find_closing_single_asterisk(s: &str) -> Option<usize> {

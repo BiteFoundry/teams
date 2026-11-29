@@ -92,8 +92,7 @@ pub(in crate::ui) fn make_test_app() -> (AppState, UiState) {
     let graph = GraphClient::new(cfg.clone(), auth.clone()).unwrap();
     let storage = Storage::open_in_memory().unwrap();
     let (event_tx, _event_rx) = mpsc::unbounded_channel();
-    let sync_ctrl =
-        sync::spawn_sync_engine(cfg.clone(), graph.clone(), storage.clone(), event_tx);
+    let sync_ctrl = sync::spawn_sync_engine(cfg.clone(), graph.clone(), storage.clone(), event_tx);
     let (ui_tx, _ui_rx) = mpsc::unbounded_channel();
     let app = AppState::new(cfg.clone(), auth, graph, storage, sync_ctrl, ui_tx);
     let ui = UiState::from_config(&cfg);
@@ -113,7 +112,10 @@ async fn stash_draft_noop_does_not_mark_dirty_and_ignores_stale_loads() {
     // Non-empty draft -> marks dirty; repeating unchanged text -> no-op
     ui.composer.load_text("hello world");
     assert!(app.stash_draft_in_memory(&ui));
-    assert_eq!(app.drafts.get("chat:room-a").map(String::as_str), Some("hello world"));
+    assert_eq!(
+        app.drafts.get("chat:room-a").map(String::as_str),
+        Some("hello world")
+    );
     assert!(!app.stash_draft_in_memory(&ui));
 
     // Clearing composer -> marks dirty, removes draft; repeating -> no-op
@@ -238,7 +240,10 @@ async fn image_cache_byte_budget_evicts_and_clear_resets_bytes() {
 
     // Single image larger than MAX_IMAGE_CACHE_BYTES still stays cached as the sole entry.
     let ten_mib = 10 * 1024 * 1024;
-    app.insert_image_cache("oversized:0:20x10".to_string(), make_sized_test_image(ten_mib));
+    app.insert_image_cache(
+        "oversized:0:20x10".to_string(),
+        make_sized_test_image(ten_mib),
+    );
     assert_eq!(app.image_cache.len(), 1);
     assert!(app.image_cache.contains_key("oversized:0:20x10"));
 
@@ -321,7 +326,12 @@ async fn regression_teams_11_thread_drawer_leaves_loading_state() {
         channel_id: "ch1".to_string(),
     });
     let thread = |root_id: &str| {
-        let mut reply = make_test_msg(conv, &format!("{root_id}-r1"), "2026-11-18T01:01:00Z", "reply");
+        let mut reply = make_test_msg(
+            conv,
+            &format!("{root_id}-r1"),
+            "2026-11-18T01:01:00Z",
+            "reply",
+        );
         reply.parent_msg_id = Some(root_id.to_string());
         ThreadView {
             conv_key: conv.to_string(),
@@ -348,7 +358,10 @@ async fn regression_teams_11_thread_drawer_leaves_loading_state() {
     let seq_a = app.thread_req_seq;
     assert!(app.loading_thread);
     assert!(app.active_thread.is_none());
-    assert_eq!(app.pending_thread, Some((conv.to_string(), "root-a".to_string())));
+    assert_eq!(
+        app.pending_thread,
+        Some((conv.to_string(), "root-a".to_string()))
+    );
     app.handle_ui_msg(&mut ui, loaded(seq_a, "root-a"));
     assert!(!app.loading_thread);
     assert!(app.pending_thread.is_none());
@@ -455,7 +468,10 @@ async fn older_messages_failed_preserves_oldest_reached_false_and_sets_error_ban
     app.oldest_reached = false;
     app.messages = vec![make_test_msg(conv, "m3", "2026-11-18T03:00:00Z", "three")];
 
-    let err_msg = format!("{} missing Chat.Read", crate::auth::INSUFFICIENT_PERMISSIONS_PREFIX);
+    let err_msg = format!(
+        "{} missing Chat.Read",
+        crate::auth::INSUFFICIENT_PERMISSIONS_PREFIX
+    );
     app.handle_ui_msg(
         &mut ui,
         UiMsg::OlderMessagesFailed {
@@ -533,7 +549,10 @@ async fn daemon_attached_skips_duplicate_bootstrap_and_preserves_focus() {
     assert_eq!(app.sync_summary, "Daemon connected");
     assert!(ui.tasks.first_running().is_none());
 
-    assert!(nudge_rx.try_recv().is_err(), "unexpected extra bootstrap command");
+    assert!(
+        nudge_rx.try_recv().is_err(),
+        "unexpected extra bootstrap command"
+    );
     assert_eq!(
         focus_rx.borrow().target,
         Some(ConversationTarget::Chat {
@@ -727,8 +746,7 @@ async fn raw_image_cache_hit_skips_fetch_respects_budget_and_clears() {
     let graph = GraphClient::new(cfg.clone(), auth.clone()).unwrap();
     let storage = Storage::open_in_memory().unwrap();
     let (event_tx, _event_rx) = mpsc::unbounded_channel();
-    let sync_ctrl =
-        sync::spawn_sync_engine(cfg.clone(), graph.clone(), storage.clone(), event_tx);
+    let sync_ctrl = sync::spawn_sync_engine(cfg.clone(), graph.clone(), storage.clone(), event_tx);
     let (ui_tx, mut ui_rx) = mpsc::unbounded_channel();
     let mut app = AppState::new(cfg.clone(), auth, graph, storage, sync_ctrl, ui_tx);
     let mut ui = UiState::from_config(&cfg);
@@ -801,7 +819,10 @@ async fn raw_image_cache_hit_skips_fetch_respects_budget_and_clears() {
         .expect("decode timed out")
         .expect("channel closed");
     match msg1 {
-        UiMsg::ImageDecoded { cache_key, rendered } => {
+        UiMsg::ImageDecoded {
+            cache_key,
+            rendered,
+        } => {
             assert_eq!(
                 cache_key,
                 AppState::preview_image_cache_key(
@@ -815,7 +836,13 @@ async fn raw_image_cache_hit_skips_fetch_respects_budget_and_clears() {
                 )
             );
             assert_eq!(rendered.protocol, TerminalImageProtocol::Halfblock);
-            app.handle_ui_msg(&mut ui, UiMsg::ImageDecoded { cache_key, rendered });
+            app.handle_ui_msg(
+                &mut ui,
+                UiMsg::ImageDecoded {
+                    cache_key,
+                    rendered,
+                },
+            );
         }
         _ => panic!("expected ImageDecoded on raw cache hit"),
     }
@@ -833,7 +860,10 @@ async fn raw_image_cache_hit_skips_fetch_respects_budget_and_clears() {
         .expect("sixel decode timed out")
         .expect("channel closed");
     match msg2 {
-        UiMsg::ImageDecoded { cache_key, rendered } => {
+        UiMsg::ImageDecoded {
+            cache_key,
+            rendered,
+        } => {
             assert_eq!(
                 cache_key,
                 AppState::preview_image_cache_key(
@@ -989,13 +1019,18 @@ async fn incremental_chat_updates_preserve_order_edits_deletes_optimistic_and_sn
         },
     );
     assert_eq!(
-        app.messages.iter().map(|m| m.msg_id.as_str()).collect::<Vec<_>>(),
+        app.messages
+            .iter()
+            .map(|m| m.msg_id.as_str())
+            .collect::<Vec<_>>(),
         vec!["m1", "m3"]
     );
 
     // 2) Same-timestamp tie-break (m2 < m3 at identical timestamp) + selection shift.
     let m2 = make_test_msg(conv, "m2", "2026-11-20T02:00:00Z", "two");
-    app.storage.upsert_messages(std::slice::from_ref(&m2)).unwrap();
+    app.storage
+        .upsert_messages(std::slice::from_ref(&m2))
+        .unwrap();
     ui.chat_scroll.selected_idx = Some(1); // pointing at m3
     reset_mapped_message_rows();
     app.handle_core_event(
@@ -1010,7 +1045,10 @@ async fn incremental_chat_updates_preserve_order_edits_deletes_optimistic_and_sn
     );
     assert_eq!(mapped_message_rows(), 1);
     assert_eq!(
-        app.messages.iter().map(|m| m.msg_id.as_str()).collect::<Vec<_>>(),
+        app.messages
+            .iter()
+            .map(|m| m.msg_id.as_str())
+            .collect::<Vec<_>>(),
         vec!["m1", "m2", "m3"]
     );
     assert_eq!(ui.chat_scroll.selected_idx, Some(2)); // still pointing at m3
@@ -1046,7 +1084,9 @@ async fn incremental_chat_updates_preserve_order_edits_deletes_optimistic_and_sn
     let opt = make_test_msg(conv, "optimistic-1", "2026-11-20T03:00:00Z", "sending");
     app.messages.push(opt);
     let m4 = make_test_msg(conv, "m4", "2026-11-20T02:59:59Z", "sending");
-    app.storage.upsert_messages(std::slice::from_ref(&m4)).unwrap();
+    app.storage
+        .upsert_messages(std::slice::from_ref(&m4))
+        .unwrap();
     app.handle_core_event(
         &mut ui,
         CoreEvent::MessagesUpdated {
@@ -1058,7 +1098,10 @@ async fn incremental_chat_updates_preserve_order_edits_deletes_optimistic_and_sn
         },
     );
     assert_eq!(
-        app.messages.iter().map(|m| m.msg_id.as_str()).collect::<Vec<_>>(),
+        app.messages
+            .iter()
+            .map(|m| m.msg_id.as_str())
+            .collect::<Vec<_>>(),
         vec!["m1", "m2", "m3", "m4", "optimistic-1"]
     );
     app.handle_ui_msg(
@@ -1071,7 +1114,10 @@ async fn incremental_chat_updates_preserve_order_edits_deletes_optimistic_and_sn
         },
     );
     assert_eq!(
-        app.messages.iter().map(|m| m.msg_id.as_str()).collect::<Vec<_>>(),
+        app.messages
+            .iter()
+            .map(|m| m.msg_id.as_str())
+            .collect::<Vec<_>>(),
         vec!["m1", "m2", "m3", "m4"]
     );
 
@@ -1079,7 +1125,9 @@ async fn incremental_chat_updates_preserve_order_edits_deletes_optimistic_and_sn
     let opt2 = make_test_msg(conv, "optimistic-2", "2026-11-20T04:00:00Z", "second");
     app.messages.push(opt2);
     let m5 = make_test_msg(conv, "m5", "2026-11-20T04:00:01Z", "second");
-    app.storage.upsert_messages(std::slice::from_ref(&m5)).unwrap();
+    app.storage
+        .upsert_messages(std::slice::from_ref(&m5))
+        .unwrap();
     app.handle_ui_msg(
         &mut ui,
         UiMsg::MessageSent {
@@ -1100,7 +1148,10 @@ async fn incremental_chat_updates_preserve_order_edits_deletes_optimistic_and_sn
         },
     );
     assert_eq!(
-        app.messages.iter().map(|m| m.msg_id.as_str()).collect::<Vec<_>>(),
+        app.messages
+            .iter()
+            .map(|m| m.msg_id.as_str())
+            .collect::<Vec<_>>(),
         vec!["m1", "m2", "m3", "m4", "m5"]
     );
 
@@ -1202,9 +1253,7 @@ async fn incremental_chat_updates_preserve_order_edits_deletes_optimistic_and_sn
     let root = make_test_msg(chan_key, "r1", "2026-11-20T01:00:00Z", "root");
     let mut reply = make_test_msg(chan_key, "r1-rep1", "2026-11-20T01:05:00Z", "reply");
     reply.parent_msg_id = Some("r1".to_string());
-    app.storage
-        .upsert_messages(&[root.clone(), reply])
-        .unwrap();
+    app.storage.upsert_messages(&[root.clone(), reply]).unwrap();
     app.active_conv_key = Some(chan_key.to_string());
     app.active_target = Some(ConversationTarget::Channel {
         team_id: "t1".to_string(),
@@ -1227,7 +1276,10 @@ async fn incremental_chat_updates_preserve_order_edits_deletes_optimistic_and_sn
         },
     );
     assert_eq!(app.active_thread.as_ref().unwrap().replies.len(), 1);
-    assert_eq!(app.active_thread.as_ref().unwrap().replies[0].msg_id, "r1-rep1");
+    assert_eq!(
+        app.active_thread.as_ref().unwrap().replies[0].msg_id,
+        "r1-rep1"
+    );
 
     app.sync_ctrl.request(SyncCommand::Shutdown);
 }
@@ -1256,7 +1308,10 @@ async fn channel_root_reaction_maps_one_row_and_reply_deletion_refreshes_parent(
     reply.parent_msg_id = Some(changed_root.msg_id.clone());
     app.storage.upsert_messages(&roots).unwrap();
     app.storage.upsert_messages(&[reply.clone()]).unwrap();
-    app.messages = app.storage.list_root_messages(conv_key, 1580, None).unwrap();
+    app.messages = app
+        .storage
+        .list_root_messages(conv_key, 1580, None)
+        .unwrap();
     ui.chat_scroll.selected_idx = Some(root_index);
     assert_eq!(app.messages[root_index].reply_count, 1);
 
@@ -1273,7 +1328,9 @@ async fn channel_root_reaction_maps_one_row_and_reply_deletion_refreshes_parent(
         me_reacted: false,
         users: vec!["someone".into()],
     });
-    app.storage.upsert_messages(&[changed_root.clone()]).unwrap();
+    app.storage
+        .upsert_messages(&[changed_root.clone()])
+        .unwrap();
     reset_mapped_message_rows();
     app.handle_core_event(&mut ui, event(changed_root));
     assert_eq!(mapped_message_rows(), 1);
@@ -1340,7 +1397,9 @@ async fn tui_preview_mention_removal_delete_and_active_read_guard() {
         user_id: "me-1".to_string(),
         display_name: "Me".to_string(),
     });
-    app.storage.upsert_messages(std::slice::from_ref(&m1)).unwrap();
+    app.storage
+        .upsert_messages(std::slice::from_ref(&m1))
+        .unwrap();
     app.messages = vec![m1.clone()];
     app.activity_mentions = vec![m1.clone()];
 
@@ -1364,7 +1423,11 @@ async fn tui_preview_mention_removal_delete_and_active_read_guard() {
             changed_msg_ids: Some(vec!["m1".to_string()]),
         },
     );
-    assert_eq!(mapped_message_rows(), 1, "single edited row must read 1 message row");
+    assert_eq!(
+        mapped_message_rows(),
+        1,
+        "single edited row must read 1 message row"
+    );
     assert!(
         app.activity_mentions.is_empty(),
         "removing @me via edit must clear activity_mentions"
@@ -1478,7 +1541,9 @@ async fn background_channel_events_update_sidebar_without_disturbing_open_conv_t
     storage
         .upsert_messages(std::slice::from_ref(&bg_msg))
         .unwrap();
-    storage.increment_conversation_unread(&bg_chan_key, 1).unwrap();
+    storage
+        .increment_conversation_unread(&bg_chan_key, 1)
+        .unwrap();
     let updated_convs = storage.list_conversations().unwrap();
 
     app.handle_core_event(
@@ -1719,7 +1784,9 @@ async fn message_deleted_clears_metadata_and_failed_send_restores_original_targe
     );
     assert!(ui.composer.text().is_empty());
     assert_eq!(
-        app.drafts.get(&format!("{conv}#thread:root-9")).map(String::as_str),
+        app.drafts
+            .get(&format!("{conv}#thread:root-9"))
+            .map(String::as_str),
         Some("caption for failed thread image")
     );
 
@@ -1728,7 +1795,10 @@ async fn message_deleted_clears_metadata_and_failed_send_restores_original_targe
 
 #[tokio::test]
 async fn bootstrap_emits_before_peer_presence_and_delivers_peer_presences_async() {
-    use axum::{routing::{get, post}, Json, Router};
+    use axum::{
+        routing::{get, post},
+        Json, Router,
+    };
     use tokio::sync::Notify;
 
     let release_presence = Arc::new(Notify::new());
@@ -1861,8 +1931,12 @@ async fn bootstrap_emits_before_peer_presence_and_delivers_peer_presences_async(
 }
 
 #[tokio::test]
-async fn select_conversation_fetches_single_50_page_and_interactive_prefetch_warms_uncached_neighbors() {
-    use axum::{routing::{get, post}, Json, Router};
+async fn select_conversation_fetches_single_50_page_and_interactive_prefetch_warms_uncached_neighbors(
+) {
+    use axum::{
+        routing::{get, post},
+        Json, Router,
+    };
     use std::sync::atomic::AtomicUsize;
 
     let c1_msg_hits = Arc::new(AtomicUsize::new(0));
@@ -1971,9 +2045,7 @@ async fn select_conversation_fetches_single_50_page_and_interactive_prefetch_war
     let storage = Storage::open_in_memory().unwrap();
     let mk_chat = |id: &str, title: &str, ts: &str| ConversationSummary {
         conv_key: format!("chat:{id}"),
-        target: ConversationTarget::Chat {
-            chat_id: id.into(),
-        },
+        target: ConversationTarget::Chat { chat_id: id.into() },
         kind: ConversationKind::OneOnOne,
         team_id: None,
         team_name: None,
@@ -2056,21 +2128,35 @@ async fn select_conversation_fetches_single_50_page_and_interactive_prefetch_war
         .get_sync_cursor(&SyncCursor::history_scope("chat:c1"))
         .unwrap()
         .expect("initial history cursor must be saved on cold open");
-    assert!(cursor.delta_link.as_deref().is_some_and(|l| l.contains("page=2")));
+    assert!(cursor
+        .delta_link
+        .as_deref()
+        .is_some_and(|l| l.contains("page=2")));
 
     // Wait briefly for background neighbor prefetch to populate c3 in SQLite.
     let mut warmed = false;
     for _ in 0..40 {
-        if !storage.list_root_messages("chat:c3", 10, None).unwrap().is_empty() {
+        if !storage
+            .list_root_messages("chat:c3", 10, None)
+            .unwrap()
+            .is_empty()
+        {
             warmed = true;
             break;
         }
         tokio::time::sleep(Duration::from_millis(25)).await;
     }
-    assert!(warmed, "uncached adjacent chat c3 should be warmed in SQLite");
+    assert!(
+        warmed,
+        "uncached adjacent chat c3 should be warmed in SQLite"
+    );
     assert_eq!(batch_hits.load(Ordering::SeqCst), 1);
     let fetched_urls = batch_urls.lock().unwrap().clone();
-    assert_eq!(fetched_urls.len(), 1, "already-cached neighbors c0/c2 must not be fetched");
+    assert_eq!(
+        fetched_urls.len(),
+        1,
+        "already-cached neighbors c0/c2 must not be fetched"
+    );
     assert!(fetched_urls[0].contains("/chats/c3/messages"));
 
     // 3) Switching to c3 now shows cached messages immediately with loading_messages == false,
@@ -2106,9 +2192,7 @@ fn mock_graph_auth(cfg: &AppConfig) -> AuthManager {
 }
 
 /// An app wired to a mock Graph at base_url, keeping the UiMsg receiver for the test.
-fn make_mock_graph_app(
-    base_url: &str,
-) -> (AppState, UiState, mpsc::UnboundedReceiver<UiMsg>) {
+fn make_mock_graph_app(base_url: &str) -> (AppState, UiState, mpsc::UnboundedReceiver<UiMsg>) {
     let cfg = AppConfig {
         graph_base_url: base_url.to_string(),
         ..Default::default()
@@ -2118,8 +2202,7 @@ fn make_mock_graph_app(
         .unwrap()
         .with_my_user_id("me-1");
     let storage = Storage::open_in_memory().unwrap();
-    let (focus_tx, _focus_rx) =
-        tokio::sync::watch::channel(crate::sync::FocusTarget::default());
+    let (focus_tx, _focus_rx) = tokio::sync::watch::channel(crate::sync::FocusTarget::default());
     let (nudge_tx, _nudge_rx) = mpsc::unbounded_channel();
     let sync_ctrl = SyncController::from_channels(focus_tx, nudge_tx, false);
     let (ui_tx, ui_rx) = mpsc::unbounded_channel();
@@ -2166,7 +2249,10 @@ async fn thread_loaded_backfills_reply_count_into_channel_root() {
         },
     );
     assert_eq!(app.messages[0].reply_count, 5);
-    assert_eq!(app.messages[1].reply_count, 0, "other roots keep their count");
+    assert_eq!(
+        app.messages[1].reply_count, 0,
+        "other roots keep their count"
+    );
 
     // 2) A root still at 0 (delta-sourced) takes the number of live replies loaded.
     app.messages[0].reply_count = 0;
@@ -2260,7 +2346,12 @@ async fn channel_open_hydrates_delta_cached_reply_counts_once_per_session() {
     let conv = "chan:t1:ch1";
     // The delta-synced root: no replies cached, so its count is 0.
     app.storage
-        .upsert_messages(&[make_test_msg(conv, "root-1", "2026-11-20T00:00:00Z", "root")])
+        .upsert_messages(&[make_test_msg(
+            conv,
+            "root-1",
+            "2026-11-20T00:00:00Z",
+            "root",
+        )])
         .unwrap();
     let channel = ConversationTarget::Channel {
         team_id: "t1".into(),
@@ -2270,7 +2361,10 @@ async fn channel_open_hydrates_delta_cached_reply_counts_once_per_session() {
     app.select_conversation(&mut ui, channel.clone());
     assert_eq!(app.messages.len(), 1);
     assert_eq!(app.messages[0].reply_count, 0);
-    assert!(!app.loading_messages, "cached roots render without a loading state");
+    assert!(
+        !app.loading_messages,
+        "cached roots render without a loading state"
+    );
     let loaded = tokio::time::timeout(Duration::from_secs(5), async {
         loop {
             let msg = ui_rx.recv().await.unwrap();
@@ -2291,7 +2385,11 @@ async fn channel_open_hydrates_delta_cached_reply_counts_once_per_session() {
         .expect("root stays in the channel view");
     assert_eq!(root.reply_count, 2);
     assert_eq!(
-        app.storage.get_message(conv, "root-1").unwrap().unwrap().reply_count,
+        app.storage
+            .get_message(conv, "root-1")
+            .unwrap()
+            .unwrap()
+            .reply_count,
         2
     );
 
@@ -2359,8 +2457,11 @@ async fn load_older_chats_recovers_from_stale_eof_and_expired_skiptoken() {
     });
     let base = format!("http://{addr}/v1.0");
     let (mut app, mut ui, mut ui_rx) = make_mock_graph_app(&base);
-    let chats_cursor =
-        |app: &AppState| app.storage.get_sync_cursor(SyncCursor::CHATS_LIST_SCOPE).unwrap();
+    let chats_cursor = |app: &AppState| {
+        app.storage
+            .get_sync_cursor(SyncCursor::CHATS_LIST_SCOPE)
+            .unwrap()
+    };
     let save_cursor = |app: &AppState, delta_link: Option<String>, oldest: Option<&str>| {
         app.storage
             .save_sync_cursor(&SyncCursor {
@@ -2375,7 +2476,10 @@ async fn load_older_chats_recovers_from_stale_eof_and_expired_skiptoken() {
         tokio::time::timeout(Duration::from_secs(5), async {
             loop {
                 let msg = ui_rx.recv().await.unwrap();
-                if matches!(&msg, UiMsg::OlderChatsLoaded { .. } | UiMsg::OlderChatsFailed) {
+                if matches!(
+                    &msg,
+                    UiMsg::OlderChatsLoaded { .. } | UiMsg::OlderChatsFailed
+                ) {
                     break msg;
                 }
             }
@@ -2412,8 +2516,9 @@ async fn load_older_chats_recovers_from_stale_eof_and_expired_skiptoken() {
     // Clearing only the link would have revived the old EOF and stopped paging for good.
     let cursor = chats_cursor(&app);
     assert!(
-        cursor.as_ref().is_none_or(|c| !c.is_history_eof()
-            && c.delta_link.as_deref() != Some(dead_link.as_str())),
+        cursor.as_ref().is_none_or(
+            |c| !c.is_history_eof() && c.delta_link.as_deref() != Some(dead_link.as_str())
+        ),
         "the dead cursor must be gone, not turned back into EOF: {cursor:?}"
     );
     app.handle_ui_msg(&mut ui, loaded);

@@ -384,8 +384,9 @@ fn ensure_fts5_table(
     unicode61_sql: &str,
 ) -> Result<bool> {
     if conn.execute_batch(trigram_sql).is_err() {
-        conn.execute_batch(unicode61_sql)
-            .with_context(|| format!("Failed to create FTS5 virtual table ({table_name}, unicode61)"))?;
+        conn.execute_batch(unicode61_sql).with_context(|| {
+            format!("Failed to create FTS5 virtual table ({table_name}, unicode61)")
+        })?;
         return Ok(false);
     }
 
@@ -495,8 +496,10 @@ mod tests {
             assert_eq!(second_trigram, first_trigram);
 
             // Force unicode61 user_version stamp and verify fast-path returns false without running DDL
-            conn.execute_batch(&format!("PRAGMA user_version = {SCHEMA_USER_VERSION_UNICODE61};"))
-                .unwrap();
+            conn.execute_batch(&format!(
+                "PRAGMA user_version = {SCHEMA_USER_VERSION_UNICODE61};"
+            ))
+            .unwrap();
         }
         {
             let conn = Connection::open(&db_path).unwrap();
@@ -687,10 +690,18 @@ mod tests {
         assert!(!index_exists(&conn, "idx_messages_conv_parent_created"));
 
         let hm1: i32 = conn
-            .query_row("SELECT has_mentions FROM messages WHERE msg_key = 'chat:c1|m1'", [], |r| r.get(0))
+            .query_row(
+                "SELECT has_mentions FROM messages WHERE msg_key = 'chat:c1|m1'",
+                [],
+                |r| r.get(0),
+            )
             .unwrap();
         let hm2: i32 = conn
-            .query_row("SELECT has_mentions FROM messages WHERE msg_key = 'chat:c1|m2'", [], |r| r.get(0))
+            .query_row(
+                "SELECT has_mentions FROM messages WHERE msg_key = 'chat:c1|m2'",
+                [],
+                |r| r.get(0),
+            )
             .unwrap();
         assert_eq!(hm1, 1);
         assert_eq!(hm2, 0);

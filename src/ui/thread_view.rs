@@ -345,7 +345,10 @@ fn draw_header(
         );
     }
 
-    frame.render_widget(Paragraph::new(Line::from(spans)).style(header_style), header_rect);
+    frame.render_widget(
+        Paragraph::new(Line::from(spans)).style(header_style),
+        header_rect,
+    );
 }
 
 /// Pure thread line builder: root post summary + divider + chronological replies.
@@ -380,7 +383,14 @@ pub fn build_thread_lines(
             } else {
                 (MessageScope::ThreadReply, sel_idx - 1)
             };
-            apply_selection_to_lines(&mut lines[start..end], scope, msg_index, width, theme, false);
+            apply_selection_to_lines(
+                &mut lines[start..end],
+                scope,
+                msg_index,
+                width,
+                theme,
+                false,
+            );
         }
     }
     lines
@@ -692,7 +702,11 @@ mod tests {
                 .iter()
                 .map(|s| UnicodeWidthStr::width(s.content.as_ref()))
                 .sum();
-            assert!(w <= 38, "thread line exceeded width 38 (got {w}): {:?}", r.line);
+            assert!(
+                w <= 38,
+                "thread line exceeded width 38 (got {w}): {:?}",
+                r.line
+            );
         }
         let normalized = lines
             .iter()

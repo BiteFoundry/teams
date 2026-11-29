@@ -461,12 +461,7 @@ mod tests {
 
         // 1. Expired $skiptoken falls back to page 1, walks page 2, retains <= 10:04, counts < 10:04
         let (older, next_cursor) = client
-            .fetch_older_messages(
-                &target,
-                Some(&expired_url),
-                Some("2026-11-18T10:04:00Z"),
-                2,
-            )
+            .fetch_older_messages(&target, Some(&expired_url), Some("2026-11-18T10:04:00Z"), 2)
             .await
             .unwrap();
         let ids: Vec<&str> = older.iter().map(|m| m.msg_id.as_str()).collect();
@@ -572,8 +567,15 @@ mod tests {
             .fetch_older_messages_bounded(&target, None, Some("2026-11-18T10:57:00Z"), 5, 2)
             .await
             .unwrap();
-        assert_eq!(hits.load(AtomicOrdering::SeqCst), 2, "at most max_pages requests");
-        assert!(msgs.is_empty(), "nothing older than the window was reached: {msgs:?}");
+        assert_eq!(
+            hits.load(AtomicOrdering::SeqCst),
+            2,
+            "at most max_pages requests"
+        );
+        assert!(
+            msgs.is_empty(),
+            "nothing older than the window was reached: {msgs:?}"
+        );
         assert_eq!(
             link.as_deref(),
             Some(format!("{base}/chats/c-deep/messages?$skiptoken=page3").as_str())

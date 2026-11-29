@@ -293,15 +293,20 @@ pub fn nav_row_count(app: &AppState, ui: &UiState) -> usize {
                 let unread_chans = team
                     .channels
                     .iter()
-                    .filter(|ch| channel_unread.get(ch.conv_key().as_str()).copied().unwrap_or(0) > 0)
+                    .filter(|ch| {
+                        channel_unread
+                            .get(ch.conv_key().as_str())
+                            .copied()
+                            .unwrap_or(0)
+                            > 0
+                    })
                     .count();
                 if unread_chans > 0 {
-                    total += 1
-                        + if ui.collapsed_team_ids.contains(&team.id) {
-                            0
-                        } else {
-                            unread_chans
-                        };
+                    total += 1 + if ui.collapsed_team_ids.contains(&team.id) {
+                        0
+                    } else {
+                        unread_chans
+                    };
                 }
             }
             total
@@ -468,8 +473,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &AppState, ui: &mut UiState, hit
 
     draw_filter_strip(frame, area, ui, hitmap);
 
-    let show_loading =
-        ui.active_nav_tab == TAB_CHATS && app.loading_older_chats && area.height > 3;
+    let show_loading = ui.active_nav_tab == TAB_CHATS && app.loading_older_chats && area.height > 3;
     let list_y = area.y.saturating_add(2);
     let list_h = area
         .height
@@ -505,8 +509,11 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &AppState, ui: &mut UiState, hit
                 theme.muted_style().bg(theme.bg_sidebar)
             };
             frame.render_widget(
-                Paragraph::new(format!(" {}", truncate(empty_msg, (list_area.width as usize).saturating_sub(1))))
-                    .style(empty_style),
+                Paragraph::new(format!(
+                    " {}",
+                    truncate(empty_msg, (list_area.width as usize).saturating_sub(1))
+                ))
+                .style(empty_style),
                 list_area,
             );
         } else {
@@ -546,7 +553,8 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &AppState, ui: &mut UiState, hit
             theme.muted_style().bg(theme.bg_sidebar)
         };
         frame.render_widget(
-            Paragraph::new(truncate(" Loading older chats…", area.width as usize)).style(status_style),
+            Paragraph::new(truncate(" Loading older chats…", area.width as usize))
+                .style(status_style),
             Rect::new(area.x, status_y, area.width, 1),
         );
     }
@@ -701,7 +709,12 @@ fn draw_filter_strip(frame: &mut Frame, area: Rect, ui: &UiState, hitmap: &mut H
             Paragraph::new(Span::styled(filter_label, filter_style)),
             Rect::new(filter_x, y, filter_w, 1),
         );
-        hitmap.add_line(filter_x, y, filter_w, HitTarget::Button(ButtonId::FilterToggle));
+        hitmap.add_line(
+            filter_x,
+            y,
+            filter_w,
+            HitTarget::Button(ButtonId::FilterToggle),
+        );
 
         frame.render_widget(
             Paragraph::new(Span::styled(new_label, new_style)),
@@ -825,9 +838,8 @@ fn render_nav_row(
             } else {
                 String::new()
             };
-            let used_fixed = MARKER_WIDTH
-                + UnicodeWidthStr::width(prefix_glyph.as_ref())
-                + badge.len();
+            let used_fixed =
+                MARKER_WIDTH + UnicodeWidthStr::width(prefix_glyph.as_ref()) + badge.len();
             let name_w = width.saturating_sub(used_fixed).max(4);
             let (name, name_used) = truncate_with_width(title, name_w);
             let pad = width.saturating_sub(used_fixed + name_used);
@@ -983,8 +995,7 @@ fn render_nav_row(
             ..
         } => {
             let label = format!("@{author_name}: {preview}");
-            let (body, body_used) =
-                truncate_with_width(&label, width.saturating_sub(MARKER_WIDTH));
+            let (body, body_used) = truncate_with_width(&label, width.saturating_sub(MARKER_WIDTH));
             let pad = width.saturating_sub(MARKER_WIDTH + body_used);
             let mut spans = vec![
                 Span::styled(marker, marker_style),
@@ -1377,7 +1388,10 @@ mod tests {
         assert_eq!(ChannelMembership::Standard.icon(), "  # ");
         assert_eq!(ChannelMembership::Private.icon(), "  🔒 ");
         assert_eq!(ChannelMembership::Shared.icon(), "  ⇄ ");
-        assert_ne!(ChannelMembership::Shared.icon(), ChannelMembership::Private.icon());
+        assert_ne!(
+            ChannelMembership::Shared.icon(),
+            ChannelMembership::Private.icon()
+        );
     }
 
     #[tokio::test]
@@ -1406,7 +1420,10 @@ mod tests {
         };
         assert_eq!(membership_of("General"), Some(ChannelMembership::Standard));
         assert_eq!(membership_of("Secret"), Some(ChannelMembership::Private));
-        assert_eq!(membership_of("Partner Room"), Some(ChannelMembership::Shared));
+        assert_eq!(
+            membership_of("Partner Room"),
+            Some(ChannelMembership::Shared)
+        );
 
         // The cached rows are rebuilt when only the membership type changes.
         let before = nav_rows_cached(&app, &ui);

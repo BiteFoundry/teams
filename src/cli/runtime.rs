@@ -19,7 +19,11 @@ use crate::{
 
 use super::args::DaemonCommand;
 
-pub(super) fn print_daemon_status_text(header: &str, cfg: &AppConfig, status: &crate::daemon::DaemonStatus) {
+pub(super) fn print_daemon_status_text(
+    header: &str,
+    cfg: &AppConfig,
+    status: &crate::daemon::DaemonStatus,
+) {
     println!(
         "{header}: running={}, pid={}, transport={}, endpoint={}, attached_clients={}, auto_daemon={}",
         status.running,
@@ -106,7 +110,6 @@ pub(super) async fn dispatch_daemon_command(cfg: &AppConfig, command: DaemonComm
         DaemonCommand::Run => crate::daemon::run_daemon_foreground(cfg.clone()).await,
     }
 }
-
 
 pub(super) async fn open_runtime(
     cfg: &AppConfig,
@@ -369,11 +372,7 @@ pub(crate) fn record_cli_sync_cursor(storage: &Storage, scope_key: &str) {
     let _ = storage.save_sync_cursor(&cursor);
 }
 
-pub(crate) fn record_chats_list_cursor(
-    storage: &Storage,
-    next_link: Option<String>,
-    eof: bool,
-) {
+pub(crate) fn record_chats_list_cursor(storage: &Storage, next_link: Option<String>, eof: bool) {
     let cursor = SyncCursor {
         scope_key: SyncCursor::CHATS_LIST_SCOPE.to_string(),
         delta_link: if eof { None } else { next_link },
@@ -407,4 +406,3 @@ pub(super) fn prompt(label: &str) -> Result<String> {
     io::stdin().read_line(&mut buf)?;
     Ok(buf.trim_end_matches(&['\r', '\n'][..]).to_string())
 }
-

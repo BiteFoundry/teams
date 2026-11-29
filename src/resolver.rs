@@ -571,7 +571,9 @@ mod tests {
         ];
 
         // Ambiguous exact title
-        let err = resolve_from_slice(&convs, "General").unwrap_err().to_string();
+        let err = resolve_from_slice(&convs, "General")
+            .unwrap_err()
+            .to_string();
         assert!(err.contains("Engineering/General (chan:t1:c1)"));
         assert!(err.contains("Design/General (chan:t2:c2)"));
 
@@ -595,12 +597,16 @@ mod tests {
 
     #[tokio::test]
     async fn test_resolve_conversation_domain_fast_path_and_error_preservation() {
+        use axum::{
+            http::StatusCode,
+            routing::{get, post},
+            Json, Router,
+        };
+        use serde_json::json;
         use std::sync::{
             atomic::{AtomicUsize, Ordering},
             Arc,
         };
-        use axum::{http::StatusCode, routing::{get, post}, Json, Router};
-        use serde_json::json;
         use tokio::net::TcpListener;
 
         use crate::{
@@ -746,7 +752,9 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(
-            err.contains("403") || err.contains("Forbidden") || err.contains("Authorization_RequestDenied"),
+            err.contains("403")
+                || err.contains("Forbidden")
+                || err.contains("Authorization_RequestDenied"),
             "expected Graph 403 error, got: {err}"
         );
 
@@ -755,10 +763,6 @@ mod tests {
 
     #[tokio::test]
     async fn test_resolve_post_target_partial_cache_and_lookup_failure() {
-        use std::sync::{
-            atomic::{AtomicBool, AtomicUsize, Ordering},
-            Arc,
-        };
         use axum::{
             http::StatusCode,
             response::IntoResponse,
@@ -766,6 +770,10 @@ mod tests {
             Json, Router,
         };
         use serde_json::json;
+        use std::sync::{
+            atomic::{AtomicBool, AtomicUsize, Ordering},
+            Arc,
+        };
         use tokio::net::TcpListener;
 
         use crate::{

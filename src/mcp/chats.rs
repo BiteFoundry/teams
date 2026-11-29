@@ -2,12 +2,7 @@
 
 use serde_json::{json, Value};
 
-use crate::{
-    cli,
-    graph::GraphClient,
-    models::ConversationSummary,
-    storage::Storage,
-};
+use crate::{cli, graph::GraphClient, models::ConversationSummary, storage::Storage};
 
 use super::{
     format_error, map_graph_result,
@@ -42,8 +37,7 @@ pub(super) async fn list_chats(
         .map_err(format_error)?;
 
     let mut chats = if refresh || !cache_sufficient {
-        let fetched =
-            map_graph_result(graph, graph.list_chats_with_cursor(limit).await).await?;
+        let fetched = map_graph_result(graph, graph.list_chats_with_cursor(limit).await).await?;
         let fetched_chats = fetched.chats.clone();
         let null_topic_keys = fetched.explicit_null_topic_keys;
         let next_link = fetched.next_link;
@@ -78,9 +72,7 @@ pub(super) async fn create_chat(
 ) -> Result<Value, String> {
     let members = args.required_str_array("members")?;
     let topic = args.optional_str("topic")?;
-    let chat =
-        map_graph_result(graph, graph.create_chat(&members, topic.as_deref()).await)
-            .await?;
+    let chat = map_graph_result(graph, graph.create_chat(&members, topic.as_deref()).await).await?;
     let chat_clone = chat.clone();
     with_storage(storage, move |s| {
         s.upsert_conversations(std::slice::from_ref(&chat_clone))?;
@@ -140,11 +132,8 @@ pub(super) async fn list_teams_channels(
             .await
             .map_err(format_error)?;
         if refresh || cached.is_empty() {
-            let fetched = map_graph_result(
-                graph,
-                graph.list_joined_teams_with_channels().await,
-            )
-            .await?;
+            let fetched =
+                map_graph_result(graph, graph.list_joined_teams_with_channels().await).await?;
             let errors = fetched.channel_errors.clone();
             let (teams, stamp) = with_storage(storage, move |s| {
                 let merged = s.upsert_joined_teams(&fetched)?;
@@ -167,8 +156,7 @@ pub(super) async fn list_teams_channels(
         }
     };
 
-    let page =
-        cli::paginate(teams, limit, cursor.as_deref(), stamp).map_err(format_error)?;
+    let page = cli::paginate(teams, limit, cursor.as_deref(), stamp).map_err(format_error)?;
     let returned = page.items.len();
     let mut out = json!({
         "teams": page.items,

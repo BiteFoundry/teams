@@ -38,8 +38,8 @@ use super::overlays::OverlayKind;
 
 pub(crate) use self::helpers::preserve_nav_selection;
 pub use self::state::{
-    Focus, NarrowPane, PendingPixelGraphic, ScrollState, UiMsg, UiState,
-    MAX_RAW_IMAGE_CACHE_BYTES, MAX_RAW_IMAGE_CACHE_ENTRIES,
+    Focus, NarrowPane, PendingPixelGraphic, ScrollState, UiMsg, UiState, MAX_RAW_IMAGE_CACHE_BYTES,
+    MAX_RAW_IMAGE_CACHE_ENTRIES,
 };
 
 pub struct AppState {
@@ -413,7 +413,11 @@ impl AppState {
             ContextTarget::Composer => vec![
                 MenuItem::new("Send", Some("Enter"), Action::SendMessage),
                 MenuItem::new("Toggle Subject", Some("Ctrl+S"), Action::ToggleSubject),
-                MenuItem::new("External Editor", Some("Ctrl+E"), Action::OpenExternalEditor),
+                MenuItem::new(
+                    "External Editor",
+                    Some("Ctrl+E"),
+                    Action::OpenExternalEditor,
+                ),
                 MenuItem::new("Cancel Reply", Some("Esc"), Action::CancelReply),
                 MenuItem::new(
                     "Clear Pending Images",
@@ -424,7 +428,11 @@ impl AppState {
             ],
             ContextTarget::Global => vec![
                 MenuItem::new("Search", Some("/"), Action::OpenSearch),
-                MenuItem::new("Browse & Attach File", Some("Ctrl+F"), Action::OpenFilePicker),
+                MenuItem::new(
+                    "Browse & Attach File",
+                    Some("Ctrl+F"),
+                    Action::OpenFilePicker,
+                ),
                 MenuItem::new(
                     "New Chat",
                     Some("Ctrl+N"),

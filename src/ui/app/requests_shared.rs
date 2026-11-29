@@ -363,7 +363,10 @@ impl AppState {
                     let _ = tx.send(UiMsg::TaskDone {
                         label: task_label,
                         error: Some(err.to_string()),
-                        toast: Some((format!("Native HTML server failed: {err}"), ToastKind::Error)),
+                        toast: Some((
+                            format!("Native HTML server failed: {err}"),
+                            ToastKind::Error,
+                        )),
                     });
                 }
             }
@@ -457,5 +460,4 @@ impl AppState {
             }
         });
     }
-
 }

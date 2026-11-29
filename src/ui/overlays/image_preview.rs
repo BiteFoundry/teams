@@ -287,7 +287,10 @@ impl ImagePreviewOverlay {
                 .borders(Borders::ALL)
                 .border_type(BorderType::Rounded)
                 .style(Style::default().bg(theme.bg_elevated).fg(theme.fg))
-                .title(Line::from(Span::styled(" Image Preview ", theme.title(true))))
+                .title(Line::from(Span::styled(
+                    " Image Preview ",
+                    theme.title(true),
+                )))
                 .border_style(theme.border_style(true));
             frame.render_widget(Paragraph::new("No image to display").block(block), rect);
             return;
@@ -353,7 +356,12 @@ impl ImagePreviewOverlay {
             return;
         }
 
-        let img_area = Rect::new(inner.x, inner.y, inner.width, inner.height.saturating_sub(1));
+        let img_area = Rect::new(
+            inner.x,
+            inner.y,
+            inner.width,
+            inner.height.saturating_sub(1),
+        );
         let footer_area = Rect::new(inner.x, inner.y + inner.height - 1, inner.width, 1);
 
         let err_opt = self
@@ -418,10 +426,11 @@ impl ImagePreviewOverlay {
                         payload: None,
                     });
                 }
-                if ui
-                    .active_pixel_graphics
-                    .contains(&(effective_key, target_rect, rendered.protocol))
-                    && target_rect.width > 0
+                if ui.active_pixel_graphics.contains(&(
+                    effective_key,
+                    target_rect,
+                    rendered.protocol,
+                )) && target_rect.width > 0
                     && target_rect.height > 0
                 {
                     let buf = frame.buffer_mut();
@@ -439,10 +448,7 @@ impl ImagePreviewOverlay {
                     .saturating_add(target_rect.height as usize)
                     .min(rendered.lines.len());
                 let visible_lines: Vec<Line<'static>> = rendered.lines[start..end].to_vec();
-                frame.render_widget(
-                    Paragraph::new(visible_lines).scroll((0, sx)),
-                    target_rect,
-                );
+                frame.render_widget(Paragraph::new(visible_lines).scroll((0, sx)), target_rect);
             }
 
             if show_scrollbar {
@@ -469,10 +475,7 @@ impl ImagePreviewOverlay {
             );
         } else {
             frame.render_widget(
-                Paragraph::new(Span::styled(
-                    " Loading image…",
-                    theme.muted_style(),
-                )),
+                Paragraph::new(Span::styled(" Loading image…", theme.muted_style())),
                 img_area,
             );
         }
@@ -690,9 +693,7 @@ mod tests {
                 })
                 .unwrap();
             let buf = terminal.backend().buffer();
-            let top_row: String = (0..area.width)
-                .map(|x| buf[(x, 1)].symbol())
-                .collect();
+            let top_row: String = (0..area.width).map(|x| buf[(x, 1)].symbol()).collect();
             assert!(
                 top_row.contains(badge),
                 "expected {badge} in title row: {top_row}"
@@ -747,7 +748,8 @@ mod tests {
         assert_eq!(pending.rect.height, 12);
 
         // Simulate tui.rs painting the graphic and recording active_pixel_graphics.
-        ui.active_pixel_graphics = vec![(pending.cache_key.clone(), pending.rect, pending.protocol)];
+        ui.active_pixel_graphics =
+            vec![(pending.cache_key.clone(), pending.rect, pending.protocol)];
 
         // Second frame with matching active_pixel_graphic: cells inside rect MUST have skip == true.
         let mut skipped_inside = 0usize;
@@ -800,12 +802,7 @@ mod tests {
         use std::io::Cursor;
 
         let img: RgbaImage = ImageBuffer::from_fn(400, 2000, |x, y| {
-            Rgba([
-                ((x * 255) / 400) as u8,
-                ((y * 255) / 2000) as u8,
-                160,
-                255,
-            ])
+            Rgba([((x * 255) / 400) as u8, ((y * 255) / 2000) as u8, 160, 255])
         });
         let mut png_buf = Cursor::new(Vec::new());
         DynamicImage::ImageRgba8(img)
@@ -816,7 +813,10 @@ mod tests {
         let area = Rect::new(0, 0, 100, 30);
         let msg = teams_msg_with_attachments();
 
-        for proto in [TerminalImageProtocol::Halfblock, TerminalImageProtocol::Sixel] {
+        for proto in [
+            TerminalImageProtocol::Halfblock,
+            TerminalImageProtocol::Sixel,
+        ] {
             let (mut app, mut ui) = make_test_app_and_ui();
             ui.graphics_caps = img_preview::TerminalGraphicsCaps {
                 protocol: proto,
@@ -841,7 +841,10 @@ mod tests {
             let rect = ImagePreviewOverlay::modal_rect(area);
             let img_h = rect.height.saturating_sub(3);
             let expected_max_scroll = total_rows.saturating_sub(img_h);
-            assert!(expected_max_scroll > 0, "expected scrollable tall image for {proto:?}");
+            assert!(
+                expected_max_scroll > 0,
+                "expected scrollable tall image for {proto:?}"
+            );
 
             let cur = overlay.current().unwrap();
             let base_key = AppState::preview_image_cache_key(
@@ -874,11 +877,16 @@ mod tests {
             // Scrollbar rendered on right inner column
             let sb_x = rect.right() - 2;
             let buf = terminal.backend().buffer();
-            let has_sb = (rect.y + 1..rect.bottom() - 2).any(|y| !buf[(sb_x, y)].symbol().trim().is_empty());
+            let has_sb =
+                (rect.y + 1..rect.bottom() - 2).any(|y| !buf[(sb_x, y)].symbol().trim().is_empty());
             assert!(has_sb, "expected scrollbar glyph for {proto:?}");
 
             if proto == TerminalImageProtocol::Sixel {
-                let pg0 = ui.pending_pixel_graphics.first().cloned().expect("pending sixel");
+                let pg0 = ui
+                    .pending_pixel_graphics
+                    .first()
+                    .cloned()
+                    .expect("pending sixel");
                 assert!(pg0.cache_key.starts_with(&format!("{base_key}#crop:0,0,")));
             }
 

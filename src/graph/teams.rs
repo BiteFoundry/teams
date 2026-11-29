@@ -131,7 +131,10 @@ impl GraphClient {
                     .unwrap_or("");
                 failed.insert(
                     idx,
-                    (Some(resp.status), format!("{} [{code}] {message}", resp.status)),
+                    (
+                        Some(resp.status),
+                        format!("{} [{code}] {message}", resp.status),
+                    ),
                 );
                 continue;
             }
@@ -146,7 +149,10 @@ impl GraphClient {
                 Err(_) => {
                     failed.insert(
                         idx,
-                        (Some(resp.status), "invalid channel list payload".to_string()),
+                        (
+                            Some(resp.status),
+                            "invalid channel list payload".to_string(),
+                        ),
                     );
                 }
             }
@@ -454,8 +460,7 @@ impl GraphClient {
                 .cloned()
                 .collect();
             truncate_to_newest(&mut roots, limit);
-            let kept_root_ids: HashSet<String> =
-                roots.iter().map(|r| r.msg_id.clone()).collect();
+            let kept_root_ids: HashSet<String> = roots.iter().map(|r| r.msg_id.clone()).collect();
             items.retain(|m| match m.parent_msg_id.as_deref() {
                 None => kept_root_ids.contains(&m.msg_id),
                 Some(pid) => kept_root_ids.contains(pid),
@@ -588,7 +593,10 @@ impl GraphClient {
         let mut replies = Vec::new();
         let mut seen_ids = HashSet::new();
         let mut pages_fetched = 0usize;
-        let max_pages = limit.saturating_add(49).div_ceil(50).max(MAX_THREAD_REPLY_PAGES);
+        let max_pages = limit
+            .saturating_add(49)
+            .div_ceil(50)
+            .max(MAX_THREAD_REPLY_PAGES);
 
         while let Some(url) = next_url.take() {
             pages_fetched += 1;
@@ -782,12 +790,8 @@ impl GraphClient {
                                 "Cannot reply: message {root_or_target_msg_id} was not found in this chat"
                             )
                         })?;
-                    let norm = normalize_chat_message(
-                        &target.conv_key(),
-                        None,
-                        my_id.as_deref(),
-                        orig,
-                    );
+                    let norm =
+                        normalize_chat_message(&target.conv_key(), None, my_id.as_deref(), orig);
                     QuotedReply {
                         msg_id: root_or_target_msg_id.to_string(),
                         author_name: norm.author_name,
@@ -845,7 +849,10 @@ impl GraphClient {
             bail!("The requested message does not have an editable body.");
         }
         let body = original.body.as_ref().context("Message has no body.")?;
-        let content = body.content.as_deref().context("Message has no body content.")?;
+        let content = body
+            .content
+            .as_deref()
+            .context("Message has no body content.")?;
         let content_type = body.content_type.as_deref().unwrap_or("html");
         let edited = if content_type.eq_ignore_ascii_case("html") {
             replace_html_text(content, find, replacement)?
@@ -864,14 +871,20 @@ impl GraphClient {
             let payload = serde_json::json!({
                 "body": { "contentType": content_type, "content": edited }
             });
-            self.patch_message_and_read(&path, &original, &payload).await?
+            self.patch_message_and_read(&path, &original, &payload)
+                .await?
         };
         let my_id = self.resolve_my_user_id().await;
         let parent = match target {
             ConversationTarget::Channel { .. } => parent_msg_id.map(str::to_owned),
             ConversationTarget::Chat { .. } => None,
         };
-        Ok(normalize_chat_message(&target.conv_key(), parent, my_id.as_deref(), saved))
+        Ok(normalize_chat_message(
+            &target.conv_key(),
+            parent,
+            my_id.as_deref(),
+            saved,
+        ))
     }
 
     pub(crate) async fn edit_channel_post_subject(
@@ -892,11 +905,16 @@ impl GraphClient {
             || original.reply_to_id.is_some()
             || original.deleted_date_time.is_some()
             || original.removed.is_some()
-            || original.message_type.as_deref().is_some_and(|kind| kind != "message")
+            || original
+                .message_type
+                .as_deref()
+                .is_some_and(|kind| kind != "message")
         {
             bail!("Subject edits require an existing team channel root post.");
         }
-        let author_id = original.from.as_ref()
+        let author_id = original
+            .from
+            .as_ref()
             .and_then(|from| from.user.as_ref())
             .and_then(|author| author.id.as_deref());
         if !author_id.is_some_and(|id| id.eq_ignore_ascii_case(&my_id)) {
@@ -904,11 +922,18 @@ impl GraphClient {
         }
 
         let payload = serde_json::json!({ "subject": subject });
-        let saved = self.patch_message_and_read(&path, &original, &payload).await?;
+        let saved = self
+            .patch_message_and_read(&path, &original, &payload)
+            .await?;
         if saved.subject.as_deref() != Some(subject) {
             bail!("Graph accepted the message edit, but the follow-up read did not confirm the requested subject.");
         }
-        Ok(normalize_chat_message(&target.conv_key(), None, Some(&my_id), saved))
+        Ok(normalize_chat_message(
+            &target.conv_key(),
+            None,
+            Some(&my_id),
+            saved,
+        ))
     }
 
     async fn patch_message_and_read(
@@ -931,10 +956,12 @@ impl GraphClient {
             })
             .into_iter()
             .collect();
-        self.patch_json_with_headers(path, payload, &headers).await?;
-        let saved: GraphChatMessage = self.get_json(path).await.context(
-            "Graph accepted the message edit, but the follow-up read failed",
-        )?;
+        self.patch_json_with_headers(path, payload, &headers)
+            .await?;
+        let saved: GraphChatMessage = self
+            .get_json(path)
+            .await
+            .context("Graph accepted the message edit, but the follow-up read failed")?;
         if saved.id != original.id {
             bail!("Graph accepted the message edit, but the follow-up read returned a different message ID.");
         }
@@ -958,7 +985,10 @@ impl GraphClient {
                 )
             }
             ConversationTarget::Channel { .. } => {
-                format!("{}/softDelete", message_item_path(target, msg_id, parent_msg_id))
+                format!(
+                    "{}/softDelete",
+                    message_item_path(target, msg_id, parent_msg_id)
+                )
             }
         };
         self.post_empty(&path).await
@@ -1065,9 +1095,7 @@ pub(crate) fn build_chat_message_payload(
         let src_marker = format!("../hostedContents/{}/$value", img.temp_id);
         if !html.contains(&src_marker) {
             let alt = escape_html(img.file_name.as_deref().unwrap_or("image"));
-            html.push_str(&format!(
-                "<p><img src=\"{src_marker}\" alt=\"{alt}\"></p>"
-            ));
+            html.push_str(&format!("<p><img src=\"{src_marker}\" alt=\"{alt}\"></p>"));
         }
     }
 
@@ -1194,12 +1222,16 @@ mod tests {
 
         let payload = build_chat_message_payload(&outgoing, None);
         let content = payload["body"]["content"].as_str().unwrap();
-        assert!(content.contains("<attachment id=\"153fa47d-18c9-4179-be08-9879815a9f90\"></attachment>"));
+        assert!(content
+            .contains("<attachment id=\"153fa47d-18c9-4179-be08-9879815a9f90\"></attachment>"));
         assert!(content.contains("<img src=\"../hostedContents/1/$value\" alt=\"clip.png\">"));
         assert_eq!(payload["subject"], "Announcement");
         assert_eq!(payload["importance"], "urgent");
         assert_eq!(payload["attachments"][0]["contentType"], "reference");
-        assert_eq!(payload["hostedContents"][0]["@microsoft.graph.temporaryId"], "1");
+        assert_eq!(
+            payload["hostedContents"][0]["@microsoft.graph.temporaryId"],
+            "1"
+        );
         assert_eq!(payload["hostedContents"][0]["contentBytes"], "AQIDBA==");
         assert_eq!(payload["mentions"][0]["mentioned"]["user"]["id"], "u-1");
     }
@@ -1209,7 +1241,10 @@ mod tests {
         let chat = ConversationTarget::Chat {
             chat_id: "c1".into(),
         };
-        assert_eq!(message_item_path(&chat, "m1", None), "/chats/c1/messages/m1");
+        assert_eq!(
+            message_item_path(&chat, "m1", None),
+            "/chats/c1/messages/m1"
+        );
 
         let chan = ConversationTarget::Channel {
             team_id: "t1".into(),
@@ -1404,7 +1439,11 @@ mod tests {
                 let next = p2_clone.clone();
                 async move {
                     let is_p2 = q.get("page").map(String::as_str) == Some("2");
-                    let (start, end) = if is_p2 { (50usize, 60usize) } else { (0usize, 50usize) };
+                    let (start, end) = if is_p2 {
+                        (50usize, 60usize)
+                    } else {
+                        (0usize, 50usize)
+                    };
                     let vals: Vec<serde_json::Value> = (start..end)
                         .map(|i| {
                             serde_json::json!({
@@ -1457,7 +1496,11 @@ mod tests {
 
     #[tokio::test]
     async fn list_joined_teams_with_channels_overlaps_pagination_and_fallback_preserving_order() {
-        use axum::{http::StatusCode, routing::{get, post}, Json, Router};
+        use axum::{
+            http::StatusCode,
+            routing::{get, post},
+            Json, Router,
+        };
         use std::sync::Arc;
         use std::time::Duration;
         use tokio::sync::Barrier;
@@ -1584,9 +1627,17 @@ mod tests {
 
         let team_ids: Vec<&str> = joined.teams.iter().map(|t| t.id.as_str()).collect();
         assert_eq!(team_ids, vec!["t1", "t2", "t3"]);
-        let t1_ch: Vec<&str> = joined.teams[0].channels.iter().map(|c| c.id.as_str()).collect();
+        let t1_ch: Vec<&str> = joined.teams[0]
+            .channels
+            .iter()
+            .map(|c| c.id.as_str())
+            .collect();
         assert_eq!(t1_ch, vec!["c1a", "c1b"]);
-        let t2_ch: Vec<&str> = joined.teams[1].channels.iter().map(|c| c.id.as_str()).collect();
+        let t2_ch: Vec<&str> = joined.teams[1]
+            .channels
+            .iter()
+            .map(|c| c.id.as_str())
+            .collect();
         assert_eq!(t2_ch, vec!["c2a"]);
         assert!(joined.teams[2].channels.is_empty());
         assert_eq!(joined.channel_errors.len(), 1);
@@ -1728,7 +1779,10 @@ mod tests {
             vec![("ch-own".to_string(), "standard".to_string())]
         );
 
-        let legacy = client.list_team_channels("t-legacy", "Legacy").await.unwrap();
+        let legacy = client
+            .list_team_channels("t-legacy", "Legacy")
+            .await
+            .unwrap();
         assert_eq!(
             ids(&legacy),
             vec![("ch-legacy".to_string(), "private".to_string())]
@@ -1750,7 +1804,10 @@ mod tests {
     // team's own channels instead of reporting the team as failed.
     #[tokio::test]
     async fn joined_teams_batch_requests_all_channels_and_falls_back_per_team() {
-        use axum::{routing::{get, post}, Json, Router};
+        use axum::{
+            routing::{get, post},
+            Json, Router,
+        };
         use std::sync::{Arc, Mutex};
 
         let batch_urls: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
@@ -1838,7 +1895,11 @@ mod tests {
             urls.iter().all(|u| u.contains("/allChannels?")),
             "batch asks /allChannels: {urls:?}"
         );
-        assert!(joined.channel_errors.is_empty(), "{:?}", joined.channel_errors);
+        assert!(
+            joined.channel_errors.is_empty(),
+            "{:?}",
+            joined.channel_errors
+        );
         let channel_ids = |idx: usize| -> Vec<&str> {
             joined.teams[idx]
                 .channels

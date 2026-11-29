@@ -46,13 +46,8 @@ impl ConversationKind {
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(tag = "target_type", rename_all = "snake_case")]
 pub enum ConversationTarget {
-    Chat {
-        chat_id: String,
-    },
-    Channel {
-        team_id: String,
-        channel_id: String,
-    },
+    Chat { chat_id: String },
+    Channel { team_id: String, channel_id: String },
 }
 
 impl ConversationTarget {
@@ -539,7 +534,10 @@ mod tests {
     #[test]
     fn effective_attachments_fast_path_and_inline_synthesis() {
         let plain_msg = sample_message("chat:19:abc", "m1", "<p>hello</p>");
-        assert!(matches!(plain_msg.effective_attachments(), Cow::Borrowed(_)));
+        assert!(matches!(
+            plain_msg.effective_attachments(),
+            Cow::Borrowed(_)
+        ));
         assert!(plain_msg.effective_attachments().is_empty());
 
         let hosted_msg = sample_message(
@@ -561,7 +559,10 @@ mod tests {
         let owned = eff.into_owned();
         let mut persisted = hosted_msg;
         persisted.attachments = owned;
-        assert!(matches!(persisted.effective_attachments(), Cow::Borrowed(_)));
+        assert!(matches!(
+            persisted.effective_attachments(),
+            Cow::Borrowed(_)
+        ));
         assert_eq!(persisted.effective_attachments().len(), 1);
 
         // Relative ../hostedContents/1/$value resolution for chats

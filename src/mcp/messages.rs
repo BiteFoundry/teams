@@ -4,13 +4,7 @@ use std::path::PathBuf;
 
 use serde_json::{json, Value};
 
-use crate::{
-    cli,
-    config::AppConfig,
-    graph::GraphClient,
-    parser,
-    storage::Storage,
-};
+use crate::{cli, config::AppConfig, graph::GraphClient, parser, storage::Storage};
 
 use super::{
     format_error, map_graph_result, resolve_target_mcp,
@@ -40,12 +34,7 @@ pub(super) async fn get_messages(
         let conv_clone = conv.clone();
         let before_clone = before.clone();
         with_storage(storage, move |s| {
-            cli::read_conversation_messages_offline(
-                s,
-                &conv_clone,
-                limit,
-                before_clone.as_deref(),
-            )
+            cli::read_conversation_messages_offline(s, &conv_clone, limit, before_clone.as_deref())
         })
         .await
         .map_err(format_error)?
@@ -93,10 +82,12 @@ pub(super) async fn get_thread(
     let (thread, coverage) = if offline {
         let conv = conv.clone();
         let root_id = root_msg_id.clone();
-        with_storage(storage, move |s| cli::read_thread_offline(s, &conv, &root_id, limit))
-            .await
-            .map_err(format_error)?
-            .ok_or_else(|| format_error(cli::thread_cache_miss(&root_msg_id, limit)))?
+        with_storage(storage, move |s| {
+            cli::read_thread_offline(s, &conv, &root_id, limit)
+        })
+        .await
+        .map_err(format_error)?
+        .ok_or_else(|| format_error(cli::thread_cache_miss(&root_msg_id, limit)))?
     } else {
         map_graph_result(
             graph,
@@ -130,16 +121,9 @@ pub(super) async fn send_message(
     )
     .await?;
 
-    let mut outgoing = parser::compile_outgoing_markdown(
-        &markdown,
-        subject,
-        mentions,
-        vec![],
-        vec![],
-        None,
-    );
-    cli::ensure_mentions_used(&requested_mentions, &outgoing.mentions)
-        .map_err(format_error)?;
+    let mut outgoing =
+        parser::compile_outgoing_markdown(&markdown, subject, mentions, vec![], vec![], None);
+    cli::ensure_mentions_used(&requested_mentions, &outgoing.mentions).map_err(format_error)?;
     if important {
         outgoing.importance = Some("high".to_string());
     }
@@ -179,16 +163,9 @@ pub(super) async fn reply_message(
 
     let conv = resolve_target_mcp(storage, graph, &target, false).await?;
     let quote = cli::build_quote_reply(storage, graph, &conv, &msg_id).await;
-    let mut outgoing = parser::compile_outgoing_markdown(
-        &markdown,
-        None,
-        mentions,
-        vec![],
-        vec![],
-        quote,
-    );
-    cli::ensure_mentions_used(&requested_mentions, &outgoing.mentions)
-        .map_err(format_error)?;
+    let mut outgoing =
+        parser::compile_outgoing_markdown(&markdown, None, mentions, vec![], vec![], quote);
+    cli::ensure_mentions_used(&requested_mentions, &outgoing.mentions).map_err(format_error)?;
     if important {
         outgoing.importance = Some("high".to_string());
     }
@@ -322,8 +299,15 @@ pub(super) async fn edit_message(
     let conv = resolve_target_mcp(storage, graph, &target, false).await?;
     map_graph_result(
         graph,
-        cli::edit_sent_message(storage, graph, &conv, &msg_id, thread_root_id.as_deref(), edit)
-            .await,
+        cli::edit_sent_message(
+            storage,
+            graph,
+            &conv,
+            &msg_id,
+            thread_root_id.as_deref(),
+            edit,
+        )
+        .await,
     )
     .await?;
 

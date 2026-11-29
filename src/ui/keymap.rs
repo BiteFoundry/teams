@@ -47,12 +47,32 @@ impl Keymap {
         map.bind(Some(Focus::Overlay), Tab, M::NONE, Action::Tab);
         map.bind(Some(Focus::Overlay), BackTab, M::SHIFT, Action::PrevFocus);
         map.bind(Some(Focus::Overlay), Enter, M::NONE, Action::Activate);
-        map.bind(Some(Focus::Overlay), Enter, M::CONTROL, Action::OverlaySubmit);
-        map.bind(Some(Focus::Overlay), Char('s'), M::CONTROL, Action::OverlaySubmit);
+        map.bind(
+            Some(Focus::Overlay),
+            Enter,
+            M::CONTROL,
+            Action::OverlaySubmit,
+        );
+        map.bind(
+            Some(Focus::Overlay),
+            Char('s'),
+            M::CONTROL,
+            Action::OverlaySubmit,
+        );
         map.bind(Some(Focus::Overlay), Enter, M::SHIFT, Action::InsertNewline);
         map.bind(Some(Focus::Overlay), Enter, M::ALT, Action::InsertNewline);
-        map.bind(Some(Focus::Overlay), Char('j'), M::CONTROL, Action::InsertNewline);
-        map.bind(Some(Focus::Overlay), Char('v'), M::CONTROL, Action::PasteClipboard);
+        map.bind(
+            Some(Focus::Overlay),
+            Char('j'),
+            M::CONTROL,
+            Action::InsertNewline,
+        );
+        map.bind(
+            Some(Focus::Overlay),
+            Char('v'),
+            M::CONTROL,
+            Action::PasteClipboard,
+        );
         map.bind(Some(Focus::Overlay), Backspace, M::NONE, Action::Backspace);
         map.bind(
             Some(Focus::Overlay),
@@ -89,7 +109,12 @@ impl Keymap {
             M::CONTROL,
             Action::DeleteWordBackward,
         );
-        map.bind(Some(Focus::Composer), Delete, M::NONE, Action::DeleteForward);
+        map.bind(
+            Some(Focus::Composer),
+            Delete,
+            M::NONE,
+            Action::DeleteForward,
+        );
         map.bind(Some(Focus::Composer), Tab, M::NONE, Action::Tab);
         map.bind(Some(Focus::Composer), Esc, M::NONE, Action::ComposerEscape);
         map.bind(
@@ -98,12 +123,7 @@ impl Keymap {
             M::CONTROL,
             Action::ToggleSubject,
         );
-        map.bind(
-            Some(Focus::Composer),
-            PageUp,
-            M::NONE,
-            Action::ScrollPageUp,
-        );
+        map.bind(Some(Focus::Composer), PageUp, M::NONE, Action::ScrollPageUp);
         map.bind(
             Some(Focus::Composer),
             PageDown,
@@ -128,12 +148,7 @@ impl Keymap {
             M::CONTROL,
             Action::CursorDocStart,
         );
-        map.bind(
-            Some(Focus::Composer),
-            End,
-            M::CONTROL,
-            Action::CursorDocEnd,
-        );
+        map.bind(Some(Focus::Composer), End, M::CONTROL, Action::CursorDocEnd);
 
         // Selection
         map.bind(Some(Focus::Composer), Left, M::SHIFT, Action::SelectLeft);
@@ -156,7 +171,12 @@ impl Keymap {
         );
 
         // Clipboard / undo / external editor
-        map.bind(Some(Focus::Composer), Char('a'), M::CONTROL, Action::SelectAll);
+        map.bind(
+            Some(Focus::Composer),
+            Char('a'),
+            M::CONTROL,
+            Action::SelectAll,
+        );
         map.bind(Some(Focus::Composer), Char('c'), M::CONTROL, Action::Copy);
         map.bind(
             Some(Focus::Composer),
@@ -593,15 +613,15 @@ mod tests {
         assert_eq!(
             map.resolve(
                 Focus::Composer,
-                key(KeyCode::Char('X'), KeyModifiers::CONTROL | KeyModifiers::SHIFT)
+                key(
+                    KeyCode::Char('X'),
+                    KeyModifiers::CONTROL | KeyModifiers::SHIFT
+                )
             ),
             Some(Action::ClearPendingImages)
         );
         assert_eq!(
-            map.resolve(
-                Focus::Composer,
-                key(KeyCode::Char('v'), KeyModifiers::ALT)
-            ),
+            map.resolve(Focus::Composer, key(KeyCode::Char('v'), KeyModifiers::ALT)),
             Some(Action::OpenImagePreview)
         );
     }

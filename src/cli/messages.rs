@@ -7,10 +7,7 @@ use chrono::Utc;
 use serde_json::json;
 
 use crate::{
-    config::AppConfig,
-    models::SyncCursor,
-    parser, resolver,
-    safe_text::sanitize_terminal_inline,
+    config::AppConfig, models::SyncCursor, parser, resolver, safe_text::sanitize_terminal_inline,
 };
 
 use super::{
@@ -63,7 +60,8 @@ pub(super) async fn cmd_read(
             if let Ok(cached_convs) = storage.list_conversations() {
                 if let Ok(conv) = resolver::resolve_from_slice(&cached_convs, target) {
                     if before.is_some() {
-                        let res = read_conversation_messages_offline(&storage, &conv, limit, before)?;
+                        let res =
+                            read_conversation_messages_offline(&storage, &conv, limit, before)?;
                         let is_eof = storage
                             .get_sync_cursor(&SyncCursor::history_scope(&conv.conv_key))
                             .ok()
@@ -81,7 +79,8 @@ pub(super) async fn cmd_read(
                                 ttl,
                             )
                         {
-                            let res = read_conversation_messages_offline(&storage, &conv, limit, None)?;
+                            let res =
+                                read_conversation_messages_offline(&storage, &conv, limit, None)?;
                             let is_eof = storage
                                 .get_sync_cursor(&SyncCursor::history_scope(&conv.conv_key))
                                 .ok()
@@ -99,7 +98,8 @@ pub(super) async fn cmd_read(
 
     let (_auth, graph, storage) = open_runtime(cfg, true).await?;
     let conv = resolve_target(&storage, &graph, target, false).await?;
-    let res = read_conversation_messages(&storage, &graph, &conv, limit, before, false, true).await?;
+    let res =
+        read_conversation_messages(&storage, &graph, &conv, limit, before, false, true).await?;
     if before.is_none() {
         record_cli_sync_cursor(&storage, &format!("cli:read:{}", conv.conv_key));
     }

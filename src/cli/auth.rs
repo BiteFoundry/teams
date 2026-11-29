@@ -36,7 +36,11 @@ pub(super) async fn cmd_tui(cfg: &mut AppConfig, persona: Persona) -> Result<()>
     tui::run(cfg.clone(), auth, graph, storage).await
 }
 
-pub(super) async fn cmd_login(cfg: &mut AppConfig, opts: LoginOptions, json_out: bool) -> Result<()> {
+pub(super) async fn cmd_login(
+    cfg: &mut AppConfig,
+    opts: LoginOptions,
+    json_out: bool,
+) -> Result<()> {
     let mut config_changed = false;
     if let Some(ref cid) = opts.client_id {
         let trimmed = cid.trim();
@@ -60,10 +64,7 @@ pub(super) async fn cmd_login(cfg: &mut AppConfig, opts: LoginOptions, json_out:
     let tokens = auth.login(&opts).await?;
     let graph = GraphClient::new(cfg.clone(), auth.clone())?;
     let me = graph.get_me().await?;
-    let email = me
-        .mail
-        .clone()
-        .or_else(|| me.user_principal_name.clone());
+    let email = me.mail.clone().or_else(|| me.user_principal_name.clone());
     auth.update_identity(me.id.clone(), me.display_name.clone(), email.clone())
         .await?;
 
@@ -248,8 +249,7 @@ pub(super) async fn cmd_whoami(cfg: &AppConfig, persona: Persona, json_out: bool
         }
     }
 
-    let expiring_soon =
-        !tokens.is_expired_soon(0) && tokens.is_expired_soon(refresh_skew_secs);
+    let expiring_soon = !tokens.is_expired_soon(0) && tokens.is_expired_soon(refresh_skew_secs);
 
     if json_out {
         println!(
@@ -451,8 +451,17 @@ pub(super) async fn cmd_doctor(
             }))?
         );
     } else {
-        println!("{} v{} (persona={})", persona.bin_name(), env!("CARGO_PKG_VERSION"), persona.bin_name());
-        println!("config.toml: {} (exists={})", cfg_path.display(), cfg_path.exists());
+        println!(
+            "{} v{} (persona={})",
+            persona.bin_name(),
+            env!("CARGO_PKG_VERSION"),
+            persona.bin_name()
+        );
+        println!(
+            "config.toml: {} (exists={})",
+            cfg_path.display(),
+            cfg_path.exists()
+        );
         println!(
             "credentials.json: {} (exists={})",
             cred_path.display(),
@@ -460,9 +469,7 @@ pub(super) async fn cmd_doctor(
         );
         println!("drafts.json: {}", drafts.display());
         println!("cache.db: {} (exists={})", db.display(), db.exists());
-        println!(
-            "cache_counts: conversations={cached_conversations}, teams={cached_teams}"
-        );
+        println!("cache_counts: conversations={cached_conversations}, teams={cached_teams}");
         println!("download_dir: {}", dl_dir.display());
         println!("github_repo: {}", cfg.github_repo);
         println!(
@@ -572,7 +579,10 @@ pub(super) async fn cmd_doctor(
     Ok(())
 }
 
-pub(super) fn describe_keyring_status(tokens: Option<&StoredTokens>, fallback_path: &Path) -> String {
+pub(super) fn describe_keyring_status(
+    tokens: Option<&StoredTokens>,
+    fallback_path: &Path,
+) -> String {
     match tokens {
         None => "not signed in (no stored token)".to_string(),
         Some(tok) if tok.auth_mode == "env_token" => {
@@ -581,9 +591,7 @@ pub(super) fn describe_keyring_status(tokens: Option<&StoredTokens>, fallback_pa
         Some(tok) if tok.auth_mode == "token_file" => {
             "token_file (using TEAMS_TOKEN_FILE)".to_string()
         }
-        Some(_) if fallback_path.exists() => {
-            "using credentials.json file fallback".to_string()
-        }
+        Some(_) if fallback_path.exists() => "using credentials.json file fallback".to_string(),
         Some(_) => "OS keyring active (token loaded)".to_string(),
     }
 }

@@ -101,7 +101,13 @@ pub(crate) struct CachedStream {
     pub ranges: Arc<[(usize, usize)]>,
 }
 
-pub fn draw(frame: &mut Frame, area: Rect, app: &mut AppState, ui: &mut UiState, hitmap: &mut HitMap) {
+pub fn draw(
+    frame: &mut Frame,
+    area: Rect,
+    app: &mut AppState,
+    ui: &mut UiState,
+    hitmap: &mut HitMap,
+) {
     if area.width == 0 || area.height == 0 {
         return;
     }
@@ -261,8 +267,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut AppState, ui: &mut UiState,
 
 pub(crate) fn apply_prepend_anchor(ui: &mut UiState, new_total_lines: usize, height: usize) {
     if let Some((old_total_lines, old_offset)) = ui.pending_prepend_anchor.take() {
-        if !ui.chat_scroll.follow_tail && old_total_lines > 0 && new_total_lines > old_total_lines
-        {
+        if !ui.chat_scroll.follow_tail && old_total_lines > 0 && new_total_lines > old_total_lines {
             let delta = new_total_lines - old_total_lines;
             let new_max_off = new_total_lines.saturating_sub(height);
             let anchored_offset = old_offset.saturating_add(delta).min(new_max_off);
@@ -275,10 +280,7 @@ pub(crate) fn apply_prepend_anchor(ui: &mut UiState, new_total_lines: usize, hei
 
 pub(crate) fn apply_append_anchor(ui: &mut UiState, new_total_lines: usize, height: usize) {
     if let Some(old_offset) = ui.pending_append_anchor.take() {
-        if !ui.chat_scroll.follow_tail
-            && ui.chat_scroll.scroll_up > 0
-            && new_total_lines > height
-        {
+        if !ui.chat_scroll.follow_tail && ui.chat_scroll.scroll_up > 0 && new_total_lines > height {
             let new_max_off = new_total_lines.saturating_sub(height);
             let anchored_offset = old_offset.min(new_max_off);
             ui.chat_scroll.scroll_up = new_max_off
@@ -453,7 +455,8 @@ fn draw_header(frame: &mut Frame, area: Rect, app: &AppState, ui: &UiState, hitm
         }
     }
 
-    let (prefix_kind, title_text, presence_opt) = header_parts(app.active_conversation(), app, theme);
+    let (prefix_kind, title_text, presence_opt) =
+        header_parts(app.active_conversation(), app, theme);
     let title_style = if theme.no_color {
         Style::default().add_modifier(Modifier::BOLD)
     } else {
@@ -506,10 +509,7 @@ fn draw_header(frame: &mut Frame, area: Rect, app: &AppState, ui: &UiState, hitm
         None
     };
 
-    let title_budget = area
-        .width
-        .saturating_sub(used_btn_w + prefix_w + 1)
-        .max(1) as usize;
+    let title_budget = area.width.saturating_sub(used_btn_w + prefix_w + 1).max(1) as usize;
     let truncated_title = truncate(&title_text, title_budget);
     prefix_w += UnicodeWidthStr::width(truncated_title.as_str()) as u16;
     spans.push(Span::styled(truncated_title, title_style));
@@ -549,18 +549,17 @@ fn draw_header(frame: &mut Frame, area: Rect, app: &AppState, ui: &UiState, hitm
         spans.push(Span::styled(" ".repeat(pad as usize), header_style));
     }
 
-    frame.render_widget(Paragraph::new(Line::from(spans)).style(header_style), header_rect);
+    frame.render_widget(
+        Paragraph::new(Line::from(spans)).style(header_style),
+        header_rect,
+    );
 }
 
 fn header_parts<'a>(
     conv: Option<&'a ConversationSummary>,
     app: &'a AppState,
     theme: &Theme,
-) -> (
-    Option<&'static str>,
-    String,
-    Option<(&'static str, Color)>,
-) {
+) -> (Option<&'static str>, String, Option<(&'static str, Color)>) {
     if let Some(conv) = conv {
         match conv.kind {
             ConversationKind::Channel => {
@@ -578,7 +577,11 @@ fn header_parts<'a>(
                     .as_deref()
                     .and_then(|id| app.presences.get(id))
                     .map(|p| p.availability.as_str());
-                (None, conv.title.clone(), Some(theme.presence_indicator(avail)))
+                (
+                    None,
+                    conv.title.clone(),
+                    Some(theme.presence_indicator(avail)),
+                )
             }
         }
     } else if let Some((team, ch)) = app.active_channel() {
@@ -820,11 +823,7 @@ pub fn build_lines_with_images(
     build_stream_cached(app, ui, width).lines.to_vec()
 }
 
-fn build_stream_cached(
-    app: &mut AppState,
-    ui: &UiState,
-    width: usize,
-) -> ChatStream {
+fn build_stream_cached(app: &mut AppState, ui: &UiState, width: usize) -> ChatStream {
     let tail_message_updated = std::mem::take(&mut app.tail_message_updated);
     let hyperlinks = hyperlinks_enabled();
     let width = width.max(12);
@@ -858,7 +857,10 @@ fn build_stream_cached(
         &ui.theme,
     );
     let previous = CHAT_LINES_CACHE.take();
-    if let Some(cached) = previous.as_ref().filter(|cached| cached.signature == signature) {
+    if let Some(cached) = previous
+        .as_ref()
+        .filter(|cached| cached.signature == signature)
+    {
         let result = cached.clone();
         CHAT_LINES_CACHE.set(previous);
         return result;
@@ -871,7 +873,9 @@ fn build_stream_cached(
     let mut ranges = Vec::with_capacity(view.messages.len());
     let mut inline_images: Vec<(usize, String, AttachmentInfo)> = Vec::new();
     if let Some(cached) = previous.filter(|cached| {
-        tail_message_updated && cached.signature.prefix == signature.prefix && cached.ranges.len() > 1
+        tail_message_updated
+            && cached.signature.prefix == signature.prefix
+            && cached.ranges.len() > 1
     }) {
         if let Ok(lines) = Arc::try_unwrap(cached.lines) {
             let prefix_len = cached.ranges.len() - 1;
@@ -1034,11 +1038,7 @@ fn build_chat_body_lines(
         };
 
         let is_grouped = msg_index > 0
-            && messages_groupable(
-                &view.messages[msg_index - 1],
-                msg,
-                is_first_after_unread,
-            );
+            && messages_groupable(&view.messages[msg_index - 1], msg, is_first_after_unread);
 
         if density == DensityMode::Cozy && !is_grouped && !just_emitted_divider && msg_index > 0 {
             out.push(RenderedLine::plain(Line::raw("")));
@@ -1256,7 +1256,9 @@ fn render_message_cozy(
         if msg.importance.eq_ignore_ascii_case("urgent") {
             suffix_spans.push(Span::styled(
                 " [URGENT]",
-                Style::default().fg(theme.error).add_modifier(Modifier::BOLD),
+                Style::default()
+                    .fg(theme.error)
+                    .add_modifier(Modifier::BOLD),
             ));
         } else if msg.importance.eq_ignore_ascii_case("high") {
             suffix_spans.push(Span::styled(
@@ -1276,14 +1278,13 @@ fn render_message_cozy(
             .map(|s| UnicodeWidthStr::width(s.content.as_ref()))
             .sum();
         let author_budget = width.saturating_sub(prefix_w + suffix_w);
-        let author_display =
-            if UnicodeWidthStr::width(msg.author_name.as_str()) <= author_budget {
-                msg.author_name.clone()
-            } else if author_budget >= 2 {
-                format!("{}…", truncate(&msg.author_name, author_budget - 1))
-            } else {
-                truncate(&msg.author_name, author_budget)
-            };
+        let author_display = if UnicodeWidthStr::width(msg.author_name.as_str()) <= author_budget {
+            msg.author_name.clone()
+        } else if author_budget >= 2 {
+            format!("{}…", truncate(&msg.author_name, author_budget - 1))
+        } else {
+            truncate(&msg.author_name, author_budget)
+        };
 
         let mut header_spans = vec![
             Span::raw("  "),
@@ -1296,10 +1297,7 @@ fn render_message_cozy(
 
     // Channel root post subject renders BELOW the author header (indented 4 cols, wrapped losslessly)
     if let Some(subject) = msg.subject.as_deref().filter(|s| !s.trim().is_empty()) {
-        let first_prefix = [
-            Span::raw("  "),
-            Span::styled("  ◆ ", theme.subject_style()),
-        ];
+        let first_prefix = [Span::raw("  "), Span::styled("  ◆ ", theme.subject_style())];
         let cont_prefix = [Span::raw("  "), Span::raw("    ")];
         let wrapped = bitefoundry_html::layout::wrap_styled_spans(
             &[Span::styled(subject.to_string(), theme.subject_style())],
@@ -1485,7 +1483,9 @@ fn render_message_compact(
         if msg.importance.eq_ignore_ascii_case("urgent") {
             content_lines.push(RenderedLine::plain(Line::from(Span::styled(
                 "[URGENT]",
-                Style::default().fg(theme.error).add_modifier(Modifier::BOLD),
+                Style::default()
+                    .fg(theme.error)
+                    .add_modifier(Modifier::BOLD),
             ))));
         } else if msg.importance.eq_ignore_ascii_case("high") {
             content_lines.push(RenderedLine::plain(Line::from(Span::styled(
@@ -1547,7 +1547,8 @@ fn render_message_compact(
             cell_px: ctx.cell_px,
             show_hrefs: ctx.show_hrefs,
         };
-        let ended_with_plain_text = render_message_body_and_attachments(&mut content_lines, msg, &body_ctx);
+        let ended_with_plain_text =
+            render_message_body_and_attachments(&mut content_lines, msg, &body_ctx);
         if content_lines.len() > before_body {
             last_is_appendable = ended_with_plain_text;
         }
@@ -1771,8 +1772,8 @@ fn render_message_body_and_attachments(
         match block {
             RichBlock::AttachmentChip { id, name } => {
                 ended_with_text = false;
-                let attach_idx = resolve_attachment_index(attachments, Some(id.as_str()), None)
-                    .unwrap_or(0);
+                let attach_idx =
+                    resolve_attachment_index(attachments, Some(id.as_str()), None).unwrap_or(0);
                 emitted_attach_indices.push(attach_idx);
                 let display_name = name
                     .as_deref()
@@ -2009,7 +2010,8 @@ fn emit_inline_thumb(
     attach_idx: usize,
 ) {
     let bg_rgb = AppState::inline_image_bg(theme);
-    let key = AppState::image_cache_key(msg_id, &att.id, thumb_dims.0, thumb_dims.1, cell_px, bg_rgb);
+    let key =
+        AppState::image_cache_key(msg_id, &att.id, thumb_dims.0, thumb_dims.1, cell_px, bg_rgb);
     if let Some(rendered) = cache.get(&key) {
         let target = HitTarget::Attachment {
             scope,
@@ -2530,11 +2532,7 @@ fn render_rich_blocks_inner(
                             fact_spans.push(Span::styled(k.clone(), key_style));
                         } else {
                             fact_spans.extend(card_rich_to_spans(
-                                &k_rich,
-                                key_style,
-                                card_bg,
-                                theme,
-                                show_hrefs,
+                                &k_rich, key_style, card_bg, theme, show_hrefs,
                             ));
                         }
                         fact_spans.push(Span::styled(": ", f_style));
@@ -2544,11 +2542,7 @@ fn render_rich_blocks_inner(
                         fact_spans.push(Span::styled(v.clone(), f_style));
                     } else {
                         fact_spans.extend(card_rich_to_spans(
-                            &v_rich,
-                            f_style,
-                            card_bg,
-                            theme,
-                            show_hrefs,
+                            &v_rich, f_style, card_bg, theme, show_hrefs,
                         ));
                     }
                     push_card_spans(&mut push_line, &fact_spans);
@@ -2567,14 +2561,12 @@ fn render_rich_blocks_inner(
                     push_card_spans(&mut push_line, &bl_spans);
                 }
                 for (label, url) in actions {
-                    let link_label = if show_hrefs
-                        && !url.trim().is_empty()
-                        && !label.contains(url.trim())
-                    {
-                        format!("[{label}] ({})", url.trim())
-                    } else {
-                        format!("[{label}]")
-                    };
+                    let link_label =
+                        if show_hrefs && !url.trim().is_empty() && !label.contains(url.trim()) {
+                            format!("[{label}] ({})", url.trim())
+                        } else {
+                            format!("[{label}]")
+                        };
                     let a_style = match card_bg {
                         Some(bg) => Style::default()
                             .fg(theme.accent)
@@ -2626,10 +2618,7 @@ fn resolve_attachment_index(
             let hosted_id = format!("hosted:{seg}");
             if let Some(pos) = attachments.iter().position(|a| {
                 a.id == hosted_id
-                    || a.content_url
-                        .as_deref()
-                        .and_then(extract_hosted_content_id)
-                        == Some(seg)
+                    || a.content_url.as_deref().and_then(extract_hosted_content_id) == Some(seg)
             }) {
                 return Some(pos);
             }
@@ -2661,9 +2650,9 @@ fn is_mention_for_me(
         return false;
     }
     if !my_user_id.is_empty()
-        && mentions.iter().any(|m| {
-            m.user_id == my_user_id && m.display_name.trim().eq_ignore_ascii_case(bare)
-        })
+        && mentions
+            .iter()
+            .any(|m| m.user_id == my_user_id && m.display_name.trim().eq_ignore_ascii_case(bare))
     {
         return true;
     }
@@ -2769,9 +2758,7 @@ fn span_style(
         }
     }
     if s.style.link_url.is_some() {
-        style = style
-            .fg(theme.accent)
-            .add_modifier(Modifier::UNDERLINED);
+        style = style.fg(theme.accent).add_modifier(Modifier::UNDERLINED);
     }
     style
 }
@@ -2921,7 +2908,13 @@ mod tests {
     fn plain_text(lines: &[RenderedLine]) -> String {
         lines
             .iter()
-            .map(|l| l.line.spans.iter().map(|s| s.content.as_ref()).collect::<String>())
+            .map(|l| {
+                l.line
+                    .spans
+                    .iter()
+                    .map(|s| s.content.as_ref())
+                    .collect::<String>()
+            })
             .collect::<Vec<_>>()
             .join("\n")
     }
@@ -2947,22 +2940,36 @@ mod tests {
             .inline_targets
             .iter()
             .any(|(_, _, t)| matches!(t, HitTarget::OpenThread { msg_index: 0 }))));
-        assert!(lines.iter().any(|l| l
-            .inline_targets
+        assert!(lines
             .iter()
-            .any(|(_, _, t)| matches!(t, HitTarget::Reaction { msg_index: 0, reaction_index: 0, .. }))));
-        assert!(lines.iter().any(|l| l
-            .inline_targets
+            .any(|l| l.inline_targets.iter().any(|(_, _, t)| matches!(
+                t,
+                HitTarget::Reaction {
+                    msg_index: 0,
+                    reaction_index: 0,
+                    ..
+                }
+            ))));
+        assert!(lines
             .iter()
-            .any(|(_, _, t)| matches!(t, HitTarget::Attachment { msg_index: 0, attach_index: 0, .. }))));
-        assert!(lines.iter().any(|l| l.inline_targets.iter().any(|(_, _, t)| matches!(
-            t,
-            HitTarget::InlineAction {
-                scope: MessageScope::Chat,
-                msg_index: 0,
-                action: InlineActionKind::Reply
-            }
-        ))));
+            .any(|l| l.inline_targets.iter().any(|(_, _, t)| matches!(
+                t,
+                HitTarget::Attachment {
+                    msg_index: 0,
+                    attach_index: 0,
+                    ..
+                }
+            ))));
+        assert!(lines
+            .iter()
+            .any(|l| l.inline_targets.iter().any(|(_, _, t)| matches!(
+                t,
+                HitTarget::InlineAction {
+                    scope: MessageScope::Chat,
+                    msg_index: 0,
+                    action: InlineActionKind::Reply
+                }
+            ))));
     }
 
     #[test]
@@ -2973,7 +2980,12 @@ mod tests {
             is_channel: true,
             selected_index: None,
         };
-        let joined = plain_text(&build_lines_with_hyperlinks(&view, &Theme::default(), 80, false));
+        let joined = plain_text(&build_lines_with_hyperlinks(
+            &view,
+            &Theme::default(),
+            80,
+            false,
+        ));
         assert!(!joined.contains("Start thread"));
         assert!(!joined.contains("Enter to open"));
     }
@@ -3086,7 +3098,9 @@ mod tests {
         let mut m1 = sample_msg("m1", None, 0);
         m1.attachments.clear();
         m1.reactions.clear();
-        m1.body_html = "<p>Check <a href=\"https://example.com\">link</a> and <at id=\"0\">Bob</at></p>".into();
+        m1.body_html =
+            "<p>Check <a href=\"https://example.com\">link</a> and <at id=\"0\">Bob</at></p>"
+                .into();
         m1.body_plain = "Check link and @Bob".into();
         m1.mentions = vec![MentionInfo {
             id: 0,
@@ -3124,15 +3138,26 @@ mod tests {
         assert!(joined.contains("@Bob"));
 
         // Verify link span retains theme.accent fg AND gains bg_selected
-        let body_line = out.iter().find(|r| {
-            r.line.spans.iter().any(|s| s.content.contains("link"))
-        }).unwrap();
-        let link_span = body_line.line.spans.iter().find(|s| s.content.contains("link")).unwrap();
+        let body_line = out
+            .iter()
+            .find(|r| r.line.spans.iter().any(|s| s.content.contains("link")))
+            .unwrap();
+        let link_span = body_line
+            .line
+            .spans
+            .iter()
+            .find(|s| s.content.contains("link"))
+            .unwrap();
         assert_eq!(link_span.style.fg, Some(theme.accent));
         assert_eq!(link_span.style.bg, Some(theme.bg_selected));
 
         // Verify @Bob mention keeps fg_mention_me and bg_mention_me without being overwritten by bg_selected
-        let mention_span = body_line.line.spans.iter().find(|s| s.content.contains("@Bob")).unwrap();
+        let mention_span = body_line
+            .line
+            .spans
+            .iter()
+            .find(|s| s.content.contains("@Bob"))
+            .unwrap();
         assert_eq!(mention_span.style.fg, Some(theme.fg_mention_me));
         assert_eq!(mention_span.style.bg, Some(theme.bg_mention_me));
     }
@@ -3165,7 +3190,9 @@ mod tests {
             let area = Rect::new(0, 0, 80, 24);
             let mut terminal = Terminal::new(TestBackend::new(area.width, area.height)).unwrap();
             let mut hitmap = HitMap::new();
-            terminal.draw(|frame| draw(frame, area, app, ui, &mut hitmap)).unwrap();
+            terminal
+                .draw(|frame| draw(frame, area, app, ui, &mut hitmap))
+                .unwrap();
             let hits: Vec<_> = hitmap.regions().copied().collect();
             (
                 terminal.backend().buffer().clone(),
@@ -3183,23 +3210,32 @@ mod tests {
                 if reaction {
                     tail.reactions[0].count += 1;
                 } else {
-                    tail.body_html.push_str("<p>Added <a href=\"https://example.com\">a link</a></p>");
+                    tail.body_html
+                        .push_str("<p>Added <a href=\"https://example.com\">a link</a></p>");
                     tail.body_plain.push_str(" Added a link");
                 }
                 app.storage.upsert_messages(&[tail.clone()]).unwrap();
-                app.handle_core_event(&mut ui, CoreEvent::MessagesUpdated {
-                    conv_key: conv.into(),
-                    parent_msg_id: None,
-                    changed_msg_ids: Some(vec![tail.msg_id.clone()]),
-                    messages: vec![tail],
-                    notify_candidate: None,
-                });
+                app.handle_core_event(
+                    &mut ui,
+                    CoreEvent::MessagesUpdated {
+                        conv_key: conv.into(),
+                        parent_msg_id: None,
+                        changed_msg_ids: Some(vec![tail.msg_id.clone()]),
+                        messages: vec![tail],
+                        notify_candidate: None,
+                    },
+                );
                 assert!(app.tail_message_updated);
                 RENDERED_MESSAGE_BODIES.set(0);
                 let fast = snapshot(&mut app, &mut ui);
                 assert_eq!(RENDERED_MESSAGE_BODIES.get(), 1);
-                assert!(fast.1.iter().any(|(_, hit)| matches!(hit,
-                    HitTarget::Reaction { msg_index: 1579, .. })));
+                assert!(fast.1.iter().any(|(_, hit)| matches!(
+                    hit,
+                    HitTarget::Reaction {
+                        msg_index: 1579,
+                        ..
+                    }
+                )));
                 let fast_stream = CHAT_LINES_CACHE.take().unwrap();
                 RENDERED_MESSAGE_BODIES.set(0);
                 assert_eq!(fast, snapshot(&mut app, &mut ui));
@@ -3212,9 +3248,8 @@ mod tests {
             }
         }
 
-        let old_lines = CHAT_LINES_CACHE.with_borrow(|cache| {
-            Arc::downgrade(&cache.as_ref().unwrap().lines)
-        });
+        let old_lines =
+            CHAT_LINES_CACHE.with_borrow(|cache| Arc::downgrade(&cache.as_ref().unwrap().lines));
         app.active_conv_key = Some("chat:other".into());
         app.messages.truncate(1);
         snapshot(&mut app, &mut ui);
@@ -3440,11 +3475,24 @@ mod tests {
         let theme = Theme::default();
 
         let loading = build_history_banner_line(true, false, None, true, &theme, 80).unwrap();
-        let loading_text: String = loading.line.spans.iter().map(|s| s.content.as_ref()).collect();
+        let loading_text: String = loading
+            .line
+            .spans
+            .iter()
+            .map(|s| s.content.as_ref())
+            .collect();
         assert!(loading_text.contains("Loading older messages"));
         assert_eq!(loading.target, None);
 
-        let err = build_history_banner_line(false, false, Some("Insufficient permissions"), true, &theme, 80).unwrap();
+        let err = build_history_banner_line(
+            false,
+            false,
+            Some("Insufficient permissions"),
+            true,
+            &theme,
+            80,
+        )
+        .unwrap();
         let err_text: String = err.line.spans.iter().map(|s| s.content.as_ref()).collect();
         assert!(err_text.contains("Insufficient permissions"));
         assert_eq!(err.target, Some(HitTarget::LoadOlderMessages));
@@ -3489,7 +3537,9 @@ mod tests {
             resolve_attachment_index(
                 &attachments,
                 None,
-                Some("https://graph.microsoft.com/v1.0/chats/c1/messages/m1/hostedContents/1/$value")
+                Some(
+                    "https://graph.microsoft.com/v1.0/chats/c1/messages/m1/hostedContents/1/$value"
+                )
             ),
             Some(1)
         );
@@ -3762,7 +3812,8 @@ mod tests {
     #[test]
     fn track_d_adaptive_card_and_connector_card_lossless_at_width_33() {
         let long_title = "첫째줄긴한글제목입니다가나다라마바사아자차카타파하가나다라마바사아자차카타파하가나다라마바사아자차카타파하\n둘째줄제목연속확인용긴문자열입니다테스트완료";
-        let long_subtitle = "부제목첫줄긴한글설명입니다가나다라마바사아자차카타파하\n부제목둘째줄연속확인";
+        let long_subtitle =
+            "부제목첫줄긴한글설명입니다가나다라마바사아자차카타파하\n부제목둘째줄연속확인";
         let long_fact_val = "속성값첫줄긴한글데이터입니다가나다라마바사아자차카타파하가나다라마바사아자차카타파하가나다라마바사아자차카타파하\n속성값둘째줄연속확인용문자열";
         let long_body = "본문첫줄긴한글메시지입니다가나다라마바사아자차카타파하가나다라마바사아자차카타파하가나다라마바사아자차카타파하\n본문둘째줄연속확인용한글메시지";
         let long_action = "긴한글액션버튼라벨입니다가나다라마바사아자차카타파하가나다라마바사아자차카타파하가나다라마바사아자차카타파하끝";
@@ -3799,8 +3850,16 @@ mod tests {
         let theme = Theme::midnight_dark();
 
         for (kind, content_type, json) in [
-            ("adaptive", crate::parser::card_in::ADAPTIVE_CARD_CONTENT_TYPE, adaptive_json),
-            ("connector", crate::parser::card_in::CONNECTOR_CARD_CONTENT_TYPE, connector_json),
+            (
+                "adaptive",
+                crate::parser::card_in::ADAPTIVE_CARD_CONTENT_TYPE,
+                adaptive_json,
+            ),
+            (
+                "connector",
+                crate::parser::card_in::CONNECTOR_CARD_CONTENT_TYPE,
+                connector_json,
+            ),
         ] {
             let mut msg = sample_msg("m-card", None, 0);
             msg.attachments = vec![AttachmentInfo {
@@ -3919,12 +3978,30 @@ mod tests {
                 .iter()
                 .map(|cl| cl.line.spans.iter().map(|s| s.content.as_ref()).collect())
                 .collect();
-            let title_l1 = row_texts.iter().position(|t| t.contains("첫째줄긴한글제목")).unwrap();
-            let title_l2 = row_texts.iter().position(|t| t.contains("둘째줄제목연속")).unwrap();
-            assert!(title_l2 > title_l1, "{kind} card title newline did not split lines");
-            let body_l1 = row_texts.iter().position(|t| t.contains("본문첫줄긴한글메시지")).unwrap();
-            let body_l2 = row_texts.iter().position(|t| t.contains("본문둘째줄연속")).unwrap();
-            assert!(body_l2 > body_l1, "{kind} card body newline did not split lines");
+            let title_l1 = row_texts
+                .iter()
+                .position(|t| t.contains("첫째줄긴한글제목"))
+                .unwrap();
+            let title_l2 = row_texts
+                .iter()
+                .position(|t| t.contains("둘째줄제목연속"))
+                .unwrap();
+            assert!(
+                title_l2 > title_l1,
+                "{kind} card title newline did not split lines"
+            );
+            let body_l1 = row_texts
+                .iter()
+                .position(|t| t.contains("본문첫줄긴한글메시지"))
+                .unwrap();
+            let body_l2 = row_texts
+                .iter()
+                .position(|t| t.contains("본문둘째줄연속"))
+                .unwrap();
+            assert!(
+                body_l2 > body_l1,
+                "{kind} card body newline did not split lines"
+            );
         }
     }
 
@@ -3950,7 +4027,12 @@ mod tests {
 
         let code_lines: Vec<&RenderedLine> = out
             .iter()
-            .filter(|r| r.line.spans.first().is_some_and(|s| s.content.as_ref() == "│ "))
+            .filter(|r| {
+                r.line
+                    .spans
+                    .first()
+                    .is_some_and(|s| s.content.as_ref() == "│ ")
+            })
             .collect();
         assert!(
             code_lines.len() >= 4,
@@ -3981,13 +4063,16 @@ mod tests {
             .filter(|c| !c.is_whitespace())
             .collect();
         let expected: String = long_code.chars().filter(|c| !c.is_whitespace()).collect();
-        assert_eq!(reconstructed, expected, "CodeBlock lost characters at width 33");
+        assert_eq!(
+            reconstructed, expected,
+            "CodeBlock lost characters at width 33"
+        );
     }
 
     #[test]
     fn track_d_plain_text_three_lines_render_as_three_distinct_lines() {
-        let raw_plain: crate::graph::client::GraphChatMessage = serde_json::from_value(
-            serde_json::json!({
+        let raw_plain: crate::graph::client::GraphChatMessage =
+            serde_json::from_value(serde_json::json!({
                 "id": "m-plain-3",
                 "createdDateTime": "2026-11-15T06:00:00Z",
                 "from": { "user": { "id": "u1", "displayName": "Alice" } },
@@ -3995,9 +4080,8 @@ mod tests {
                     "contentType": "text",
                     "content": "첫째 줄 R&D 점검\n둘째 줄 a < b 확인\n셋째 줄 배포 완료"
                 }
-            }),
-        )
-        .unwrap();
+            }))
+            .unwrap();
         let msg = crate::graph::client::normalize_chat_message("chat:c1", None, None, raw_plain);
         let view = ChatRender {
             messages: std::slice::from_ref(&msg),
@@ -4021,11 +4105,14 @@ mod tests {
             .iter()
             .position(|t| t.contains("셋째 줄 배포 완료"))
             .expect("missing line 3");
-        assert!(l1 < l2 && l2 < l3, "expected 3 distinct lines, got {l1}, {l2}, {l3}:\n{row_texts:#?}");
+        assert!(
+            l1 < l2 && l2 < l3,
+            "expected 3 distinct lines, got {l1}, {l2}, {l3}:\n{row_texts:#?}"
+        );
 
         // Also test plain text without `<`/`&`
-        let raw_simple: crate::graph::client::GraphChatMessage = serde_json::from_value(
-            serde_json::json!({
+        let raw_simple: crate::graph::client::GraphChatMessage =
+            serde_json::from_value(serde_json::json!({
                 "id": "m-plain-simple",
                 "createdDateTime": "2026-11-15T06:01:00Z",
                 "from": { "user": { "id": "u1", "displayName": "Alice" } },
@@ -4033,9 +4120,8 @@ mod tests {
                     "contentType": "text",
                     "content": "Alpha line\nBeta line\nGamma line"
                 }
-            }),
-        )
-        .unwrap();
+            }))
+            .unwrap();
         let simple_msg =
             crate::graph::client::normalize_chat_message("chat:c1", None, None, raw_simple);
         let simple_rendered = build_lines_with_hyperlinks(
@@ -4052,16 +4138,29 @@ mod tests {
             .iter()
             .map(|r| r.line.spans.iter().map(|s| s.content.as_ref()).collect())
             .collect();
-        let a = simple_rows.iter().position(|t| t.contains("Alpha line")).unwrap();
-        let b = simple_rows.iter().position(|t| t.contains("Beta line")).unwrap();
-        let g = simple_rows.iter().position(|t| t.contains("Gamma line")).unwrap();
-        assert!(a < b && b < g, "expected 3 distinct lines, got {a}, {b}, {g}");
+        let a = simple_rows
+            .iter()
+            .position(|t| t.contains("Alpha line"))
+            .unwrap();
+        let b = simple_rows
+            .iter()
+            .position(|t| t.contains("Beta line"))
+            .unwrap();
+        let g = simple_rows
+            .iter()
+            .position(|t| t.contains("Gamma line"))
+            .unwrap();
+        assert!(
+            a < b && b < g,
+            "expected 3 distinct lines, got {a}, {b}, {g}"
+        );
     }
 
     #[test]
     fn track_d_cozy_long_korean_author_and_subject_and_compact_reactions_preserve_metadata() {
         // 1. Cozy: long Korean author preserves timestamp + [URGENT] + (edited), and subject wraps losslessly
-        let long_subject = "채널공지제목긴한글텍스트입니다가나다라마바사아자차카타파하배포일정안내끝";
+        let long_subject =
+            "채널공지제목긴한글텍스트입니다가나다라마바사아자차카타파하배포일정안내끝";
         let mut cozy_msg = sample_msg("m-cozy", Some(long_subject), 0);
         cozy_msg.attachments.clear();
         cozy_msg.reactions.clear();
@@ -4084,7 +4183,11 @@ mod tests {
         );
         for r in &cozy_lines {
             let w = line_display_width(&r.line);
-            assert!(w <= 42, "Cozy line exceeded width 42 (got {w}): {:?}", r.line);
+            assert!(
+                w <= 42,
+                "Cozy line exceeded width 42 (got {w}): {:?}",
+                r.line
+            );
         }
         let header_text: String = cozy_lines
             .iter()
@@ -4094,9 +4197,18 @@ mod tests {
             })
             .map(|r| r.line.spans.iter().map(|sp| sp.content.as_ref()).collect())
             .expect("expected Cozy header with [URGENT]");
-        assert!(header_text.contains(&expected_time), "missing timestamp in {header_text}");
-        assert!(header_text.contains("[URGENT]"), "missing [URGENT] in {header_text}");
-        assert!(header_text.contains("(edited)"), "missing (edited) in {header_text}");
+        assert!(
+            header_text.contains(&expected_time),
+            "missing timestamp in {header_text}"
+        );
+        assert!(
+            header_text.contains("[URGENT]"),
+            "missing [URGENT] in {header_text}"
+        );
+        assert!(
+            header_text.contains("(edited)"),
+            "missing (edited) in {header_text}"
+        );
 
         let subject_joined: String = cozy_lines
             .iter()
@@ -4153,7 +4265,11 @@ mod tests {
         );
         for r in &compact_out {
             let w = line_display_width(&r.line);
-            assert!(w <= 55, "Compact line exceeded width 55 (got {w}): {:?}", r.line);
+            assert!(
+                w <= 55,
+                "Compact line exceeded width 55 (got {w}): {:?}",
+                r.line
+            );
         }
         let compact_joined = plain_text(&compact_out);
         assert!(
@@ -4172,7 +4288,12 @@ mod tests {
             .iter()
             .map(|r| {
                 let s: String = r.line.spans.iter().map(|sp| sp.content.as_ref()).collect();
-                s.split_once("│ ").map(|(_, rhs)| rhs).unwrap_or("").trim().trim_start_matches("◆ ").to_string()
+                s.split_once("│ ")
+                    .map(|(_, rhs)| rhs)
+                    .unwrap_or("")
+                    .trim()
+                    .trim_start_matches("◆ ")
+                    .to_string()
             })
             .collect();
         assert!(

@@ -68,7 +68,11 @@ pub(super) fn print_teams_output(
         println!("No joined teams found.");
     } else {
         for team in &page.items {
-            println!("{} ({})", sanitize_terminal_inline(&team.display_name), team.id);
+            println!(
+                "{} ({})",
+                sanitize_terminal_inline(&team.display_name),
+                team.id
+            );
             for ch in &team.channels {
                 println!(
                     "  - {} [{}] ({})",
@@ -107,7 +111,11 @@ pub(super) fn print_channels_output(
             }))?
         );
     } else {
-        println!("# {} ({})", sanitize_terminal_inline(&team.display_name), team.id);
+        println!(
+            "# {} ({})",
+            sanitize_terminal_inline(&team.display_name),
+            team.id
+        );
         for ch in &page.items {
             println!(
                 "  {}  [{}]  {}",
@@ -164,7 +172,11 @@ pub(super) fn print_read_output(
             serde_json::to_string_pretty(&read_messages_json(conv, res, hint.as_deref()))?
         );
     } else {
-        println!("# {} ({})", sanitize_terminal_inline(&conv.title), conv.conv_key);
+        println!(
+            "# {} ({})",
+            sanitize_terminal_inline(&conv.title),
+            conv.conv_key
+        );
         if res.messages.is_empty() {
             println!("(No messages)");
         } else {
@@ -256,11 +268,18 @@ pub(super) fn format_message_line(msg: &MessageItem, indent: &str) -> String {
     let mut tags = Vec::new();
     if let Some(ref subj) = msg.subject {
         if !subj.trim().is_empty() {
-            tags.push(format!("[Subject: {}]", sanitize_terminal_inline(subj.trim())));
+            tags.push(format!(
+                "[Subject: {}]",
+                sanitize_terminal_inline(subj.trim())
+            ));
         }
     }
-    if msg.importance.eq_ignore_ascii_case("high") || msg.importance.eq_ignore_ascii_case("urgent") {
-        tags.push(format!("[Importance:{}]", sanitize_terminal_inline(&msg.importance)));
+    if msg.importance.eq_ignore_ascii_case("high") || msg.importance.eq_ignore_ascii_case("urgent")
+    {
+        tags.push(format!(
+            "[Importance:{}]",
+            sanitize_terminal_inline(&msg.importance)
+        ));
     }
     if msg.reply_count > 0 {
         tags.push(format!("[💬 {}]", msg.reply_count));
@@ -345,7 +364,6 @@ pub(super) struct PostOutput {
     pub(super) json: bool,
     pub(super) full: bool,
 }
-
 
 pub(crate) fn clamp_limit(limit: usize) -> usize {
     limit.clamp(1, 1_000)
@@ -504,10 +522,7 @@ pub(super) fn compact_message(msg: &MessageItem) -> serde_json::Value {
     value
 }
 
-pub(crate) fn sent_ack_json(
-    conv: &ConversationSummary,
-    msg: &MessageItem,
-) -> serde_json::Value {
+pub(crate) fn sent_ack_json(conv: &ConversationSummary, msg: &MessageItem) -> serde_json::Value {
     let mut conv_val = json!({
         "conv_key": conv.conv_key,
         "title": conv.title,
@@ -766,7 +781,11 @@ pub(crate) async fn wrap_graph_permission_error(
 
 pub(super) fn format_unix_ts(ts: i64) -> String {
     chrono::DateTime::<chrono::Utc>::from_timestamp(ts, 0)
-        .map(|dt| dt.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M:%S").to_string())
+        .map(|dt| {
+            dt.with_timezone(&chrono::Local)
+                .format("%Y-%m-%d %H:%M:%S")
+                .to_string()
+        })
         .unwrap_or_else(|| ts.to_string())
 }
 

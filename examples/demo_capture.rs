@@ -558,8 +558,7 @@ async fn main() {
     let graph = GraphClient::new(cfg.clone(), auth.clone()).expect("graph init");
     let storage = Storage::open_in_memory().expect("in-memory sqlite");
     let (event_tx, _event_rx) = mpsc::unbounded_channel();
-    let sync_ctrl =
-        sync::spawn_sync_engine(cfg.clone(), graph.clone(), storage.clone(), event_tx);
+    let sync_ctrl = sync::spawn_sync_engine(cfg.clone(), graph.clone(), storage.clone(), event_tx);
     let (ui_tx, _ui_rx) = mpsc::unbounded_channel();
 
     let mut app = AppState::new(cfg.clone(), auth, graph, storage, sync_ctrl, ui_tx);
@@ -576,11 +575,24 @@ async fn main() {
     });
     app.my_presence = Some(make_presence("u-alex", "Available", "Available"));
 
-    app.presences.insert("u-elena".into(), make_presence("u-elena", "Available", "Available"));
-    app.presences.insert("u-marcus".into(), make_presence("u-marcus", "Busy", "InAMeeting"));
-    app.presences.insert("u-priya".into(), make_presence("u-priya", "Available", "Available"));
-    app.presences.insert("u-david".into(), make_presence("u-david", "Away", "Away"));
-    app.presences.insert("u-sofia".into(), make_presence("u-sofia", "DoNotDisturb", "Presenting"));
+    app.presences.insert(
+        "u-elena".into(),
+        make_presence("u-elena", "Available", "Available"),
+    );
+    app.presences.insert(
+        "u-marcus".into(),
+        make_presence("u-marcus", "Busy", "InAMeeting"),
+    );
+    app.presences.insert(
+        "u-priya".into(),
+        make_presence("u-priya", "Available", "Available"),
+    );
+    app.presences
+        .insert("u-david".into(), make_presence("u-david", "Away", "Away"));
+    app.presences.insert(
+        "u-sofia".into(),
+        make_presence("u-sofia", "DoNotDisturb", "Presenting"),
+    );
 
     let chan_target = ConversationTarget::Channel {
         team_id: "team-eng".to_string(),
@@ -915,7 +927,8 @@ async fn main() {
     ui.active_nav_tab = 0;
     ui.nav_selected = 1;
     ui.focus = Focus::Composer;
-    ui.composer.load_text("Promoting v2.4.0 to 100% now — attaching the final P99 latency snapshot.");
+    ui.composer
+        .load_text("Promoting v2.4.0 to 100% now — attaching the final P99 latency snapshot.");
     ui.composer.stage_inline_image(
         vec![0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A],
         "image/png",

@@ -490,9 +490,7 @@ impl Theme {
                 .bg(self.bg_reaction_me)
                 .add_modifier(Modifier::BOLD)
         } else {
-            Style::default()
-                .fg(self.fg_secondary)
-                .bg(self.bg_elevated)
+            Style::default().fg(self.fg_secondary).bg(self.bg_elevated)
         }
     }
 
@@ -525,7 +523,10 @@ mod tests {
     #[test]
     fn presence_indicators_map_teams_states_with_accessible_glyphs() {
         let theme = Theme::default();
-        assert_eq!(theme.presence_indicator(Some("Available")), ("●", theme.success));
+        assert_eq!(
+            theme.presence_indicator(Some("Available")),
+            ("●", theme.success)
+        );
         assert_eq!(theme.presence_indicator(Some("Busy")), ("●", theme.error));
         assert_eq!(
             theme.presence_indicator(Some("DoNotDisturb")),

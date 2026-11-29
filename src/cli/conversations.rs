@@ -6,7 +6,10 @@ use serde_json::json;
 use crate::{
     config::AppConfig,
     graph::GraphClient,
-    models::{ConversationSummary, ConversationTarget, MemberInfo, MessageItem, SyncCursor, TeamChannelError, TeamSummary},
+    models::{
+        ConversationSummary, ConversationTarget, MemberInfo, MessageItem, SyncCursor,
+        TeamChannelError, TeamSummary,
+    },
     parser, resolver,
     safe_text::sanitize_terminal_inline,
     storage::Storage,
@@ -273,7 +276,9 @@ pub(super) async fn cmd_channels(
     }
 
     let channels = if refresh && team.channels.is_empty() {
-        let fetched = graph.list_team_channels(&team.id, &team.display_name).await?;
+        let fetched = graph
+            .list_team_channels(&team.id, &team.display_name)
+            .await?;
         if !fetched.is_empty() {
             team.channels = fetched.clone();
             let _ = storage.upsert_teams(std::slice::from_ref(&team));
@@ -353,10 +358,13 @@ pub(super) async fn cmd_update_chat(
         Err(err) => return Err(wrap_graph_permission_error(&graph, err).await),
     };
     if json_out {
-        println!("{}", serde_json::to_string_pretty(&json!({
-            "ok": true,
-            "conversation": chat,
-        }))?);
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&json!({
+                "ok": true,
+                "conversation": chat,
+            }))?
+        );
     } else {
         println!(
             "Group chat topic updated: {} ({})",
@@ -484,10 +492,7 @@ pub(super) async fn cmd_members(
                         "(Showing {} of {} members. Next page: --cursor {next})",
                         returned, total
                     ),
-                    None => println!(
-                        "(Showing {} members. Next page: --cursor {next})",
-                        returned
-                    ),
+                    None => println!("(Showing {} members. Next page: --cursor {next})", returned),
                 }
             }
         }
@@ -512,7 +517,10 @@ pub(super) async fn cmd_users(
     };
 
     if json_out {
-        println!("{}", serde_json::to_string_pretty(&users_search_json(&users))?);
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&users_search_json(&users))?
+        );
     } else if users.is_empty() {
         println!("No matching users found.");
     } else {
@@ -659,10 +667,10 @@ pub(super) async fn cmd_presence(
             println!("{}", serde_json::to_string_pretty(&status)?);
         } else {
             println!(
-            "Current presence: {} ({})",
-            sanitize_terminal_inline(&status.availability),
-            sanitize_terminal_inline(&status.activity)
-        );
+                "Current presence: {} ({})",
+                sanitize_terminal_inline(&status.availability),
+                sanitize_terminal_inline(&status.activity)
+            );
         }
     }
     Ok(())
@@ -683,9 +691,9 @@ pub(crate) async fn update_group_chat_topic(
         bail!("Chat topic changes require an existing group chat.");
     };
     let updated = graph.update_group_chat_topic(&chat_id, topic).await?;
-    storage.save_updated_chat_topic(&updated).context(
-        "Graph returned the updated group chat topic, but updating the local cache failed",
-    )
+    storage
+        .save_updated_chat_topic(&updated)
+        .context("Graph returned the updated group chat topic, but updating the local cache failed")
 }
 
 pub(crate) async fn resolve_target(

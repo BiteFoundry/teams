@@ -1,13 +1,22 @@
 //! Team/channel slash resolution, joined-teams 403, team/channel/member pagination, and batch failure E2E tests.
 
 use super::server::*;
-use tempfile::TempDir;
-use std::{collections::HashMap, sync::{Arc, RwLock}};
-use axum::{response::IntoResponse, extract::{Path, RawQuery, State}, http::StatusCode, routing::{get, post}, Json, Router};
+use axum::{
+    extract::{Path, RawQuery, State},
+    http::StatusCode,
+    response::IntoResponse,
+    routing::{get, post},
+    Json, Router,
+};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use serde_json::{json, Value};
-use tokio::net::TcpListener;
+use std::{
+    collections::HashMap,
+    sync::{Arc, RwLock},
+};
 use teams_cli::{mcp, storage::Storage};
+use tempfile::TempDir;
+use tokio::net::TcpListener;
 
 #[tokio::test]
 async fn regression_teams_bug_11_slash_resolution_and_joined_teams_403() {
@@ -254,8 +263,14 @@ async fn regression_teams_bug_11_slash_resolution_and_joined_teams_403() {
 
     // Case 1: Chat "UI/UX" coexists with Channel "UI Team/UX Review" -> send "UI/UX" posts to chat (1) and channel (0)
     let tmp1 = tempfile::tempdir().unwrap();
-    assert!(run_cli(&tmp1, &["chats", "--refresh", "--json"]).await.status.success());
-    assert!(run_cli(&tmp1, &["teams", "--refresh", "--json"]).await.status.success());
+    assert!(run_cli(&tmp1, &["chats", "--refresh", "--json"])
+        .await
+        .status
+        .success());
+    assert!(run_cli(&tmp1, &["teams", "--refresh", "--json"])
+        .await
+        .status
+        .success());
 
     let out = run_cli(&tmp1, &["send", "UI/UX", "hello uiux", "--json"]).await;
     assert!(
@@ -268,7 +283,11 @@ async fn regression_teams_bug_11_slash_resolution_and_joined_teams_403() {
     assert_eq!(state.posted_channels.read().unwrap().len(), 0);
 
     // Case 2: Team name with slash "Org/Platform" + channel "General" -> routes to chan:t-org:ch-g
-    let out = run_cli(&tmp1, &["send", "Org/Platform/General", "hello org", "--json"]).await;
+    let out = run_cli(
+        &tmp1,
+        &["send", "Org/Platform/General", "hello org", "--json"],
+    )
+    .await;
     assert!(
         out.status.success(),
         "send Org/Platform/General failed: stderr={}",
@@ -279,8 +298,16 @@ async fn regression_teams_bug_11_slash_resolution_and_joined_teams_403() {
     assert_eq!(state.posted_channels.read().unwrap()[0].1, "ch-g");
 
     // Control: explicit conv_key still sends directly to the specified target
-    let out = run_cli(&tmp1, &["send", "chan:t-ui:ch-ux", "explicit chan", "--json"]).await;
-    assert!(out.status.success(), "stderr={}", String::from_utf8_lossy(&out.stderr));
+    let out = run_cli(
+        &tmp1,
+        &["send", "chan:t-ui:ch-ux", "explicit chan", "--json"],
+    )
+    .await;
+    assert!(
+        out.status.success(),
+        "stderr={}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     assert_eq!(state.posted_channels.read().unwrap().len(), 2);
     assert_eq!(state.posted_channels.read().unwrap()[1].0, "t-ui");
     assert_eq!(state.posted_channels.read().unwrap()[1].1, "ch-ux");
@@ -290,8 +317,14 @@ async fn regression_teams_bug_11_slash_resolution_and_joined_teams_403() {
     state.posted_chats.write().unwrap().clear();
     state.posted_channels.write().unwrap().clear();
     let tmp2 = tempfile::tempdir().unwrap();
-    assert!(run_cli(&tmp2, &["chats", "--refresh", "--json"]).await.status.success());
-    assert!(run_cli(&tmp2, &["teams", "--refresh", "--json"]).await.status.success());
+    assert!(run_cli(&tmp2, &["chats", "--refresh", "--json"])
+        .await
+        .status
+        .success());
+    assert!(run_cli(&tmp2, &["teams", "--refresh", "--json"])
+        .await
+        .status
+        .success());
     let out = run_cli(&tmp2, &["send", "UI/UX", "ambiguous", "--json"]).await;
     assert!(
         !out.status.success(),
@@ -324,7 +357,10 @@ async fn regression_teams_bug_11_slash_resolution_and_joined_teams_403() {
         String::from_utf8_lossy(&sync_out.stderr)
     );
     let sync_json: Value = serde_json::from_slice(&sync_out.stdout).expect("parse sync json");
-    assert_eq!(sync_json["ok"], false, "sync ok must be false on joinedTeams 403: {sync_json}");
+    assert_eq!(
+        sync_json["ok"], false,
+        "sync ok must be false on joinedTeams 403: {sync_json}"
+    );
     let sync_errors = sync_json["errors"].as_array().unwrap();
     assert!(
         sync_errors
@@ -550,8 +586,15 @@ async fn regression_teams_bug_15_team_channels_pagination() {
     *state.fail_big_page2.write().unwrap() = true;
     let tmp_fail = tempfile::tempdir().unwrap();
     let fail_out = run_cli(&tmp_fail, &["teams", "--refresh", "--json"]).await;
-    assert!(!fail_out.status.success(), "mid-page failure must fail teams --refresh");
-    let fail_db = tmp_fail.path().join("data").join("me-user-1").join("cache.db");
+    assert!(
+        !fail_out.status.success(),
+        "mid-page failure must fail teams --refresh"
+    );
+    let fail_db = tmp_fail
+        .path()
+        .join("data")
+        .join("me-user-1")
+        .join("cache.db");
     if fail_db.exists() {
         let st = Storage::open(&fail_db).unwrap();
         assert!(
@@ -566,7 +609,11 @@ async fn regression_teams_bug_15_team_channels_pagination() {
     state.channel_get_requests.write().unwrap().clear();
     let tmp = tempfile::tempdir().unwrap();
     let t_out = run_cli(&tmp, &["teams", "--refresh", "--json"]).await;
-    assert!(t_out.status.success(), "stderr={}", String::from_utf8_lossy(&t_out.stderr));
+    assert!(
+        t_out.status.success(),
+        "stderr={}",
+        String::from_utf8_lossy(&t_out.stderr)
+    );
     let tj: Value = serde_json::from_slice(&t_out.stdout).unwrap();
     let teams_arr = tj["teams"].as_array().unwrap();
     let big = teams_arr.iter().find(|t| t["id"] == "t-many").unwrap();
@@ -580,7 +627,13 @@ async fn regression_teams_bug_15_team_channels_pagination() {
         .collect();
     assert_eq!(
         big_names,
-        vec!["Channel-01", "Channel-02", "Channel-03", "Channel-04", "Channel-05"]
+        vec![
+            "Channel-01",
+            "Channel-02",
+            "Channel-03",
+            "Channel-04",
+            "Channel-05"
+        ]
     );
     let small_names: Vec<&str> = small["channels"]
         .as_array()
@@ -606,13 +659,21 @@ async fn regression_teams_bug_15_team_channels_pagination() {
 
     // channels --refresh also returns all 5 channels for BigTeam
     let c_out = run_cli(&tmp, &["channels", "BigTeam", "--refresh", "--json"]).await;
-    assert!(c_out.status.success(), "stderr={}", String::from_utf8_lossy(&c_out.stderr));
+    assert!(
+        c_out.status.success(),
+        "stderr={}",
+        String::from_utf8_lossy(&c_out.stderr)
+    );
     let cj: Value = serde_json::from_slice(&c_out.stdout).unwrap();
     assert_eq!(cj["channels"].as_array().unwrap().len(), 5);
 
     // Target resolution for Channel-05 succeeds
     let r_out = run_cli(&tmp, &["read", "BigTeam/Channel-05", "--json"]).await;
-    assert!(r_out.status.success(), "stderr={}", String::from_utf8_lossy(&r_out.stderr));
+    assert!(
+        r_out.status.success(),
+        "stderr={}",
+        String::from_utf8_lossy(&r_out.stderr)
+    );
     let rj: Value = serde_json::from_slice(&r_out.stdout).unwrap();
     assert_eq!(rj["messages"][0]["msg_id"], "m-ch05");
 
@@ -778,33 +839,65 @@ async fn regression_teams_bug_17_batch_channel_failure_keeps_cache() {
 
     // 1. Healthy teams --refresh --json
     let out1 = run_cli(&tmp, &["teams", "--refresh", "--json"]).await;
-    assert!(out1.status.success(), "stderr={}", String::from_utf8_lossy(&out1.stderr));
+    assert!(
+        out1.status.success(),
+        "stderr={}",
+        String::from_utf8_lossy(&out1.stderr)
+    );
     let j1: Value = serde_json::from_slice(&out1.stdout).unwrap();
     assert_eq!(j1["channel_errors"], json!([]));
-    let tb1 = j1["teams"].as_array().unwrap().iter().find(|t| t["id"] == "team-b").unwrap();
+    let tb1 = j1["teams"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == "team-b")
+        .unwrap();
     assert_eq!(tb1["channels"][0]["id"], "chan-secret");
 
     // 2. Inject 429 on both $batch and direct GET
     *state.batch_fail_status.write().unwrap() = Some(429);
     *state.direct_fail_status.write().unwrap() = Some(429);
     let out2 = run_cli(&tmp, &["teams", "--refresh", "--json"]).await;
-    assert!(out2.status.success(), "stderr={}", String::from_utf8_lossy(&out2.stderr));
+    assert!(
+        out2.status.success(),
+        "stderr={}",
+        String::from_utf8_lossy(&out2.stderr)
+    );
     let stderr2 = String::from_utf8_lossy(&out2.stderr);
-    assert!(stderr2.contains("Warning"), "expected warning on stderr: {stderr2}");
+    assert!(
+        stderr2.contains("Warning"),
+        "expected warning on stderr: {stderr2}"
+    );
     let j2: Value = serde_json::from_slice(&out2.stdout).unwrap();
-    let tb2 = j2["teams"].as_array().unwrap().iter().find(|t| t["id"] == "team-b").unwrap();
+    let tb2 = j2["teams"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == "team-b")
+        .unwrap();
     assert_eq!(tb2["channels"][0]["id"], "chan-secret");
     assert_eq!(j2["channel_errors"][0]["team_id"], "team-b");
     assert_eq!(j2["channel_errors"][0]["status"], 429);
-    assert!(j2["channel_errors"][0]["error"].as_str().unwrap().contains("429"));
+    assert!(j2["channel_errors"][0]["error"]
+        .as_str()
+        .unwrap()
+        .contains("429"));
 
     // 3. Cached read preserves chan-secret and omits channel_errors key
     let out3 = run_cli(&tmp, &["teams", "--cached", "--json"]).await;
     assert!(out3.status.success());
     let j3: Value = serde_json::from_slice(&out3.stdout).unwrap();
-    let tb3 = j3["teams"].as_array().unwrap().iter().find(|t| t["id"] == "team-b").unwrap();
+    let tb3 = j3["teams"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == "team-b")
+        .unwrap();
     assert_eq!(tb3["channels"][0]["id"], "chan-secret");
-    assert!(j3.get("channel_errors").is_none(), "cached response must omit channel_errors: {j3}");
+    assert!(
+        j3.get("channel_errors").is_none(),
+        "cached response must omit channel_errors: {j3}"
+    );
 
     // 4. channels Restricted --json fails with exit 1 and structured JSON error on stdout
     let out4 = run_cli(&tmp, &["channels", "Restricted", "--json"]).await;
@@ -827,7 +920,11 @@ async fn regression_teams_bug_17_batch_channel_failure_keeps_cache() {
 
     // 5. channels EmptyTeam --json succeeds with total 0
     let out5 = run_cli(&tmp, &["channels", "EmptyTeam", "--json"]).await;
-    assert!(out5.status.success(), "stderr={}", String::from_utf8_lossy(&out5.stderr));
+    assert!(
+        out5.status.success(),
+        "stderr={}",
+        String::from_utf8_lossy(&out5.stderr)
+    );
     let j5: Value = serde_json::from_slice(&out5.stdout).unwrap();
     assert_eq!(j5["channels"], json!([]));
     assert_eq!(j5["total"], 0);
@@ -842,7 +939,12 @@ async fn regression_teams_bug_17_batch_channel_failure_keeps_cache() {
     let out6 = run_cli(&tmp_fresh, &["teams", "--refresh", "--json"]).await;
     assert!(out6.status.success());
     let j6: Value = serde_json::from_slice(&out6.stdout).unwrap();
-    let tb6 = j6["teams"].as_array().unwrap().iter().find(|t| t["id"] == "team-b").unwrap();
+    let tb6 = j6["teams"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == "team-b")
+        .unwrap();
     assert_eq!(tb6["channels"], json!([]));
     let errs6 = j6["channel_errors"].as_array().unwrap();
     assert_eq!(errs6.len(), 1);
@@ -855,10 +957,19 @@ async fn regression_teams_bug_17_batch_channel_failure_keeps_cache() {
     *state.direct_fail_status.write().unwrap() = None;
     *state.direct_get_count.write().unwrap() = 0;
     let out7 = run_cli(&tmp_fresh, &["teams", "--refresh", "--json"]).await;
-    assert!(out7.status.success(), "stderr={}", String::from_utf8_lossy(&out7.stderr));
+    assert!(
+        out7.status.success(),
+        "stderr={}",
+        String::from_utf8_lossy(&out7.stderr)
+    );
     let j7: Value = serde_json::from_slice(&out7.stdout).unwrap();
     assert_eq!(j7["channel_errors"], json!([]));
-    let tb7 = j7["teams"].as_array().unwrap().iter().find(|t| t["id"] == "team-b").unwrap();
+    let tb7 = j7["teams"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == "team-b")
+        .unwrap();
     assert_eq!(tb7["channels"][0]["id"], "chan-secret");
     assert!(*state.direct_get_count.read().unwrap() >= 1);
 
@@ -1067,22 +1178,42 @@ async fn regression_teams_bug_19_members_and_channels_paging() {
 
     // 1. Release Room 3 pages via cursor with 0 Graph calls on pages 2 & 3
     let p1_out = run_cli(&tmp, &["members", "Release Room", "--json"]).await;
-    assert!(p1_out.status.success(), "stderr={}", String::from_utf8_lossy(&p1_out.stderr));
+    assert!(
+        p1_out.status.success(),
+        "stderr={}",
+        String::from_utf8_lossy(&p1_out.stderr)
+    );
     let p1: Value = serde_json::from_slice(&p1_out.stdout).unwrap();
     assert_eq!(p1["returned"], 50);
     assert_eq!(p1["has_more"], true);
     assert_eq!(p1["total"], 120);
     let c1 = p1["next_cursor"].as_str().unwrap().to_string();
-    assert!(c1.starts_with("50-") && c1[3..].chars().all(|c| c.is_ascii_digit()), "{c1}");
+    assert!(
+        c1.starts_with("50-") && c1[3..].chars().all(|c| c.is_ascii_digit()),
+        "{c1}"
+    );
     let fetched_at = p1["fetched_at"].as_str().unwrap().to_string();
     assert_eq!(p1["members"][0]["display_name"], "Member 0000");
     assert_eq!(
-        state.member_gets.read().unwrap().get("19:release-room@thread.v2").copied(),
+        state
+            .member_gets
+            .read()
+            .unwrap()
+            .get("19:release-room@thread.v2")
+            .copied(),
         Some(3)
     );
 
-    let p2_out = run_cli(&tmp, &["members", "Release Room", "--json", "--cursor", &c1]).await;
-    assert!(p2_out.status.success(), "stderr={}", String::from_utf8_lossy(&p2_out.stderr));
+    let p2_out = run_cli(
+        &tmp,
+        &["members", "Release Room", "--json", "--cursor", &c1],
+    )
+    .await;
+    assert!(
+        p2_out.status.success(),
+        "stderr={}",
+        String::from_utf8_lossy(&p2_out.stderr)
+    );
     let p2: Value = serde_json::from_slice(&p2_out.stdout).unwrap();
     assert_eq!(p2["returned"], 50);
     assert_eq!(p2["has_more"], true);
@@ -1092,12 +1223,25 @@ async fn regression_teams_bug_19_members_and_channels_paging() {
     let c2 = p2["next_cursor"].as_str().unwrap().to_string();
     assert!(c2.starts_with("100-"));
     assert_eq!(
-        state.member_gets.read().unwrap().get("19:release-room@thread.v2").copied(),
+        state
+            .member_gets
+            .read()
+            .unwrap()
+            .get("19:release-room@thread.v2")
+            .copied(),
         Some(3)
     );
 
-    let p3_out = run_cli(&tmp, &["members", "Release Room", "--json", "--cursor", &c2]).await;
-    assert!(p3_out.status.success(), "stderr={}", String::from_utf8_lossy(&p3_out.stderr));
+    let p3_out = run_cli(
+        &tmp,
+        &["members", "Release Room", "--json", "--cursor", &c2],
+    )
+    .await;
+    assert!(
+        p3_out.status.success(),
+        "stderr={}",
+        String::from_utf8_lossy(&p3_out.stderr)
+    );
     let p3: Value = serde_json::from_slice(&p3_out.stdout).unwrap();
     assert_eq!(p3["returned"], 20);
     assert_eq!(p3["has_more"], false);
@@ -1106,7 +1250,12 @@ async fn regression_teams_bug_19_members_and_channels_paging() {
     assert_eq!(p3["fetched_at"], fetched_at);
     assert_eq!(p3["members"][0]["display_name"], "Member 0100");
     assert_eq!(
-        state.member_gets.read().unwrap().get("19:release-room@thread.v2").copied(),
+        state
+            .member_gets
+            .read()
+            .unwrap()
+            .get("19:release-room@thread.v2")
+            .copied(),
         Some(3)
     );
 
@@ -1130,10 +1279,19 @@ async fn regression_teams_bug_19_members_and_channels_paging() {
     let refetch: Value = serde_json::from_slice(&refetch_out.stdout).unwrap();
     let current_cursor = refetch["next_cursor"].as_str().unwrap().to_string();
     assert_eq!(
-        state.member_gets.read().unwrap().get("19:release-room@thread.v2").copied(),
+        state
+            .member_gets
+            .read()
+            .unwrap()
+            .get("19:release-room@thread.v2")
+            .copied(),
         Some(6)
     );
-    let stale_out = run_cli(&tmp, &["members", "Release Room", "--json", "--cursor", &c1]).await;
+    let stale_out = run_cli(
+        &tmp,
+        &["members", "Release Room", "--json", "--cursor", &c1],
+    )
+    .await;
     assert_eq!(stale_out.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&stale_out.stderr).contains("Stale cursor"));
 
@@ -1145,7 +1303,11 @@ async fn regression_teams_bug_19_members_and_channels_paging() {
     assert_eq!(chat1["total"], 3);
     assert_eq!(chat1["has_more"], false);
     let cross_cursor = format!("1-{}", current_cursor.split_once('-').unwrap().1);
-    let cross_out = run_cli(&tmp, &["members", "Chat 1", "--json", "--cursor", &cross_cursor]).await;
+    let cross_out = run_cli(
+        &tmp,
+        &["members", "Chat 1", "--json", "--cursor", &cross_cursor],
+    )
+    .await;
     assert_eq!(cross_out.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&cross_out.stderr).contains("Stale cursor"));
 
@@ -1197,19 +1359,36 @@ async fn regression_teams_bug_19_members_and_channels_paging() {
     let txt_all = run_cli(&tmp, &["members", "Release Room", "--offline"]).await;
     assert!(txt_all.status.success());
     let txt_all_str = String::from_utf8_lossy(&txt_all.stdout);
-    let member_lines_all = txt_all_str.lines().filter(|l| l.starts_with("  Member ")).count();
+    let member_lines_all = txt_all_str
+        .lines()
+        .filter(|l| l.starts_with("  Member "))
+        .count();
     assert_eq!(member_lines_all, 120);
 
-    let txt_50 = run_cli(&tmp, &["members", "Release Room", "--offline", "--limit", "50"]).await;
+    let txt_50 = run_cli(
+        &tmp,
+        &["members", "Release Room", "--offline", "--limit", "50"],
+    )
+    .await;
     assert!(txt_50.status.success());
     let txt_50_str = String::from_utf8_lossy(&txt_50.stdout);
-    let member_lines_50 = txt_50_str.lines().filter(|l| l.starts_with("  Member ")).count();
+    let member_lines_50 = txt_50_str
+        .lines()
+        .filter(|l| l.starts_with("  Member "))
+        .count();
     assert_eq!(member_lines_50, 50);
-    assert!(txt_50_str.contains("Next page: --cursor 50-"), "{txt_50_str}");
+    assert!(
+        txt_50_str.contains("Next page: --cursor 50-"),
+        "{txt_50_str}"
+    );
 
     // 8. channels Big paging (0 $batch on page 2) + teams paging
     let ch1_out = run_cli(&tmp, &["channels", "Big", "--json"]).await;
-    assert!(ch1_out.status.success(), "stderr={}", String::from_utf8_lossy(&ch1_out.stderr));
+    assert!(
+        ch1_out.status.success(),
+        "stderr={}",
+        String::from_utf8_lossy(&ch1_out.stderr)
+    );
     let ch1: Value = serde_json::from_slice(&ch1_out.stdout).unwrap();
     assert_eq!(ch1["returned"], 50);
     assert_eq!(ch1["has_more"], true);
@@ -1217,7 +1396,11 @@ async fn regression_teams_bug_19_members_and_channels_paging() {
     let ch_cursor = ch1["next_cursor"].as_str().unwrap().to_string();
     let batch_before = *state.batch_calls.read().unwrap();
     let ch2_out = run_cli(&tmp, &["channels", "Big", "--json", "--cursor", &ch_cursor]).await;
-    assert!(ch2_out.status.success(), "stderr={}", String::from_utf8_lossy(&ch2_out.stderr));
+    assert!(
+        ch2_out.status.success(),
+        "stderr={}",
+        String::from_utf8_lossy(&ch2_out.stderr)
+    );
     let ch2: Value = serde_json::from_slice(&ch2_out.stdout).unwrap();
     assert_eq!(ch2["returned"], 5);
     assert_eq!(ch2["has_more"], false);
@@ -1259,7 +1442,12 @@ async fn regression_teams_bug_19_members_and_channels_paging() {
     assert_eq!(mp1["total"], 120);
     let mc1 = mp1["next_cursor"].as_str().unwrap().to_string();
     assert_eq!(
-        state.member_gets.read().unwrap().get("19:release-room@thread.v2").copied(),
+        state
+            .member_gets
+            .read()
+            .unwrap()
+            .get("19:release-room@thread.v2")
+            .copied(),
         Some(3)
     );
 
@@ -1277,7 +1465,12 @@ async fn regression_teams_bug_19_members_and_channels_paging() {
     assert_eq!(mp2["returned"], 50);
     assert_eq!(mp2["members"][0]["display_name"], "Member 0050");
     assert_eq!(
-        state.member_gets.read().unwrap().get("19:release-room@thread.v2").copied(),
+        state
+            .member_gets
+            .read()
+            .unwrap()
+            .get("19:release-room@thread.v2")
+            .copied(),
         Some(3)
     );
 
@@ -1299,9 +1492,12 @@ async fn regression_teams_bug_19_members_and_channels_paging() {
     .await
     .unwrap();
     assert_eq!(m_empty_off["result"]["isError"], false);
-    let me_payload: Value =
-        serde_json::from_str(m_empty_off["result"]["content"][0]["text"].as_str().unwrap())
-            .unwrap();
+    let me_payload: Value = serde_json::from_str(
+        m_empty_off["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
     assert_eq!(me_payload["total"], 0);
     assert_eq!(me_payload["members"], json!([]));
 

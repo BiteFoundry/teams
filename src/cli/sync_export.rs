@@ -40,7 +40,9 @@ pub(super) async fn sync_conversation_depth(
     let mut synced_count = if latest_msgs.is_empty() {
         0
     } else {
-        storage.upsert_messages(&latest_msgs).unwrap_or(latest_msgs.len())
+        storage
+            .upsert_messages(&latest_msgs)
+            .unwrap_or(latest_msgs.len())
     };
     let mut fetched_roots = latest_msgs
         .iter()
@@ -68,7 +70,9 @@ pub(super) async fn sync_conversation_depth(
             Err(err) => return Err(wrap_graph_permission_error(graph, err).await),
         };
         if !page_msgs.is_empty() {
-            synced_count += storage.upsert_messages(&page_msgs).unwrap_or(page_msgs.len());
+            synced_count += storage
+                .upsert_messages(&page_msgs)
+                .unwrap_or(page_msgs.len());
             fetched_roots += page_msgs
                 .iter()
                 .filter(|m| m.parent_msg_id.is_none())
@@ -335,10 +339,7 @@ pub(super) async fn cmd_export(
                 let entries: Vec<serde_json::Value> = messages
                     .iter()
                     .map(|m| {
-                        let replies = threads_by_root
-                            .get(&m.msg_id)
-                            .cloned()
-                            .unwrap_or_default();
+                        let replies = threads_by_root.get(&m.msg_id).cloned().unwrap_or_default();
                         json!({
                             "message": m,
                             "replies": replies,
@@ -376,7 +377,10 @@ pub(super) async fn cmd_export(
                 } else {
                     parser::html_and_cards_to_plain(&m.body_html, &m.attachments)
                 };
-                out_str.push_str(&format!("[{}] {}: {}\n", m.created_at, m.author_name, plain));
+                out_str.push_str(&format!(
+                    "[{}] {}: {}\n",
+                    m.created_at, m.author_name, plain
+                ));
                 if let Some(replies) = threads_by_root.get(&m.msg_id) {
                     for r in replies {
                         let rplain = if r.deleted {
@@ -427,7 +431,8 @@ pub(super) async fn cmd_export(
                         let rtext = if r.deleted {
                             "(deleted message)".to_string()
                         } else {
-                            let rmd = parser::html_and_cards_to_markdown(&r.body_html, &r.attachments);
+                            let rmd =
+                                parser::html_and_cards_to_markdown(&r.body_html, &r.attachments);
                             if rmd.trim().is_empty() {
                                 r.body_plain.trim().to_string()
                             } else {

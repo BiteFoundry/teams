@@ -377,7 +377,10 @@ mod tests {
         let rows = rows_from(std::slice::from_ref(&msg), MessageScope::Chat);
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].name, "report.pdf");
-        assert_eq!(rows[0].attach_index, 2, "the index still points into the message");
+        assert_eq!(
+            rows[0].attach_index, 2,
+            "the index still points into the message"
+        );
     }
 
     // Track 5: a thread opened outside the loaded channel window lists its root's files once.

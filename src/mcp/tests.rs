@@ -9,11 +9,18 @@ fn tool_descriptions_state_request_cost_and_stay_short() {
     for tool in tool_catalog() {
         let name = tool["name"].as_str().unwrap();
         let description = tool["description"].as_str().unwrap();
-        assert!(description.len() <= BUDGET, "{name}: {} chars", description.len());
+        assert!(
+            description.len() <= BUDGET,
+            "{name}: {} chars",
+            description.len()
+        );
         let props = &tool["inputSchema"]["properties"];
         if let Some(refresh) = props.get("refresh") {
             let d = refresh["description"].as_str().unwrap_or("");
-            assert!(d.contains("Graph") && d.contains("request"), "{name}.refresh: {d}");
+            assert!(
+                d.contains("Graph") && d.contains("request"),
+                "{name}.refresh: {d}"
+            );
         }
         if let Some(offline) = props.get("offline") {
             let d = offline["description"].as_str().unwrap_or("");
@@ -70,7 +77,10 @@ async fn handshake_and_notifications_and_ping() {
     .unwrap();
     assert_eq!(resp["result"]["protocolVersion"], "2025-03-26");
     assert_eq!(resp["result"]["serverInfo"]["name"], "teams");
-    assert_eq!(resp["result"]["capabilities"]["tools"]["listChanged"], false);
+    assert_eq!(
+        resp["result"]["capabilities"]["tools"]["listChanged"],
+        false
+    );
 
     // Unknown protocol version falls back to 2025-06-18
     let resp = handle_rpc_line(
@@ -172,11 +182,19 @@ async fn tools_list_exposes_every_cataloged_tool() {
     for tool in tools {
         let tool_name = tool["name"].as_str().unwrap();
         assert_eq!(tool["inputSchema"]["type"], "object", "{tool_name}");
-        assert!(tool["description"].as_str().is_some_and(|d| !d.is_empty()), "{tool_name}");
+        assert!(
+            tool["description"].as_str().is_some_and(|d| !d.is_empty()),
+            "{tool_name}"
+        );
         let ann = tool["annotations"]
             .as_object()
             .unwrap_or_else(|| panic!("missing annotations on {tool_name}"));
-        for key in ["readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint"] {
+        for key in [
+            "readOnlyHint",
+            "destructiveHint",
+            "idempotentHint",
+            "openWorldHint",
+        ] {
             assert!(
                 ann.get(key).is_some_and(Value::is_boolean),
                 "missing boolean annotation {key} on {tool_name}"
@@ -219,7 +237,9 @@ async fn delete_message_rejects_missing_or_non_literal_true_confirm() {
             }
         })
         .to_string();
-        let resp = handle_rpc_line(&cfg, &graph, &storage, &line).await.unwrap();
+        let resp = handle_rpc_line(&cfg, &graph, &storage, &line)
+            .await
+            .unwrap();
         assert_eq!(resp["result"]["isError"], true, "{resp}");
         let msg = resp["result"]["content"][0]["text"].as_str().unwrap();
         assert!(msg.contains("confirm"), "{msg}");
@@ -263,9 +283,7 @@ fn argument_validation_covers_tools() {
     .is_err());
 
     assert!(validate_tool_args("create_chat", &json!({ "members": [] })).is_err());
-    assert!(
-        validate_tool_args("create_chat", &json!({ "members": ["a@b.com"] })).is_ok()
-    );
+    assert!(validate_tool_args("create_chat", &json!({ "members": ["a@b.com"] })).is_ok());
 
     for removed in ["react_message", "mark_read", "set_presence"] {
         assert!(
@@ -293,7 +311,10 @@ fn edited_and_compact_tools_validate_their_options() {
         json!({"target": "chan:t:c", "msg_id": "m", "subject": "New title", "thread_root_id": "root"}),
         json!({"target": "chan:t:c", "msg_id": "m", "subject": " "}),
     ] {
-        assert!(validate_tool_args("edit_message", &arguments).is_err(), "{arguments}");
+        assert!(
+            validate_tool_args("edit_message", &arguments).is_err(),
+            "{arguments}"
+        );
     }
     validate_tool_args(
         "get_thread",
@@ -310,21 +331,19 @@ fn edited_and_compact_tools_validate_their_options() {
         &json!({"target": "chat:c", "format": "plain"}),
     )
     .is_err());
-    assert!(validate_tool_args("update_chat", &json!({
-        "target": "chat:c", "topic": "New topic", "members": []
-    })).is_err());
-    validate_tool_args(
-        "search_users",
-        &json!({"query": "Alice", "limit": 5}),
-    )
-    .unwrap();
-    assert!(validate_tool_args("search_users", &json!({})).is_err());
-    assert!(validate_tool_args("search_users", &json!({"query": ""})).is_err());
     assert!(validate_tool_args(
-        "search_users",
-        &json!({"query": "Alice", "extra": true}),
+        "update_chat",
+        &json!({
+            "target": "chat:c", "topic": "New topic", "members": []
+        })
     )
     .is_err());
+    validate_tool_args("search_users", &json!({"query": "Alice", "limit": 5})).unwrap();
+    assert!(validate_tool_args("search_users", &json!({})).is_err());
+    assert!(validate_tool_args("search_users", &json!({"query": ""})).is_err());
+    assert!(
+        validate_tool_args("search_users", &json!({"query": "Alice", "extra": true}),).is_err()
+    );
     validate_tool_args(
         "send_message",
         &json!({"target": "chat:c", "markdown": "hi", "compact": false}),
@@ -696,8 +715,7 @@ async fn cached_inline_hosted_image_exposed_in_mcp_get_messages_and_download() {
     .unwrap();
     assert_eq!(dl_resp["result"]["isError"], false, "{dl_resp}");
     let dl_payload: Value =
-        serde_json::from_str(dl_resp["result"]["content"][0]["text"].as_str().unwrap())
-            .unwrap();
+        serde_json::from_str(dl_resp["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
     assert_eq!(dl_payload["ok"], true);
     assert_eq!(dl_payload["bytes_written"], png_bytes.len());
     assert_eq!(dl_payload["size_bytes"], png_bytes.len());
@@ -717,9 +735,17 @@ fn paged_list_tools_validate_limit_and_cursor() {
         &json!({ "target": "chat:c1", "limit": 5, "cursor": "10-0", "offline": true }),
     )
     .unwrap();
-    assert!(validate_tool_args("list_members", &json!({ "target": "chat:c1", "limit": 0 })).is_err());
-    assert!(validate_tool_args("list_members", &json!({ "target": "chat:c1", "limit": 1001 })).is_err());
-    assert!(validate_tool_args("list_members", &json!({ "target": "chat:c1", "cursor": 5 })).is_err());
+    assert!(
+        validate_tool_args("list_members", &json!({ "target": "chat:c1", "limit": 0 })).is_err()
+    );
+    assert!(validate_tool_args(
+        "list_members",
+        &json!({ "target": "chat:c1", "limit": 1001 })
+    )
+    .is_err());
+    assert!(
+        validate_tool_args("list_members", &json!({ "target": "chat:c1", "cursor": 5 })).is_err()
+    );
     validate_tool_args(
         "list_teams_channels",
         &json!({ "limit": 50, "cursor": "0-0" }),

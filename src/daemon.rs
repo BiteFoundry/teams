@@ -19,7 +19,10 @@ use anyhow::{anyhow, bail, Context, Result};
 use rand::RngCore;
 use serde::{Deserialize, Serialize};
 use tokio::{
-    io::{AsyncBufRead, AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader, ReadBuf},
+    io::{
+        AsyncBufRead, AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt,
+        BufReader, ReadBuf,
+    },
     net::{TcpListener, TcpStream},
     sync::{broadcast, mpsc, watch},
 };
@@ -160,10 +163,7 @@ struct DaemonSharedState {
 }
 
 impl DaemonSharedState {
-    fn new(
-        info: &DaemonRuntimeInfo,
-        started_instant: Instant,
-    ) -> Self {
+    fn new(info: &DaemonRuntimeInfo, started_instant: Instant) -> Self {
         Self {
             pid: info.pid,
             version: info.version.clone(),
@@ -281,7 +281,10 @@ impl StartupLockGuard {
                 }
                 Err(err) => {
                     return Err(err).with_context(|| {
-                        format!("Failed to create daemon startup lock file: {}", path.display())
+                        format!(
+                            "Failed to create daemon startup lock file: {}",
+                            path.display()
+                        )
                     });
                 }
             }
@@ -420,8 +423,9 @@ fn write_secret_file_atomic(path: &Path, data: &[u8]) -> Result<()> {
             .with_context(|| format!("Failed to write temporary state file: {}", tmp.display()))?;
         file.sync_all()
             .with_context(|| format!("Failed to sync temporary state file: {}", tmp.display()))?;
-        fs::set_permissions(&tmp, fs::Permissions::from_mode(0o600))
-            .with_context(|| format!("Failed to set permissions on state file: {}", tmp.display()))?;
+        fs::set_permissions(&tmp, fs::Permissions::from_mode(0o600)).with_context(|| {
+            format!("Failed to set permissions on state file: {}", tmp.display())
+        })?;
     }
 
     #[cfg(not(unix))]
@@ -440,13 +444,16 @@ fn write_secret_file_atomic(path: &Path, data: &[u8]) -> Result<()> {
 
     if let Err(err) = fs::rename(&tmp, path) {
         if path.exists() {
-            fs::remove_file(path)
-                .with_context(|| format!("Failed to replace existing state file: {}", path.display()))?;
-            fs::rename(&tmp, path)
-                .with_context(|| format!("Failed to atomically save state file: {}", path.display()))?;
+            fs::remove_file(path).with_context(|| {
+                format!("Failed to replace existing state file: {}", path.display())
+            })?;
+            fs::rename(&tmp, path).with_context(|| {
+                format!("Failed to atomically save state file: {}", path.display())
+            })?;
         } else {
             let _ = fs::remove_file(&tmp);
-            return Err(err).with_context(|| format!("Failed to save state file: {}", path.display()));
+            return Err(err)
+                .with_context(|| format!("Failed to save state file: {}", path.display()));
         }
     }
     Ok(())
@@ -530,8 +537,12 @@ fn ensure_unix_socket_dir(sock_path: &Path) -> Result<()> {
     if let Some(parent) = sock_path.parent() {
         fs::create_dir_all(parent)
             .with_context(|| format!("Failed to create socket directory: {}", parent.display()))?;
-        fs::set_permissions(parent, fs::Permissions::from_mode(0o700))
-            .with_context(|| format!("Failed to set permissions on socket directory: {}", parent.display()))?;
+        fs::set_permissions(parent, fs::Permissions::from_mode(0o700)).with_context(|| {
+            format!(
+                "Failed to set permissions on socket directory: {}",
+                parent.display()
+            )
+        })?;
     }
     Ok(())
 }
@@ -583,11 +594,10 @@ async fn connect_ipc(transport: &str, endpoint: &str, timeout: Duration) -> Resu
     match transport {
         #[cfg(unix)]
         "unix" => {
-            let stream =
-                tokio::time::timeout(timeout, tokio::net::UnixStream::connect(endpoint))
-                    .await
-                    .context("Unix socket connection timed out")?
-                    .context("Unix socket connection failed")?;
+            let stream = tokio::time::timeout(timeout, tokio::net::UnixStream::connect(endpoint))
+                .await
+                .context("Unix socket connection timed out")?
+                .context("Unix socket connection failed")?;
             Ok(IpcStream::Unix(stream))
         }
         "tcp" => {
@@ -826,7 +836,9 @@ async fn ensure_daemon_started_at(
         cmd.creation_flags(CREATE_NO_WINDOW | DETACHED_PROCESS);
     }
 
-    let mut child = cmd.spawn().context("Failed to spawn background daemon process")?;
+    let mut child = cmd
+        .spawn()
+        .context("Failed to spawn background daemon process")?;
     let deadline = Instant::now() + STARTUP_WAIT_TIMEOUT;
     while Instant::now() < deadline {
         let status = query_daemon_status_at(paths).await?;
@@ -1065,12 +1077,8 @@ async fn run_daemon_inner(
     enable_signals: bool,
 ) -> Result<()> {
     let (engine_event_tx, engine_event_rx) = mpsc::unbounded_channel::<CoreEvent>();
-    let sync_ctrl = sync::spawn_sync_engine(
-        cfg,
-        graph.clone(),
-        storage.clone(),
-        engine_event_tx.clone(),
-    );
+    let sync_ctrl =
+        sync::spawn_sync_engine(cfg, graph.clone(), storage.clone(), engine_event_tx.clone());
 
     if run_bootstrap {
         let boot_graph = graph;
@@ -1643,13 +1651,11 @@ mod tests {
         );
 
         // Also test nudge_daemon RPC directly.
-        assert!(nudge_daemon_at(
-            &harness.paths,
-            Some(SyncCommand::SyncActiveNow),
-            None,
-        )
-        .await
-        .unwrap());
+        assert!(
+            nudge_daemon_at(&harness.paths, Some(SyncCommand::SyncActiveNow), None,)
+                .await
+                .unwrap()
+        );
         let nudged = tokio::time::timeout(Duration::from_secs(1), harness.nudge_rx.recv())
             .await
             .unwrap()
@@ -1722,9 +1728,19 @@ mod tests {
     #[test]
     fn regression_teams_31_only_a_refused_fast_probe_removes_the_state_file() {
         use std::io::{Error, ErrorKind};
-        assert!(fast_probe_error_proves_stale(&Error::from(ErrorKind::ConnectionRefused)));
-        for kind in [ErrorKind::TimedOut, ErrorKind::WouldBlock, ErrorKind::Interrupted, ErrorKind::Other] {
-            assert!(!fast_probe_error_proves_stale(&Error::from(kind)), "{kind:?}");
+        assert!(fast_probe_error_proves_stale(&Error::from(
+            ErrorKind::ConnectionRefused
+        )));
+        for kind in [
+            ErrorKind::TimedOut,
+            ErrorKind::WouldBlock,
+            ErrorKind::Interrupted,
+            ErrorKind::Other,
+        ] {
+            assert!(
+                !fast_probe_error_proves_stale(&Error::from(kind)),
+                "{kind:?}"
+            );
         }
     }
 
@@ -1737,8 +1753,14 @@ mod tests {
             user_id: user.map(str::to_string),
             ..DaemonStatus::default()
         };
-        assert!(running_daemon_is_reusable(&status(Some("user-1")), Some("user-1")));
-        assert!(!running_daemon_is_reusable(&status(Some("user-1")), Some("user-2")));
+        assert!(running_daemon_is_reusable(
+            &status(Some("user-1")),
+            Some("user-1")
+        ));
+        assert!(!running_daemon_is_reusable(
+            &status(Some("user-1")),
+            Some("user-2")
+        ));
         // Unknown on either side stays compatible, as before.
         assert!(running_daemon_is_reusable(&status(Some("user-1")), None));
         assert!(running_daemon_is_reusable(&status(None), Some("user-2")));
@@ -1753,17 +1775,33 @@ mod tests {
         let mut harness = TestDaemonHarness::start(Some("user-1")).await;
 
         // Same account: the daemon keeps running.
-        assert!(!stop_daemon_if_other_user_at(&harness.paths, "user-1").await.unwrap());
-        assert!(query_daemon_status_at(&harness.paths).await.unwrap().running);
+        assert!(!stop_daemon_if_other_user_at(&harness.paths, "user-1")
+            .await
+            .unwrap());
+        assert!(
+            query_daemon_status_at(&harness.paths)
+                .await
+                .unwrap()
+                .running
+        );
 
         // Another account: it is shut down and its state file is gone.
-        assert!(stop_daemon_if_other_user_at(&harness.paths, "user-2").await.unwrap());
+        assert!(stop_daemon_if_other_user_at(&harness.paths, "user-2")
+            .await
+            .unwrap());
         harness.wait_exit().await.unwrap();
         assert!(!harness.paths.state_file.exists());
-        assert!(!query_daemon_status_at(&harness.paths).await.unwrap().running);
+        assert!(
+            !query_daemon_status_at(&harness.paths)
+                .await
+                .unwrap()
+                .running
+        );
 
         // Nothing running: nothing to do.
-        assert!(!stop_daemon_if_other_user_at(&harness.paths, "user-2").await.unwrap());
+        assert!(!stop_daemon_if_other_user_at(&harness.paths, "user-2")
+            .await
+            .unwrap());
     }
 
     #[tokio::test]
@@ -1787,7 +1825,12 @@ mod tests {
         assert!(dup_res.is_ok());
 
         // Original daemon must still be alive.
-        assert!(query_daemon_status_at(&harness.paths).await.unwrap().running);
+        assert!(
+            query_daemon_status_at(&harness.paths)
+                .await
+                .unwrap()
+                .running
+        );
 
         assert!(stop_daemon_at(&harness.paths).await.unwrap());
         harness.wait_exit().await.unwrap();
@@ -1846,11 +1889,17 @@ mod tests {
         let valid = b"{\"ok\":true}\n{\"ok\":false}\n";
         let mut valid_reader = BufReader::new(std::io::Cursor::new(valid));
         assert_eq!(
-            read_limited_line(&mut valid_reader).await.unwrap().as_deref(),
+            read_limited_line(&mut valid_reader)
+                .await
+                .unwrap()
+                .as_deref(),
             Some("{\"ok\":true}")
         );
         assert_eq!(
-            read_limited_line(&mut valid_reader).await.unwrap().as_deref(),
+            read_limited_line(&mut valid_reader)
+                .await
+                .unwrap()
+                .as_deref(),
             Some("{\"ok\":false}")
         );
         assert_eq!(read_limited_line(&mut valid_reader).await.unwrap(), None);

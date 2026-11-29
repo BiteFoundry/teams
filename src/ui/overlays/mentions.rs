@@ -110,10 +110,13 @@ impl MentionPopup {
 
         let frame_area = frame.area();
         let y = composer_area.y.saturating_sub(height);
-        let x = composer_area
-            .x
-            .min(frame_area.width.saturating_sub(width));
-        let area = Rect::new(x, y, width.min(frame_area.width), height.min(frame_area.height));
+        let x = composer_area.x.min(frame_area.width.saturating_sub(width));
+        let area = Rect::new(
+            x,
+            y,
+            width.min(frame_area.width),
+            height.min(frame_area.height),
+        );
         if area.width == 0 || area.height == 0 {
             return;
         }
@@ -225,7 +228,11 @@ pub fn filter_candidates(members: &[MemberInfo], query: &str) -> Vec<MentionCand
         let b_starts = !needle.is_empty() && b.display_name.to_lowercase().starts_with(&needle);
         b_starts
             .cmp(&a_starts)
-            .then_with(|| a.display_name.to_lowercase().cmp(&b.display_name.to_lowercase()))
+            .then_with(|| {
+                a.display_name
+                    .to_lowercase()
+                    .cmp(&b.display_name.to_lowercase())
+            })
             .then_with(|| a.user_id.cmp(&b.user_id))
     });
     out.truncate(8);

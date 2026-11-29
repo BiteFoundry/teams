@@ -144,7 +144,9 @@ async fn dispatch_command(
         }
         Some(Command::Logout { json }) => Box::pin(cmd_logout(cfg, json)).await,
         Some(Command::Whoami { json }) => Box::pin(cmd_whoami(cfg, persona, json)).await,
-        Some(Command::Doctor { probe, json }) => Box::pin(cmd_doctor(cfg, persona, probe, json)).await,
+        Some(Command::Doctor { probe, json }) => {
+            Box::pin(cmd_doctor(cfg, persona, probe, json)).await
+        }
         Some(Command::Chats {
             limit,
             refresh,
@@ -157,16 +159,28 @@ async fn dispatch_command(
             message,
             json,
         }) => Box::pin(cmd_new_chat(cfg, to, topic, message, json)).await,
-        Some(Command::UpdateChat { target, topic, json }) => {
-            Box::pin(cmd_update_chat(cfg, &target, &topic, json)).await
-        }
+        Some(Command::UpdateChat {
+            target,
+            topic,
+            json,
+        }) => Box::pin(cmd_update_chat(cfg, &target, &topic, json)).await,
         Some(Command::Teams {
             limit,
             cursor,
             refresh,
             cached,
             json,
-        }) => Box::pin(cmd_teams(cfg, limit, cursor.as_deref(), refresh, cached, json)).await,
+        }) => {
+            Box::pin(cmd_teams(
+                cfg,
+                limit,
+                cursor.as_deref(),
+                refresh,
+                cached,
+                json,
+            ))
+            .await
+        }
         Some(Command::Channels {
             team_query,
             limit,
@@ -369,14 +383,34 @@ async fn dispatch_command(
             thread,
             yes,
             json,
-        }) => Box::pin(cmd_delete(cfg, &target, &msg_id, thread.as_deref(), yes, json)).await,
+        }) => {
+            Box::pin(cmd_delete(
+                cfg,
+                &target,
+                &msg_id,
+                thread.as_deref(),
+                yes,
+                json,
+            ))
+            .await
+        }
         Some(Command::Members {
             target,
             limit,
             cursor,
             offline,
             json,
-        }) => Box::pin(cmd_members(cfg, &target, limit, cursor.as_deref(), offline, json)).await,
+        }) => {
+            Box::pin(cmd_members(
+                cfg,
+                &target,
+                limit,
+                cursor.as_deref(),
+                offline,
+                json,
+            ))
+            .await
+        }
         Some(Command::Users { query, limit, json }) => {
             Box::pin(cmd_users(cfg, &query, limit, json)).await
         }

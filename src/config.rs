@@ -280,7 +280,9 @@ fn apply_env_overrides(cfg: &mut AppConfig) -> Vec<EnvField> {
         cfg.auto_daemon = v;
         applied.push(EnvField::AutoDaemon);
     }
-    if let Some(v) = text(&["TEAMS_IMAGE_PROTOCOL"]).and_then(|v| ImageProtocolPreference::parse_str(&v)) {
+    if let Some(v) =
+        text(&["TEAMS_IMAGE_PROTOCOL"]).and_then(|v| ImageProtocolPreference::parse_str(&v))
+    {
         cfg.image_protocol = v;
         applied.push(EnvField::ImageProtocol);
     }
@@ -502,7 +504,13 @@ pub fn db_path(user_id: Option<&str>) -> PathBuf {
         .unwrap_or("default");
     let sanitized: String = bucket
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
         .collect();
     data_dir().join(sanitized).join("cache.db")
 }
@@ -551,7 +559,10 @@ fn write_atomic_with_mode(path: &Path, data: &[u8], mode_0600: bool) -> Result<(
                 );
             }
             let resolved = fs::canonicalize(path).with_context(|| {
-                format!("Refusing to write through broken symlink: {}", path.display())
+                format!(
+                    "Refusing to write through broken symlink: {}",
+                    path.display()
+                )
             })?;
             if fs::metadata(&resolved).map(|m| m.is_dir()).unwrap_or(false) {
                 bail!(
@@ -570,10 +581,7 @@ fn write_atomic_with_mode(path: &Path, data: &[u8], mode_0600: bool) -> Result<(
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
-    let name = dest
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or("file");
+    let name = dest.file_name().and_then(|n| n.to_str()).unwrap_or("file");
     let pid = std::process::id();
     let seq = ATOMIC_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
     let tmp = parent.join(format!(".{name}.{pid}.{seq}.tmp"));
@@ -625,7 +633,8 @@ fn replace_existing_with_backup(
     original_err: std::io::Error,
 ) -> Result<()> {
     if path.symlink_metadata().is_err() {
-        return Err(original_err).with_context(|| format!("Failed to save file: {}", path.display()));
+        return Err(original_err)
+            .with_context(|| format!("Failed to save file: {}", path.display()));
     }
     let backup = parent.join(format!(".{name}.{pid}.{seq}.bak"));
     fs::rename(path, &backup)
@@ -683,7 +692,10 @@ pub(crate) fn expand_tilde(input: &str) -> PathBuf {
     if input == "~" {
         return dirs::home_dir().unwrap_or_else(|| PathBuf::from("~"));
     }
-    if let Some(rest) = input.strip_prefix("~/").or_else(|| input.strip_prefix("~\\")) {
+    if let Some(rest) = input
+        .strip_prefix("~/")
+        .or_else(|| input.strip_prefix("~\\"))
+    {
         if let Some(home) = dirs::home_dir() {
             return home.join(rest);
         }
@@ -745,8 +757,10 @@ mod tests {
     ];
 
     fn env_for(config_dir: &Path, set: &[(&'static str, &'static str)]) -> EnvVarGuard {
-        let dir: &'static str = Box::leak(config_dir.to_string_lossy().into_owned().into_boxed_str());
-        let mut vars: Vec<(&'static str, Option<&str>)> = OVERRIDE_VARS.iter().map(|k| (*k, None)).collect();
+        let dir: &'static str =
+            Box::leak(config_dir.to_string_lossy().into_owned().into_boxed_str());
+        let mut vars: Vec<(&'static str, Option<&str>)> =
+            OVERRIDE_VARS.iter().map(|k| (*k, None)).collect();
         vars.push(("TEAMS_CONFIG_DIR", Some(dir)));
         for &(k, v) in set {
             vars.retain(|(name, _)| *name != k);
@@ -803,7 +817,10 @@ mod tests {
             cfg.tenant_id = "tenant-from-login".to_string(); // `login --tenant-id`
             cfg.save().unwrap();
         }
-        assert_eq!(AppConfig::load_from(&path).unwrap().tenant_id, "tenant-from-login");
+        assert_eq!(
+            AppConfig::load_from(&path).unwrap().tenant_id,
+            "tenant-from-login"
+        );
     }
 
     #[test]
@@ -827,12 +844,18 @@ mod tests {
         // No file yet, override set: the built-in default is written, not the override.
         fs::remove_file(&path).unwrap();
         {
-            let _env = env_for(dir.path(), &[("TEAMS_GRAPH_BASE_URL", "http://127.0.0.1:9/v1.0")]);
+            let _env = env_for(
+                dir.path(),
+                &[("TEAMS_GRAPH_BASE_URL", "http://127.0.0.1:9/v1.0")],
+            );
             let cfg = AppConfig::load();
             assert_eq!(cfg.graph_base_url, "http://127.0.0.1:9/v1.0");
             cfg.save().unwrap();
         }
-        assert_eq!(AppConfig::load_from(&path).unwrap().graph_base_url, DEFAULT_GRAPH_BASE_URL);
+        assert_eq!(
+            AppConfig::load_from(&path).unwrap().graph_base_url,
+            DEFAULT_GRAPH_BASE_URL
+        );
     }
 
     #[test]
@@ -1006,7 +1029,10 @@ mod tests {
 
         // Verify serde aliases (`iterm`, `halfblocks`, `ansi`) deserialize cleanly
         for (raw, expected) in [
-            ("image_protocol = \"iterm\"\n", ImageProtocolPreference::Iterm2),
+            (
+                "image_protocol = \"iterm\"\n",
+                ImageProtocolPreference::Iterm2,
+            ),
             (
                 "image_protocol = \"halfblocks\"\n",
                 ImageProtocolPreference::Halfblock,

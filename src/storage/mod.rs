@@ -94,8 +94,8 @@ impl Storage {
 
     /// Opens an existing database with a single read-only connection without creating an empty DB file.
     pub fn open_readonly(path: &Path) -> Result<Self> {
-        let flags = rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY
-            | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX;
+        let flags =
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX;
         let conn = rusqlite::Connection::open_with_flags(path, flags)?;
         db::init_reader_connection(&conn)?;
         let trigram_enabled: bool = conn
@@ -142,9 +142,9 @@ impl Storage {
     }
 
     fn lock_conn(&self) -> Result<std::sync::MutexGuard<'_, rusqlite::Connection>> {
-        self.conn
-            .lock()
-            .map_err(|_| anyhow::anyhow!("Failed to acquire SQLite connection lock (poisoned mutex)"))
+        self.conn.lock().map_err(|_| {
+            anyhow::anyhow!("Failed to acquire SQLite connection lock (poisoned mutex)")
+        })
     }
 
     fn read_conn(&self) -> Result<ReadConnGuard<'_>> {
@@ -216,8 +216,11 @@ impl Storage {
                 team.channels = old.channels.clone();
             }
         }
-        let failed: std::collections::HashSet<String> =
-            fetched.channel_errors.iter().map(|e| e.team_id.clone()).collect();
+        let failed: std::collections::HashSet<String> = fetched
+            .channel_errors
+            .iter()
+            .map(|e| e.team_id.clone())
+            .collect();
         let mut conn = self.lock_conn()?;
         repo::upsert_joined_teams_and_prune(&mut conn, &merged, &failed)?;
         Ok(merged)
@@ -528,9 +531,7 @@ pub(crate) fn apply_reaction_toggle(
     enable: bool,
     my_display_name: Option<&str>,
 ) {
-    let clean_name = my_display_name
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
+    let clean_name = my_display_name.map(str::trim).filter(|s| !s.is_empty());
     if let Some(r) = msg
         .reactions
         .iter_mut()
@@ -572,7 +573,12 @@ mod tests {
     use super::*;
     use crate::models::{ChannelSummary, ConversationKind, ConversationTarget, MentionInfo};
 
-    fn sample_chat(id: &str, title: &str, pinned: bool, updated: Option<&str>) -> ConversationSummary {
+    fn sample_chat(
+        id: &str,
+        title: &str,
+        pinned: bool,
+        updated: Option<&str>,
+    ) -> ConversationSummary {
         let target = ConversationTarget::Chat {
             chat_id: id.to_string(),
         };
@@ -800,11 +806,17 @@ mod tests {
         assert_eq!(thread.replies[0].msg_id, "m1-r1");
         assert_eq!(thread.replies[1].msg_id, "m1-r2");
 
-        assert!(storage.get_fetched_thread(conv_key, "m1", 1).unwrap().is_none());
+        assert!(storage
+            .get_fetched_thread(conv_key, "m1", 1)
+            .unwrap()
+            .is_none());
         let mut window = thread.clone();
         window.replies.remove(0);
         storage.save_fetched_thread(&window, false).unwrap();
-        assert!(storage.get_fetched_thread(conv_key, "m1", 2).unwrap().is_none());
+        assert!(storage
+            .get_fetched_thread(conv_key, "m1", 2)
+            .unwrap()
+            .is_none());
         assert_eq!(
             storage
                 .get_fetched_thread(conv_key, "m1", 1)
@@ -875,7 +887,9 @@ mod tests {
         assert_eq!(hits[0].conv_title, "프로젝트방");
 
         // >= 3 chars English case-insensitive
-        let eng_hits = storage.search_messages("kubernetes", Some(&conv_key), 10).unwrap();
+        let eng_hits = storage
+            .search_messages("kubernetes", Some(&conv_key), 10)
+            .unwrap();
         assert_eq!(eng_hits.len(), 1);
         assert!(eng_hits[0].snippet.contains("Kubernetes"));
 
@@ -903,8 +917,14 @@ mod tests {
         );
         m1_updated.last_modified_at = Some("2026-11-15T09:10:00Z".to_string());
         storage.upsert_messages(&[m1_updated]).unwrap();
-        assert!(storage.search_messages("Kubernetes", None, 10).unwrap().is_empty());
-        assert_eq!(storage.search_messages("수정됨", None, 10).unwrap().len(), 1);
+        assert!(storage
+            .search_messages("Kubernetes", None, 10)
+            .unwrap()
+            .is_empty());
+        assert_eq!(
+            storage.search_messages("수정됨", None, 10).unwrap().len(),
+            1
+        );
     }
 
     #[test]
@@ -935,7 +955,10 @@ mod tests {
         let members = storage.list_members(conv_key).unwrap();
         assert_eq!(members.len(), 1);
         assert_eq!(
-            members[0].presence.as_ref().map(|p| p.availability.as_str()),
+            members[0]
+                .presence
+                .as_ref()
+                .map(|p| p.availability.as_str()),
             Some("Available")
         );
 
@@ -989,7 +1012,12 @@ mod tests {
         let db_file = dir.path().join("teams-concurrent.db");
         let storage = Storage::open(&db_file).unwrap();
 
-        let chat = sample_chat("c-wal", "Concurrency Test Room", true, Some("2026-11-15T12:00:00Z"));
+        let chat = sample_chat(
+            "c-wal",
+            "Concurrency Test Room",
+            true,
+            Some("2026-11-15T12:00:00Z"),
+        );
         let conv_key = chat.conv_key.clone();
         storage.upsert_conversations(&[chat]).unwrap();
         let m1 = sample_msg(
@@ -1023,7 +1051,9 @@ mod tests {
                             "WAL reader pool concurrent read verification message"
                         );
 
-                        let hits = storage.search_messages("concurrent read", None, 10).unwrap();
+                        let hits = storage
+                            .search_messages("concurrent read", None, 10)
+                            .unwrap();
                         assert_eq!(hits.len(), 1);
                         assert_eq!(hits[0].msg_id, "m1");
                     });
@@ -1068,7 +1098,10 @@ mod tests {
         );
         assert_eq!(storage.upsert_messages(&[m1.clone()]).unwrap(), 1);
         assert_eq!(
-            storage.search_messages("Kubernetes", None, 10).unwrap().len(),
+            storage
+                .search_messages("Kubernetes", None, 10)
+                .unwrap()
+                .len(),
             1
         );
 
@@ -1078,7 +1111,10 @@ mod tests {
         let changes_after_noop = storage.conn().lock().unwrap().total_changes();
         assert_eq!(changes_after_noop - changes_before_noop, 0);
         assert_eq!(
-            storage.search_messages("Kubernetes", None, 10).unwrap().len(),
+            storage
+                .search_messages("Kubernetes", None, 10)
+                .unwrap()
+                .len(),
             1
         );
 
@@ -1090,11 +1126,18 @@ mod tests {
         let changes_after_meta = storage.conn().lock().unwrap().total_changes();
         assert_eq!(changes_after_meta - changes_before_meta, 1);
         assert_eq!(
-            storage.get_message(&conv_key, "m1").unwrap().unwrap().reply_count,
+            storage
+                .get_message(&conv_key, "m1")
+                .unwrap()
+                .unwrap()
+                .reply_count,
             3
         );
         assert_eq!(
-            storage.search_messages("Kubernetes", None, 10).unwrap().len(),
+            storage
+                .search_messages("Kubernetes", None, 10)
+                .unwrap()
+                .len(),
             1
         );
 
@@ -1102,9 +1145,15 @@ mod tests {
         m1.body_plain = "Edited body PostgreSQL check".to_string();
         m1.last_modified_at = Some("2026-11-15T09:05:00Z".to_string());
         storage.upsert_messages(&[m1.clone()]).unwrap();
-        assert!(storage.search_messages("Kubernetes", None, 10).unwrap().is_empty());
+        assert!(storage
+            .search_messages("Kubernetes", None, 10)
+            .unwrap()
+            .is_empty());
         assert_eq!(
-            storage.search_messages("PostgreSQL", None, 10).unwrap().len(),
+            storage
+                .search_messages("PostgreSQL", None, 10)
+                .unwrap()
+                .len(),
             1
         );
 
@@ -1112,8 +1161,17 @@ mod tests {
         m1.deleted = true;
         m1.last_modified_at = Some("2026-11-15T09:10:00Z".to_string());
         storage.upsert_messages(&[m1]).unwrap();
-        assert!(storage.get_message(&conv_key, "m1").unwrap().unwrap().deleted);
-        assert!(storage.search_messages("PostgreSQL", None, 10).unwrap().is_empty());
+        assert!(
+            storage
+                .get_message(&conv_key, "m1")
+                .unwrap()
+                .unwrap()
+                .deleted
+        );
+        assert!(storage
+            .search_messages("PostgreSQL", None, 10)
+            .unwrap()
+            .is_empty());
     }
 
     #[test]
@@ -1145,7 +1203,10 @@ mod tests {
 
         // Populate pooled reader connections before calling shrink_memory
         assert_eq!(wal.list_conversations().unwrap().len(), 1);
-        assert_eq!(wal.list_root_messages(&conv_key, 10, None).unwrap().len(), 1);
+        assert_eq!(
+            wal.list_root_messages(&conv_key, 10, None).unwrap().len(),
+            1
+        );
         let pooled_count = wal.readers.as_ref().unwrap().lock().unwrap().len();
         assert!(pooled_count >= 1);
 
@@ -1162,7 +1223,10 @@ mod tests {
             "2026-11-15T12:05:00Z",
         );
         wal.upsert_messages(&[msg2]).unwrap();
-        assert_eq!(wal.list_root_messages(&conv_key, 10, None).unwrap().len(), 2);
+        assert_eq!(
+            wal.list_root_messages(&conv_key, 10, None).unwrap().len(),
+            2
+        );
     }
 
     #[test]
@@ -1173,7 +1237,15 @@ mod tests {
         storage.upsert_conversations(&[chat]).unwrap();
 
         let ts = "2026-11-15T10:00:00Z";
-        let m0 = sample_msg(&conv_key, "m0", None, "Bob", "earlier", None, "2026-11-15T09:59:59Z");
+        let m0 = sample_msg(
+            &conv_key,
+            "m0",
+            None,
+            "Bob",
+            "earlier",
+            None,
+            "2026-11-15T09:59:59Z",
+        );
         let m1 = sample_msg(&conv_key, "m1", None, "Bob", "first", None, ts);
         let m2 = sample_msg(&conv_key, "m2", None, "Carol", "second", None, ts);
         let m3 = sample_msg(&conv_key, "m3", None, "Dave", "third", None, ts);
@@ -1253,16 +1325,59 @@ mod tests {
         let conv_key = chat.conv_key.clone();
         storage.upsert_conversations(&[chat]).unwrap();
 
-        let mut root = sample_msg(&conv_key, "root1", None, "Alice", "Root", None, "2026-11-15T09:00:00Z");
-        let rep1 = sample_msg(&conv_key, "r1", Some("root1"), "Bob", "Reply 1", None, "2026-11-15T09:01:00Z");
-        let mut rep2 = sample_msg(&conv_key, "r2", Some("root1"), "Carol", "Reply 2", None, "2026-11-15T09:02:00Z");
-        assert_eq!(storage.upsert_messages(&[root.clone(), rep1, rep2.clone()]).unwrap(), 3);
-        assert_eq!(storage.get_message(&conv_key, "root1").unwrap().unwrap().reply_count, 2);
+        let mut root = sample_msg(
+            &conv_key,
+            "root1",
+            None,
+            "Alice",
+            "Root",
+            None,
+            "2026-11-15T09:00:00Z",
+        );
+        let rep1 = sample_msg(
+            &conv_key,
+            "r1",
+            Some("root1"),
+            "Bob",
+            "Reply 1",
+            None,
+            "2026-11-15T09:01:00Z",
+        );
+        let mut rep2 = sample_msg(
+            &conv_key,
+            "r2",
+            Some("root1"),
+            "Carol",
+            "Reply 2",
+            None,
+            "2026-11-15T09:02:00Z",
+        );
+        assert_eq!(
+            storage
+                .upsert_messages(&[root.clone(), rep1, rep2.clone()])
+                .unwrap(),
+            3
+        );
+        assert_eq!(
+            storage
+                .get_message(&conv_key, "root1")
+                .unwrap()
+                .unwrap()
+                .reply_count,
+            2
+        );
 
         // Soft-deleting rep2 updates root reply_count accurately from 2 -> 1
         rep2.deleted = true;
         assert_eq!(storage.upsert_messages(&[rep2]).unwrap(), 1);
-        assert_eq!(storage.get_message(&conv_key, "root1").unwrap().unwrap().reply_count, 1);
+        assert_eq!(
+            storage
+                .get_message(&conv_key, "root1")
+                .unwrap()
+                .unwrap()
+                .reply_count,
+            1
+        );
 
         // Editing attachments & mentions without changing last_modified_at is NOT skipped
         root.attachments.push(AttachmentInfo {
@@ -1274,7 +1389,15 @@ mod tests {
             thumbnail_url: None,
         });
         assert_eq!(storage.upsert_messages(&[root.clone()]).unwrap(), 1);
-        assert_eq!(storage.get_message(&conv_key, "root1").unwrap().unwrap().attachments.len(), 1);
+        assert_eq!(
+            storage
+                .get_message(&conv_key, "root1")
+                .unwrap()
+                .unwrap()
+                .attachments
+                .len(),
+            1
+        );
 
         root.mentions.push(MentionInfo {
             id: 0,
@@ -1294,8 +1417,24 @@ mod tests {
         let conv_key = chat.conv_key.clone();
         storage.upsert_conversations(&[chat]).unwrap();
 
-        let m1 = sample_msg(&conv_key, "m1", None, "Alice", "one", None, "2026-11-20T01:00:00Z");
-        let m2 = sample_msg(&conv_key, "m2", None, "Bob", "two", None, "2026-11-20T02:00:00Z");
+        let m1 = sample_msg(
+            &conv_key,
+            "m1",
+            None,
+            "Alice",
+            "one",
+            None,
+            "2026-11-20T01:00:00Z",
+        );
+        let m2 = sample_msg(
+            &conv_key,
+            "m2",
+            None,
+            "Bob",
+            "two",
+            None,
+            "2026-11-20T02:00:00Z",
+        );
 
         // Initial insert returns both IDs; duplicates in the same batch are deduplicated.
         let changed = storage
@@ -1318,7 +1457,11 @@ mod tests {
             vec!["m1"]
         );
         assert_eq!(
-            storage.get_message(&conv_key, "m1").unwrap().unwrap().body_html,
+            storage
+                .get_message(&conv_key, "m1")
+                .unwrap()
+                .unwrap()
+                .body_html,
             html_only.body_html
         );
 
@@ -1329,7 +1472,15 @@ mod tests {
         m1_edit.last_modified_at = Some("2026-11-20T02:05:00Z".to_string());
         let mut m2_del = m2.clone();
         m2_del.deleted = true;
-        let m3 = sample_msg(&conv_key, "m3", None, "Alice", "three", None, "2026-11-20T03:00:00Z");
+        let m3 = sample_msg(
+            &conv_key,
+            "m3",
+            None,
+            "Alice",
+            "three",
+            None,
+            "2026-11-20T03:00:00Z",
+        );
 
         let changed2 = storage
             .upsert_messages_returning_changed_ids(&[m1_edit, m2_del, m3])
@@ -1367,52 +1518,112 @@ mod tests {
         let conv_key = chat.conv_key.clone();
         storage.upsert_conversations(&[chat]).unwrap();
 
-        let mut m1 = sample_msg(&conv_key, "m1", None, "Alice", "older-token", None, "2026-11-20T01:00:00Z");
+        let mut m1 = sample_msg(
+            &conv_key,
+            "m1",
+            None,
+            "Alice",
+            "older-token",
+            None,
+            "2026-11-20T01:00:00Z",
+        );
         m1.body_html = "<p><at id=\"0\">Alice</at> older-token</p>".to_string();
         m1.mentions = vec![crate::models::MentionInfo {
             id: 0,
             user_id: "u-alice".to_string(),
             display_name: "Alice".to_string(),
         }];
-        let m2 = sample_msg(&conv_key, "m2", None, "Alice", "alpha-before-edit", None, "2026-11-20T02:00:00Z");
+        let m2 = sample_msg(
+            &conv_key,
+            "m2",
+            None,
+            "Alice",
+            "alpha-before-edit",
+            None,
+            "2026-11-20T02:00:00Z",
+        );
         storage.upsert_messages(&[m1, m2]).unwrap();
         assert_eq!(
-            storage.get_conversation(&conv_key).unwrap().unwrap().last_msg_preview.as_deref(),
+            storage
+                .get_conversation(&conv_key)
+                .unwrap()
+                .unwrap()
+                .last_msg_preview
+                .as_deref(),
             Some("alpha-before-edit")
         );
 
         // 1) Editing an older message keeps last_msg_preview pointing at m2 and drops stale mentions.
         let (edited_m1, _) = storage
-            .apply_local_edit(&conv_key, "m1", "<p>older-edited</p>", "2026-11-20T02:05:00Z")
+            .apply_local_edit(
+                &conv_key,
+                "m1",
+                "<p>older-edited</p>",
+                "2026-11-20T02:05:00Z",
+            )
             .unwrap()
             .unwrap();
-        assert!(edited_m1.mentions.is_empty(), "stale mentions must be cleared on full edit");
         assert!(
-            storage
-                .get_message(&conv_key, "m1")
-                .unwrap()
-                .unwrap()
-                .mentions
-                .is_empty()
+            edited_m1.mentions.is_empty(),
+            "stale mentions must be cleared on full edit"
         );
+        assert!(storage
+            .get_message(&conv_key, "m1")
+            .unwrap()
+            .unwrap()
+            .mentions
+            .is_empty());
         assert_eq!(
-            storage.get_conversation(&conv_key).unwrap().unwrap().last_msg_preview.as_deref(),
+            storage
+                .get_conversation(&conv_key)
+                .unwrap()
+                .unwrap()
+                .last_msg_preview
+                .as_deref(),
             Some("alpha-before-edit")
         );
-        assert!(storage.search_messages("older-token", None, 10).unwrap().is_empty());
-        assert_eq!(storage.search_messages("older-edited", None, 10).unwrap().len(), 1);
+        assert!(storage
+            .search_messages("older-token", None, 10)
+            .unwrap()
+            .is_empty());
+        assert_eq!(
+            storage
+                .search_messages("older-edited", None, 10)
+                .unwrap()
+                .len(),
+            1
+        );
 
         // 2) Editing the newest message updates FTS5 and conversations.last_msg_preview.
         let (_, edit_out) = storage
-            .apply_local_edit(&conv_key, "m2", "<p>beta-after-edit</p>", "2026-11-20T02:10:00Z")
+            .apply_local_edit(
+                &conv_key,
+                "m2",
+                "<p>beta-after-edit</p>",
+                "2026-11-20T02:10:00Z",
+            )
             .unwrap()
             .unwrap();
         assert_eq!(edit_out.changed_ids, vec!["m2".to_string()]);
         assert_eq!(edit_out.preview_updated_convs, vec![conv_key.clone()]);
-        assert!(storage.search_messages("alpha-before-edit", None, 10).unwrap().is_empty());
-        assert_eq!(storage.search_messages("beta-after-edit", None, 10).unwrap().len(), 1);
+        assert!(storage
+            .search_messages("alpha-before-edit", None, 10)
+            .unwrap()
+            .is_empty());
         assert_eq!(
-            storage.get_conversation(&conv_key).unwrap().unwrap().last_msg_preview.as_deref(),
+            storage
+                .search_messages("beta-after-edit", None, 10)
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(
+            storage
+                .get_conversation(&conv_key)
+                .unwrap()
+                .unwrap()
+                .last_msg_preview
+                .as_deref(),
             Some("beta-after-edit")
         );
 
@@ -1433,19 +1644,32 @@ mod tests {
             .apply_local_reaction(&conv_key, "m2", "heart", false, Some("Me"))
             .unwrap()
             .unwrap();
-        assert!(storage.get_message(&conv_key, "m2").unwrap().unwrap().reactions.is_empty());
+        assert!(storage
+            .get_message(&conv_key, "m2")
+            .unwrap()
+            .unwrap()
+            .reactions
+            .is_empty());
 
         // 4) Soft-deleting the newest message clears FTS5 and sets preview to "(deleted message)".
         storage
             .apply_local_soft_delete(&conv_key, "m2", "2026-11-20T02:15:00Z")
             .unwrap()
             .unwrap();
-        assert!(storage.search_messages("beta-after-edit", None, 10).unwrap().is_empty());
+        assert!(storage
+            .search_messages("beta-after-edit", None, 10)
+            .unwrap()
+            .is_empty());
         let deleted_m2 = storage.get_message(&conv_key, "m2").unwrap().unwrap();
         assert!(deleted_m2.deleted);
         assert_eq!(deleted_m2.body_plain, "(deleted message)");
         assert_eq!(
-            storage.get_conversation(&conv_key).unwrap().unwrap().last_msg_preview.as_deref(),
+            storage
+                .get_conversation(&conv_key)
+                .unwrap()
+                .unwrap()
+                .last_msg_preview
+                .as_deref(),
             Some("(deleted message)")
         );
     }
@@ -1454,7 +1678,15 @@ mod tests {
     fn test_list_thread_replies_returns_newest_limit_in_chronological_order() {
         let storage = Storage::open_in_memory().unwrap();
         let conv_key = "chan:t1:ch1";
-        let root = sample_msg(conv_key, "root", None, "Alice", "root post", None, "2026-11-20T05:00:00Z");
+        let root = sample_msg(
+            conv_key,
+            "root",
+            None,
+            "Alice",
+            "root post",
+            None,
+            "2026-11-20T05:00:00Z",
+        );
         let mut all = vec![root];
         for i in 1..=12 {
             all.push(sample_msg(
@@ -1478,10 +1710,42 @@ mod tests {
     fn fetched_thread_reports_coverage() {
         let storage = Storage::open_in_memory().unwrap();
         let conv_key = "chan:t1:ch1";
-        let root = sample_msg(conv_key, "m1", None, "Alice", "root", None, "2026-11-20T09:00:00Z");
-        let r1 = sample_msg(conv_key, "r1", Some("m1"), "Bob", "reply 1", None, "2026-11-20T09:01:00Z");
-        let r2 = sample_msg(conv_key, "r2", Some("m1"), "Bob", "reply 2", None, "2026-11-20T09:02:00Z");
-        let r3 = sample_msg(conv_key, "r3", Some("m1"), "Bob", "reply 3", None, "2026-11-20T09:03:00Z");
+        let root = sample_msg(
+            conv_key,
+            "m1",
+            None,
+            "Alice",
+            "root",
+            None,
+            "2026-11-20T09:00:00Z",
+        );
+        let r1 = sample_msg(
+            conv_key,
+            "r1",
+            Some("m1"),
+            "Bob",
+            "reply 1",
+            None,
+            "2026-11-20T09:01:00Z",
+        );
+        let r2 = sample_msg(
+            conv_key,
+            "r2",
+            Some("m1"),
+            "Bob",
+            "reply 2",
+            None,
+            "2026-11-20T09:02:00Z",
+        );
+        let r3 = sample_msg(
+            conv_key,
+            "r3",
+            Some("m1"),
+            "Bob",
+            "reply 3",
+            None,
+            "2026-11-20T09:03:00Z",
+        );
 
         // 1) Incomplete window of newest 2 replies
         let partial = ThreadView {
@@ -1490,14 +1754,35 @@ mod tests {
             replies: vec![r2.clone(), r3.clone()],
         };
         storage.save_fetched_thread(&partial, false).unwrap();
-        let (t1, cov1) = storage.get_fetched_thread(conv_key, "m1", 1).unwrap().unwrap();
+        let (t1, cov1) = storage
+            .get_fetched_thread(conv_key, "m1", 1)
+            .unwrap()
+            .unwrap();
         assert_eq!(t1.replies.len(), 1);
         assert_eq!(t1.replies[0].msg_id, "r3");
-        assert_eq!(cov1, ThreadCoverage { has_more: true, reply_total: None });
-        let (t2, cov2) = storage.get_fetched_thread(conv_key, "m1", 2).unwrap().unwrap();
+        assert_eq!(
+            cov1,
+            ThreadCoverage {
+                has_more: true,
+                reply_total: None
+            }
+        );
+        let (t2, cov2) = storage
+            .get_fetched_thread(conv_key, "m1", 2)
+            .unwrap()
+            .unwrap();
         assert_eq!(t2.replies.len(), 2);
-        assert_eq!(cov2, ThreadCoverage { has_more: true, reply_total: None });
-        assert!(storage.get_fetched_thread(conv_key, "m1", 3).unwrap().is_none());
+        assert_eq!(
+            cov2,
+            ThreadCoverage {
+                has_more: true,
+                reply_total: None
+            }
+        );
+        assert!(storage
+            .get_fetched_thread(conv_key, "m1", 3)
+            .unwrap()
+            .is_none());
 
         // 2) Complete window of all 3 replies
         let full = ThreadView {
@@ -1506,15 +1791,42 @@ mod tests {
             replies: vec![r1, r2, r3],
         };
         storage.save_fetched_thread(&full, true).unwrap();
-        let (t2c, cov2c) = storage.get_fetched_thread(conv_key, "m1", 2).unwrap().unwrap();
+        let (t2c, cov2c) = storage
+            .get_fetched_thread(conv_key, "m1", 2)
+            .unwrap()
+            .unwrap();
         assert_eq!(t2c.replies.len(), 2);
-        assert_eq!(cov2c, ThreadCoverage { has_more: true, reply_total: Some(3) });
-        let (t3c, cov3c) = storage.get_fetched_thread(conv_key, "m1", 3).unwrap().unwrap();
+        assert_eq!(
+            cov2c,
+            ThreadCoverage {
+                has_more: true,
+                reply_total: Some(3)
+            }
+        );
+        let (t3c, cov3c) = storage
+            .get_fetched_thread(conv_key, "m1", 3)
+            .unwrap()
+            .unwrap();
         assert_eq!(t3c.replies.len(), 3);
-        assert_eq!(cov3c, ThreadCoverage { has_more: false, reply_total: Some(3) });
-        let (t50c, cov50c) = storage.get_fetched_thread(conv_key, "m1", 50).unwrap().unwrap();
+        assert_eq!(
+            cov3c,
+            ThreadCoverage {
+                has_more: false,
+                reply_total: Some(3)
+            }
+        );
+        let (t50c, cov50c) = storage
+            .get_fetched_thread(conv_key, "m1", 50)
+            .unwrap()
+            .unwrap();
         assert_eq!(t50c.replies.len(), 3);
-        assert_eq!(cov50c, ThreadCoverage { has_more: false, reply_total: Some(3) });
+        assert_eq!(
+            cov50c,
+            ThreadCoverage {
+                has_more: false,
+                reply_total: Some(3)
+            }
+        );
 
         // 3) Verified empty thread (0 replies, complete)
         let empty = ThreadView {
@@ -1523,9 +1835,18 @@ mod tests {
             replies: Vec::new(),
         };
         storage.save_fetched_thread(&empty, true).unwrap();
-        let (te, cove) = storage.get_fetched_thread(conv_key, "m1", 50).unwrap().unwrap();
+        let (te, cove) = storage
+            .get_fetched_thread(conv_key, "m1", 50)
+            .unwrap()
+            .unwrap();
         assert!(te.replies.is_empty());
-        assert_eq!(cove, ThreadCoverage { has_more: false, reply_total: Some(0) });
+        assert_eq!(
+            cove,
+            ThreadCoverage {
+                has_more: false,
+                reply_total: Some(0)
+            }
+        );
     }
 
     // TEAMS-27: a shallow cursor must not replace a deeper one.
@@ -1542,21 +1863,33 @@ mod tests {
         let stored = |st: &Storage| st.get_sync_cursor(&scope).unwrap().unwrap();
 
         // No cursor yet: saved.
-        assert!(storage.save_history_cursor_if_deeper(&cursor(Some("page2"), "2026-11-20T10:00:00Z")).unwrap());
+        assert!(storage
+            .save_history_cursor_if_deeper(&cursor(Some("page2"), "2026-11-20T10:00:00Z"))
+            .unwrap());
         // Deeper: saved. Timestamps are compared as instants, whatever their spelling.
         assert!(storage
             .save_history_cursor_if_deeper(&cursor(Some("page5"), "2026-11-18T10:00:00.000000000Z"))
             .unwrap());
         // Shallower or equally deep: the stored cursor stays.
-        assert!(!storage.save_history_cursor_if_deeper(&cursor(Some("page2"), "2026-11-20T10:00:00Z")).unwrap());
-        assert!(!storage.save_history_cursor_if_deeper(&cursor(Some("page5b"), "2026-11-18T10:00:00Z")).unwrap());
+        assert!(!storage
+            .save_history_cursor_if_deeper(&cursor(Some("page2"), "2026-11-20T10:00:00Z"))
+            .unwrap());
+        assert!(!storage
+            .save_history_cursor_if_deeper(&cursor(Some("page5b"), "2026-11-18T10:00:00Z"))
+            .unwrap());
         assert_eq!(stored(&storage).delta_link.as_deref(), Some("page5"));
 
         // EOF always wins, and is never replaced by a page cursor.
-        assert!(storage.save_history_cursor_if_deeper(&cursor(None, SyncCursor::HISTORY_EOF)).unwrap());
+        assert!(storage
+            .save_history_cursor_if_deeper(&cursor(None, SyncCursor::HISTORY_EOF))
+            .unwrap());
         assert!(stored(&storage).is_history_eof());
-        assert!(!storage.save_history_cursor_if_deeper(&cursor(Some("page2"), "2026-11-20T10:00:00Z")).unwrap());
-        assert!(!storage.save_history_cursor_if_deeper(&cursor(Some("page9"), "2026-11-01T10:00:00Z")).unwrap());
+        assert!(!storage
+            .save_history_cursor_if_deeper(&cursor(Some("page2"), "2026-11-20T10:00:00Z"))
+            .unwrap());
+        assert!(!storage
+            .save_history_cursor_if_deeper(&cursor(Some("page9"), "2026-11-01T10:00:00Z"))
+            .unwrap());
         assert!(stored(&storage).is_history_eof());
     }
 
@@ -1565,17 +1898,27 @@ mod tests {
     fn regression_teams_38_upsert_keeps_local_pin() {
         let storage = Storage::open_in_memory().unwrap();
         let chat = sample_chat("c1", "Chat", false, Some("2026-11-20T09:00:00Z"));
-        storage.upsert_conversations(std::slice::from_ref(&chat)).unwrap();
+        storage
+            .upsert_conversations(std::slice::from_ref(&chat))
+            .unwrap();
         let pinned = |st: &Storage| st.get_conversation(&chat.conv_key).unwrap().unwrap().pinned;
         assert!(!pinned(&storage));
 
-        storage.set_conversation_pinned(&chat.conv_key, true).unwrap();
-        storage.upsert_conversations(std::slice::from_ref(&chat)).unwrap();
+        storage
+            .set_conversation_pinned(&chat.conv_key, true)
+            .unwrap();
+        storage
+            .upsert_conversations(std::slice::from_ref(&chat))
+            .unwrap();
         assert!(pinned(&storage), "an upsert must not clear a local pin");
 
-        storage.set_conversation_pinned(&chat.conv_key, false).unwrap();
+        storage
+            .set_conversation_pinned(&chat.conv_key, false)
+            .unwrap();
         assert!(!pinned(&storage));
-        storage.upsert_conversations(std::slice::from_ref(&chat)).unwrap();
+        storage
+            .upsert_conversations(std::slice::from_ref(&chat))
+            .unwrap();
         assert!(!pinned(&storage));
 
         // An upsert can still set a pin.
@@ -1593,9 +1936,33 @@ mod tests {
         let reply_ids = |view: &ThreadView| -> Vec<String> {
             view.replies.iter().map(|m| m.msg_id.clone()).collect()
         };
-        let root = sample_msg(conv_key, "m1", None, "Alice", "root", None, "2026-11-20T09:00:00Z");
-        let r1 = sample_msg(conv_key, "r1", Some("m1"), "Bob", "reply 1", None, "2026-11-20T09:01:00Z");
-        let r2 = sample_msg(conv_key, "r2", Some("m1"), "Bob", "reply 2", None, "2026-11-20T09:02:00Z");
+        let root = sample_msg(
+            conv_key,
+            "m1",
+            None,
+            "Alice",
+            "root",
+            None,
+            "2026-11-20T09:00:00Z",
+        );
+        let r1 = sample_msg(
+            conv_key,
+            "r1",
+            Some("m1"),
+            "Bob",
+            "reply 1",
+            None,
+            "2026-11-20T09:01:00Z",
+        );
+        let r2 = sample_msg(
+            conv_key,
+            "r2",
+            Some("m1"),
+            "Bob",
+            "reply 2",
+            None,
+            "2026-11-20T09:02:00Z",
+        );
         let fetched = ThreadView {
             conv_key: conv_key.to_string(),
             root,
@@ -1604,40 +1971,99 @@ mod tests {
         storage.save_fetched_thread(&fetched, true).unwrap();
 
         // Sync delivers a newer reply; no online thread read happens in between.
-        let r3 = sample_msg(conv_key, "r3", Some("m1"), "Bob", "reply 3", None, "2026-11-20T09:03:00Z");
+        let r3 = sample_msg(
+            conv_key,
+            "r3",
+            Some("m1"),
+            "Bob",
+            "reply 3",
+            None,
+            "2026-11-20T09:03:00Z",
+        );
         storage.upsert_messages(&[r3]).unwrap();
 
-        let (all, cov) = storage.get_fetched_thread(conv_key, "m1", 50).unwrap().unwrap();
+        let (all, cov) = storage
+            .get_fetched_thread(conv_key, "m1", 50)
+            .unwrap()
+            .unwrap();
         assert_eq!(reply_ids(&all), ["r1", "r2", "r3"]);
         assert_eq!(all.root.reply_count, 3);
-        assert_eq!(cov, ThreadCoverage { has_more: false, reply_total: Some(3) });
+        assert_eq!(
+            cov,
+            ThreadCoverage {
+                has_more: false,
+                reply_total: Some(3)
+            }
+        );
 
-        let (newest, cov) = storage.get_fetched_thread(conv_key, "m1", 2).unwrap().unwrap();
+        let (newest, cov) = storage
+            .get_fetched_thread(conv_key, "m1", 2)
+            .unwrap()
+            .unwrap();
         assert_eq!(reply_ids(&newest), ["r2", "r3"]);
-        assert_eq!(cov, ThreadCoverage { has_more: true, reply_total: Some(3) });
+        assert_eq!(
+            cov,
+            ThreadCoverage {
+                has_more: true,
+                reply_total: Some(3)
+            }
+        );
 
         // A tombstone recorded later lowers the count; the row itself is still returned.
         storage
             .apply_local_soft_delete(conv_key, "r2", "2026-11-20T09:10:00Z")
             .unwrap()
             .unwrap();
-        let (after_delete, _) = storage.get_fetched_thread(conv_key, "m1", 50).unwrap().unwrap();
+        let (after_delete, _) = storage
+            .get_fetched_thread(conv_key, "m1", 50)
+            .unwrap()
+            .unwrap();
         assert_eq!(after_delete.root.reply_count, 2);
         assert_eq!(reply_ids(&after_delete), ["r1", "r2", "r3"]);
         assert!(after_delete.replies[1].deleted);
 
         // A complete window stays authoritative up to its newest reply: a cached row that
         // sorts before it and was not part of the snapshot is not resurrected.
-        let stray = sample_msg(conv_key, "r0", Some("m1"), "Bob", "stale", None, "2026-11-20T09:00:30Z");
+        let stray = sample_msg(
+            conv_key,
+            "r0",
+            Some("m1"),
+            "Bob",
+            "stale",
+            None,
+            "2026-11-20T09:00:30Z",
+        );
         storage.upsert_messages(&[stray]).unwrap();
-        let (no_stray, _) = storage.get_fetched_thread(conv_key, "m1", 50).unwrap().unwrap();
+        let (no_stray, _) = storage
+            .get_fetched_thread(conv_key, "m1", 50)
+            .unwrap()
+            .unwrap();
         assert_eq!(reply_ids(&no_stray), ["r1", "r2", "r3"]);
 
         // A thread that was never read online is still a cache miss.
-        let other_root = sample_msg(conv_key, "m9", None, "Alice", "other", None, "2026-11-20T10:00:00Z");
-        let other_reply = sample_msg(conv_key, "m9-r1", Some("m9"), "Bob", "x", None, "2026-11-20T10:01:00Z");
+        let other_root = sample_msg(
+            conv_key,
+            "m9",
+            None,
+            "Alice",
+            "other",
+            None,
+            "2026-11-20T10:00:00Z",
+        );
+        let other_reply = sample_msg(
+            conv_key,
+            "m9-r1",
+            Some("m9"),
+            "Bob",
+            "x",
+            None,
+            "2026-11-20T10:01:00Z",
+        );
         storage.upsert_messages(&[other_root, other_reply]).unwrap();
-        assert!(storage.get_fetched_thread(conv_key, "m9", 50).unwrap().is_none());
+        assert!(storage
+            .get_fetched_thread(conv_key, "m9", 50)
+            .unwrap()
+            .is_none());
     }
 
     // TEAMS-20: left teams and deleted channels leave the cache, but only on evidence.
@@ -1669,16 +2095,38 @@ mod tests {
             ])
             .unwrap();
         let chat = sample_chat("c1", "Chat", false, Some("2026-11-20T09:00:00Z"));
-        storage.upsert_conversations(std::slice::from_ref(&chat)).unwrap();
+        storage
+            .upsert_conversations(std::slice::from_ref(&chat))
+            .unwrap();
         storage
             .upsert_messages(&[
-                sample_msg("chan:ta:deleted", "m1", None, "Alice", "orphan one", None, "2026-11-20T09:00:00Z"),
-                sample_msg("chan:tgone:old", "m2", None, "Alice", "orphan two", None, "2026-11-20T09:00:00Z"),
+                sample_msg(
+                    "chan:ta:deleted",
+                    "m1",
+                    None,
+                    "Alice",
+                    "orphan one",
+                    None,
+                    "2026-11-20T09:00:00Z",
+                ),
+                sample_msg(
+                    "chan:tgone:old",
+                    "m2",
+                    None,
+                    "Alice",
+                    "orphan two",
+                    None,
+                    "2026-11-20T09:00:00Z",
+                ),
             ])
             .unwrap();
         let conv_keys = |st: &Storage| -> Vec<String> {
-            let mut keys: Vec<String> =
-                st.list_conversations().unwrap().into_iter().map(|c| c.conv_key).collect();
+            let mut keys: Vec<String> = st
+                .list_conversations()
+                .unwrap()
+                .into_iter()
+                .map(|c| c.conv_key)
+                .collect();
             keys.sort();
             keys
         };
@@ -1717,12 +2165,23 @@ mod tests {
             ["chan:ta:keep", "chan:tb:secret", "chat:c1"],
             "deleted channel and left team are gone; the failed team keeps its cached channel; chats are untouched"
         );
-        let ta = storage.list_teams().unwrap().into_iter().find(|t| t.id == "ta").unwrap();
+        let ta = storage
+            .list_teams()
+            .unwrap()
+            .into_iter()
+            .find(|t| t.id == "ta")
+            .unwrap();
         assert_eq!(ta.channels.len(), 1);
 
         // Message rows of the removed conversations stay.
-        assert!(storage.get_message("chan:ta:deleted", "m1").unwrap().is_some());
-        assert!(storage.get_message("chan:tgone:old", "m2").unwrap().is_some());
+        assert!(storage
+            .get_message("chan:ta:deleted", "m1")
+            .unwrap()
+            .is_some());
+        assert!(storage
+            .get_message("chan:tgone:old", "m2")
+            .unwrap()
+            .is_some());
     }
 
     #[test]
@@ -1835,7 +2294,10 @@ mod tests {
             .iter()
             .map(|m| (m.user_id.as_str(), m.display_name.as_str()))
             .collect();
-        assert_eq!(before_order, vec![("u1", "Bob"), ("u2", "Bob"), ("u3", "alice")]);
+        assert_eq!(
+            before_order,
+            vec![("u1", "Bob"), ("u2", "Bob"), ("u3", "alice")]
+        );
 
         storage
             .replace_members("chat:c1", &[mk("u2", "Bob", None), mk("u4", "Carol", None)])
@@ -1897,7 +2359,10 @@ mod tests {
         assert_eq!(stored.reply_count, 4);
         let roots = storage.list_root_messages(conv_key, 80, None).unwrap();
         assert_eq!(roots.len(), 1);
-        assert_eq!(roots[0].reply_count, 4, "the channel view reads the preserved count");
+        assert_eq!(
+            roots[0].reply_count, 4,
+            "the channel view reads the preserved count"
+        );
 
         // A later expanded page with more replies still raises the count.
         hydrated.reply_count = 6;

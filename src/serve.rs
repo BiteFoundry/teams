@@ -294,7 +294,6 @@ pub struct SetPresenceBody {
     pub expiration_mins: Option<u32>,
 }
 
-
 /// Build the `axum::Router` for the local HTTP JSON API, assuming a loopback listener and
 /// no extra browser origins. `token = None` is the keyless mode (`--allow-keyless`).
 pub fn build_router(
@@ -385,7 +384,10 @@ pub fn build_router_with(
         .route("/openapi.json", get(openapi_spec))
         // Outermost first: CORS answers preflights, the guard refuses foreign Host/Origin
         // before any credential is looked at, then bearer auth runs.
-        .layer(middleware::from_fn_with_state(state.clone(), auth_middleware))
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            auth_middleware,
+        ))
         .layer(middleware::from_fn_with_state(
             state.clone(),
             request_guard_middleware,
@@ -476,7 +478,11 @@ enum ServeAuth {
     Keyless,
 }
 
-fn resolve_serve_auth(addr: SocketAddr, token: Option<&str>, allow_keyless: bool) -> Result<ServeAuth> {
+fn resolve_serve_auth(
+    addr: SocketAddr,
+    token: Option<&str>,
+    allow_keyless: bool,
+) -> Result<ServeAuth> {
     let token = token.map(str::trim).filter(|t| !t.is_empty());
     if let Some(token) = token {
         if allow_keyless {
@@ -694,7 +700,8 @@ fn resolve_api_out_dir(
         return Ok(requested);
     }
 
-    let refuse = || ApiError::bad_request("out_dir must be inside the configured download directory");
+    let refuse =
+        || ApiError::bad_request("out_dir must be inside the configured download directory");
     let mut has_root = false;
     let mut disk_prefix = false;
     for component in requested.components() {
@@ -887,7 +894,12 @@ async fn list_conversations(
         }
     }
 
-    let kind_filter = match query.kind.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+    let kind_filter = match query
+        .kind
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         None => None,
         Some(raw) => Some(parse_kind_filter(raw)?),
     };
@@ -1488,7 +1500,12 @@ async fn get_presence(
     State(state): State<Arc<AppState>>,
     Query(query): Query<PresenceQuery>,
 ) -> Result<Json<Value>, ApiError> {
-    if let Some(raw_ids) = query.user_ids.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+    if let Some(raw_ids) = query
+        .user_ids
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         let ids: Vec<String> = raw_ids
             .split(',')
             .map(str::trim)
@@ -1496,7 +1513,9 @@ async fn get_presence(
             .map(ToString::to_string)
             .collect();
         if ids.is_empty() {
-            return Err(ApiError::bad_request("user_ids must contain at least one ID"));
+            return Err(ApiError::bad_request(
+                "user_ids must contain at least one ID",
+            ));
         }
         let presences = match state.graph.get_presences_by_user_ids(&ids).await {
             Ok(p) => p,
@@ -1551,22 +1570,53 @@ async fn set_presence(
     })))
 }
 
-
 /// Minimal OpenAPI 3.0 description of every route exposed by `build_router`.
 pub fn openapi_document() -> Value {
     let ops: &[(&str, &str, &str)] = &[
         ("/health", "get", "Health check (public)"),
-        ("/conversations", "get", "List chats & channels (supports ?limit=100&refresh=true)"),
+        (
+            "/conversations",
+            "get",
+            "List chats & channels (supports ?limit=100&refresh=true)",
+        ),
         ("/chats", "post", "Create a chat"),
         ("/teams", "get", "List joined teams"),
-        ("/conversations/{key}/messages", "get post", "Read (supports ?limit=&before=&fetch_older=&offline=) / send messages"),
-        ("/conversations/{key}/threads/{root_id}", "get", "Read a channel thread"),
-        ("/conversations/{key}/messages/{msg_id}/replies", "post", "Reply to a message"),
+        (
+            "/conversations/{key}/messages",
+            "get post",
+            "Read (supports ?limit=&before=&fetch_older=&offline=) / send messages",
+        ),
+        (
+            "/conversations/{key}/threads/{root_id}",
+            "get",
+            "Read a channel thread",
+        ),
+        (
+            "/conversations/{key}/messages/{msg_id}/replies",
+            "post",
+            "Reply to a message",
+        ),
         ("/conversations/{key}/files", "post", "Send a file"),
-        ("/conversations/{key}/messages/{msg_id}/attachments/download", "post", "Download attachment"),
-        ("/conversations/{key}/messages/{msg_id}/reactions", "post", "React to a message"),
-        ("/conversations/{key}/messages/{msg_id}", "patch delete", "Edit / delete a message"),
-        ("/conversations/{key}/read", "post", "Mark conversation read"),
+        (
+            "/conversations/{key}/messages/{msg_id}/attachments/download",
+            "post",
+            "Download attachment",
+        ),
+        (
+            "/conversations/{key}/messages/{msg_id}/reactions",
+            "post",
+            "React to a message",
+        ),
+        (
+            "/conversations/{key}/messages/{msg_id}",
+            "patch delete",
+            "Edit / delete a message",
+        ),
+        (
+            "/conversations/{key}/read",
+            "post",
+            "Mark conversation read",
+        ),
         ("/conversations/{key}/members", "get", "List members"),
         ("/search", "get", "Search Teams messages"),
         ("/presence", "get post", "Get / set presence"),
@@ -1988,7 +2038,11 @@ mod tests {
         assert_eq!(res.status(), StatusCode::BAD_REQUEST);
 
         // `/openapi.json` advertises only pure Teams endpoints
-        let res = client.get(format!("{base}/openapi.json")).send().await.unwrap();
+        let res = client
+            .get(format!("{base}/openapi.json"))
+            .send()
+            .await
+            .unwrap();
         assert_eq!(res.status(), StatusCode::OK);
         let spec: Value = res.json().await.unwrap();
         let paths = spec["paths"].as_object().unwrap();
@@ -2014,17 +2068,23 @@ mod tests {
         let lan_v4: SocketAddr = "192.168.1.10:8788".parse().unwrap();
 
         // Loopback without --token: a fresh 32-byte secret per call.
-        let ServeAuth::GeneratedToken(first) = resolve_serve_auth(loopback, None, false).unwrap() else {
+        let ServeAuth::GeneratedToken(first) = resolve_serve_auth(loopback, None, false).unwrap()
+        else {
             panic!("expected a generated token");
         };
-        let ServeAuth::GeneratedToken(second) = resolve_serve_auth(loopback_v6, Some("   "), false).unwrap() else {
+        let ServeAuth::GeneratedToken(second) =
+            resolve_serve_auth(loopback_v6, Some("   "), false).unwrap()
+        else {
             panic!("a blank --token must not disable authentication");
         };
         assert_eq!(first.len(), 64);
         assert!(first.bytes().all(|b| b.is_ascii_hexdigit()));
         assert_ne!(first, second);
 
-        assert_eq!(resolve_serve_auth(loopback, None, true).unwrap(), ServeAuth::Keyless);
+        assert_eq!(
+            resolve_serve_auth(loopback, None, true).unwrap(),
+            ServeAuth::Keyless
+        );
         assert_eq!(
             resolve_serve_auth(loopback, Some(" secret "), false).unwrap(),
             ServeAuth::Token("secret".to_string())
@@ -2043,29 +2103,89 @@ mod tests {
 
     #[test]
     fn origin_and_host_predicates_are_exact() {
-        assert_eq!(normalize_origin("http://localhost:3000").as_deref(), Some("http://localhost:3000"));
-        assert_eq!(normalize_origin("HTTP://LocalHost:3000/").as_deref(), Some("http://localhost:3000"));
-        assert_eq!(normalize_origin("https://app.example:443").as_deref(), Some("https://app.example"));
-        for bad in ["null", "*", "http://*.example", "https://app.example/path", "file:///c:/x", "localhost:3000", "https://u:p@app.example", ""] {
-            assert!(normalize_origin(bad).is_none(), "{bad:?} must not be an origin");
+        assert_eq!(
+            normalize_origin("http://localhost:3000").as_deref(),
+            Some("http://localhost:3000")
+        );
+        assert_eq!(
+            normalize_origin("HTTP://LocalHost:3000/").as_deref(),
+            Some("http://localhost:3000")
+        );
+        assert_eq!(
+            normalize_origin("https://app.example:443").as_deref(),
+            Some("https://app.example")
+        );
+        for bad in [
+            "null",
+            "*",
+            "http://*.example",
+            "https://app.example/path",
+            "file:///c:/x",
+            "localhost:3000",
+            "https://u:p@app.example",
+            "",
+        ] {
+            assert!(
+                normalize_origin(bad).is_none(),
+                "{bad:?} must not be an origin"
+            );
         }
 
-        for ok in ["127.0.0.1:8788", "localhost:8788", "LOCALHOST", "[::1]:8788", "127.0.0.1", "127.8.9.1:1"] {
+        for ok in [
+            "127.0.0.1:8788",
+            "localhost:8788",
+            "LOCALHOST",
+            "[::1]:8788",
+            "127.0.0.1",
+            "127.8.9.1:1",
+        ] {
             assert!(is_loopback_host_header(ok), "{ok:?}");
         }
-        for bad in ["evil.example:8788", "localhost.evil.example", "127.0.0.1.evil.example", "evil.example@127.0.0.1", "192.168.1.10:8788", "", "localhost/x"] {
+        for bad in [
+            "evil.example:8788",
+            "localhost.evil.example",
+            "127.0.0.1.evil.example",
+            "evil.example@127.0.0.1",
+            "192.168.1.10:8788",
+            "",
+            "localhost/x",
+        ] {
             assert!(!is_loopback_host_header(bad), "{bad:?}");
         }
 
         let allowed = vec!["http://localhost:3000".to_string()];
         // Same origin as the API itself, or an exact --cors-origin value.
-        assert!(origin_allowed("http://127.0.0.1:8788", Some("127.0.0.1:8788"), &[]));
-        assert!(origin_allowed("http://localhost:3000", Some("127.0.0.1:8788"), &allowed));
+        assert!(origin_allowed(
+            "http://127.0.0.1:8788",
+            Some("127.0.0.1:8788"),
+            &[]
+        ));
+        assert!(origin_allowed(
+            "http://localhost:3000",
+            Some("127.0.0.1:8788"),
+            &allowed
+        ));
         // Another loopback port is a different origin: no prefix or loopback wildcard.
-        assert!(!origin_allowed("http://localhost:3000", Some("127.0.0.1:8788"), &[]));
-        assert!(!origin_allowed("http://localhost:3001", Some("127.0.0.1:8788"), &allowed));
-        assert!(!origin_allowed("https://localhost:3000", Some("127.0.0.1:8788"), &allowed));
-        assert!(!origin_allowed("http://localhost:3000.evil.example", Some("127.0.0.1:8788"), &allowed));
+        assert!(!origin_allowed(
+            "http://localhost:3000",
+            Some("127.0.0.1:8788"),
+            &[]
+        ));
+        assert!(!origin_allowed(
+            "http://localhost:3001",
+            Some("127.0.0.1:8788"),
+            &allowed
+        ));
+        assert!(!origin_allowed(
+            "https://localhost:3000",
+            Some("127.0.0.1:8788"),
+            &allowed
+        ));
+        assert!(!origin_allowed(
+            "http://localhost:3000.evil.example",
+            Some("127.0.0.1:8788"),
+            &allowed
+        ));
         assert!(!origin_allowed("null", Some("127.0.0.1:8788"), &allowed));
         assert!(!origin_allowed("https://evil.example", None, &allowed));
     }
@@ -2082,12 +2202,27 @@ mod tests {
     async fn guard_test_router(token: Option<&str>, security: RouterSecurity) -> String {
         let cfg = AppConfig::default();
         let auth = AuthManager::new(cfg.clone()).unwrap();
-        let graph = GraphClient::new(cfg.clone(), auth).unwrap().with_my_user_id("me-123");
+        let graph = GraphClient::new(cfg.clone(), auth)
+            .unwrap()
+            .with_my_user_id("me-123");
         let storage = Storage::open_in_memory().unwrap();
-        spawn_router(build_router_with(cfg, graph, storage, token.map(str::to_string), security)).await
+        spawn_router(build_router_with(
+            cfg,
+            graph,
+            storage,
+            token.map(str::to_string),
+            security,
+        ))
+        .await
     }
 
-    async fn guard_status(base: &str, method: Method, path: &str, headers: &[(&str, &str)], body: &str) -> (StatusCode, HeaderMap) {
+    async fn guard_status(
+        base: &str,
+        method: Method,
+        path: &str,
+        headers: &[(&str, &str)],
+        body: &str,
+    ) -> (StatusCode, HeaderMap) {
         let mut req = reqwest::Client::new().request(method, format!("{base}{path}"));
         for (name, value) in headers {
             req = req.header(*name, *value);
@@ -2107,41 +2242,77 @@ mod tests {
             &router,
             Method::POST,
             download,
-            &[("origin", "https://evil.example"), ("content-type", "text/plain")],
+            &[
+                ("origin", "https://evil.example"),
+                ("content-type", "text/plain"),
+            ],
             r#"{"out_dir":"C:\\Users\\Public"}"#,
         )
         .await;
         assert_eq!(status, StatusCode::FORBIDDEN);
 
         for origin in ["https://evil.example", "null", "http://localhost:3000"] {
-            let (status, headers) = guard_status(&router, Method::POST, read, &[("origin", origin)], "").await;
+            let (status, headers) =
+                guard_status(&router, Method::POST, read, &[("origin", origin)], "").await;
             assert_eq!(status, StatusCode::FORBIDDEN, "origin {origin}");
             assert!(headers.get(header::ACCESS_CONTROL_ALLOW_ORIGIN).is_none());
         }
-        let (status, _) = guard_status(&router, Method::GET, "/health", &[("sec-fetch-site", "cross-site")], "").await;
+        let (status, _) = guard_status(
+            &router,
+            Method::GET,
+            "/health",
+            &[("sec-fetch-site", "cross-site")],
+            "",
+        )
+        .await;
         assert_eq!(status, StatusCode::FORBIDDEN);
 
         // No Origin (curl, agents) and the API's own origin pass the guard.
         let (status, _) = guard_status(&router, Method::GET, "/health", &[], "").await;
         assert_eq!(status, StatusCode::OK);
-        let (status, _) = guard_status(&router, Method::GET, "/health", &[("origin", router.as_str())], "").await;
+        let (status, _) = guard_status(
+            &router,
+            Method::GET,
+            "/health",
+            &[("origin", router.as_str())],
+            "",
+        )
+        .await;
         assert_eq!(status, StatusCode::OK);
 
         // DNS rebinding: the browser sends the attacker's host name to the loopback listener.
-        let (status, _) = guard_status(&router, Method::GET, "/health", &[("host", "evil.example:8788")], "").await;
+        let (status, _) = guard_status(
+            &router,
+            Method::GET,
+            "/health",
+            &[("host", "evil.example:8788")],
+            "",
+        )
+        .await;
         assert_eq!(status, StatusCode::FORBIDDEN);
         for host in ["127.0.0.1:8788", "localhost:8788", "[::1]:8788"] {
-            let (status, _) = guard_status(&router, Method::GET, "/health", &[("host", host)], "").await;
+            let (status, _) =
+                guard_status(&router, Method::GET, "/health", &[("host", host)], "").await;
             assert_eq!(status, StatusCode::OK, "host {host}");
         }
 
         // A non-loopback listener (token required there) serves whatever name reaches it.
         let lan = guard_test_router(
             Some("secret"),
-            RouterSecurity { loopback_bind: false, cors_origins: Vec::new() },
+            RouterSecurity {
+                loopback_bind: false,
+                cors_origins: Vec::new(),
+            },
         )
         .await;
-        let (status, _) = guard_status(&lan, Method::GET, "/health", &[("host", "teams.corp.example:8788")], "").await;
+        let (status, _) = guard_status(
+            &lan,
+            Method::GET,
+            "/health",
+            &[("host", "teams.corp.example:8788")],
+            "",
+        )
+        .await;
         assert_eq!(status, StatusCode::OK);
     }
 
@@ -2167,7 +2338,10 @@ mod tests {
             Some("secret"),
             RouterSecurity {
                 loopback_bind: true,
-                cors_origins: vec!["https://app.example/".to_string(), "not an origin".to_string()],
+                cors_origins: vec![
+                    "https://app.example/".to_string(),
+                    "not an origin".to_string(),
+                ],
             },
         )
         .await;
@@ -2181,29 +2355,56 @@ mod tests {
         .await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(
-            headers.get(header::ACCESS_CONTROL_ALLOW_ORIGIN).and_then(|v| v.to_str().ok()),
+            headers
+                .get(header::ACCESS_CONTROL_ALLOW_ORIGIN)
+                .and_then(|v| v.to_str().ok()),
             Some("https://app.example")
         );
         // The allowed origin still needs the bearer token.
-        let (status, _) = guard_status(&router, Method::GET, "/conversations", &[("origin", "https://app.example")], "").await;
+        let (status, _) = guard_status(
+            &router,
+            Method::GET,
+            "/conversations",
+            &[("origin", "https://app.example")],
+            "",
+        )
+        .await;
         assert_eq!(status, StatusCode::UNAUTHORIZED);
         // A preflight from the allowed origin is answered by the CORS layer…
         let (status, headers) = guard_status(
             &router,
             Method::OPTIONS,
             "/conversations",
-            &[("origin", "https://app.example"), ("access-control-request-method", "GET"), ("access-control-request-headers", "authorization")],
+            &[
+                ("origin", "https://app.example"),
+                ("access-control-request-method", "GET"),
+                ("access-control-request-headers", "authorization"),
+            ],
             "",
         )
         .await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(
-            headers.get(header::ACCESS_CONTROL_ALLOW_ORIGIN).and_then(|v| v.to_str().ok()),
+            headers
+                .get(header::ACCESS_CONTROL_ALLOW_ORIGIN)
+                .and_then(|v| v.to_str().ok()),
             Some("https://app.example")
         );
         // …and every other origin gets nothing, including sibling sub-domains and ports.
-        for origin in ["https://evil.example", "https://app.example:8443", "https://x.app.example", "http://app.example"] {
-            let (status, headers) = guard_status(&router, Method::GET, "/conversations", &[bearer, ("origin", origin)], "").await;
+        for origin in [
+            "https://evil.example",
+            "https://app.example:8443",
+            "https://x.app.example",
+            "http://app.example",
+        ] {
+            let (status, headers) = guard_status(
+                &router,
+                Method::GET,
+                "/conversations",
+                &[bearer, ("origin", origin)],
+                "",
+            )
+            .await;
             assert_eq!(status, StatusCode::FORBIDDEN, "origin {origin}");
             assert!(headers.get(header::ACCESS_CONTROL_ALLOW_ORIGIN).is_none());
         }
@@ -2216,19 +2417,54 @@ mod tests {
         let delete = "/conversations/chat%3Anope/messages/1";
 
         for (method, path) in [(Method::POST, download), (Method::DELETE, delete)] {
-            let (status, _) = guard_status(&router, method.clone(), path, &[("content-type", "text/plain")], r#"{"index":0}"#).await;
-            assert_eq!(status, StatusCode::UNSUPPORTED_MEDIA_TYPE, "{method} text/plain");
-            let (status, _) = guard_status(&router, method.clone(), path, &[], r#"{"index":0}"#).await;
-            assert_eq!(status, StatusCode::UNSUPPORTED_MEDIA_TYPE, "{method} without a Content-Type");
+            let (status, _) = guard_status(
+                &router,
+                method.clone(),
+                path,
+                &[("content-type", "text/plain")],
+                r#"{"index":0}"#,
+            )
+            .await;
+            assert_eq!(
+                status,
+                StatusCode::UNSUPPORTED_MEDIA_TYPE,
+                "{method} text/plain"
+            );
+            let (status, _) =
+                guard_status(&router, method.clone(), path, &[], r#"{"index":0}"#).await;
+            assert_eq!(
+                status,
+                StatusCode::UNSUPPORTED_MEDIA_TYPE,
+                "{method} without a Content-Type"
+            );
             // Accepted media type: the request now fails later, on the unknown conversation.
-            for content_type in ["application/json", "application/json; charset=utf-8", "Application/JSON"] {
-                let (status, _) = guard_status(&router, method.clone(), path, &[("content-type", content_type)], r#"{"index":0}"#).await;
-                assert_ne!(status, StatusCode::UNSUPPORTED_MEDIA_TYPE, "{method} {content_type}");
+            for content_type in [
+                "application/json",
+                "application/json; charset=utf-8",
+                "Application/JSON",
+            ] {
+                let (status, _) = guard_status(
+                    &router,
+                    method.clone(),
+                    path,
+                    &[("content-type", content_type)],
+                    r#"{"index":0}"#,
+                )
+                .await;
+                assert_ne!(
+                    status,
+                    StatusCode::UNSUPPORTED_MEDIA_TYPE,
+                    "{method} {content_type}"
+                );
                 assert_ne!(status, StatusCode::FORBIDDEN);
             }
             // An empty body needs no Content-Type.
             let (status, _) = guard_status(&router, method.clone(), path, &[], "  ").await;
-            assert_ne!(status, StatusCode::UNSUPPORTED_MEDIA_TYPE, "{method} empty body");
+            assert_ne!(
+                status,
+                StatusCode::UNSUPPORTED_MEDIA_TYPE,
+                "{method} empty body"
+            );
         }
     }
 
@@ -2247,16 +2483,29 @@ mod tests {
         assert_eq!(keyless(None).unwrap(), downloads);
         assert_eq!(keyless(Some("   ")).unwrap(), downloads);
         assert_eq!(keyless(Some("sub")).unwrap(), downloads.join("sub"));
-        assert_eq!(keyless(Some("existing/deeper/leaf")).unwrap(), downloads.join("existing/deeper/leaf"));
+        assert_eq!(
+            keyless(Some("existing/deeper/leaf")).unwrap(),
+            downloads.join("existing/deeper/leaf")
+        );
         assert_eq!(keyless(Some(&inside_abs_str)).unwrap(), inside_abs);
 
         for bad in ["../x", "sub/../../x", "existing/..", outside_str.as_str()] {
             let err = keyless(Some(bad)).expect_err(bad);
             assert_eq!(err.status, StatusCode::BAD_REQUEST, "{bad}");
-            assert_eq!(err.message, "out_dir must be inside the configured download directory");
+            assert_eq!(
+                err.message,
+                "out_dir must be inside the configured download directory"
+            );
         }
         #[cfg(windows)]
-        for bad in [r"C:\Windows", "C:foo", r"\\srv\share\x", r"\\?\C:\Windows", r"\Windows", "c:/windows/temp"] {
+        for bad in [
+            r"C:\Windows",
+            "C:foo",
+            r"\\srv\share\x",
+            r"\\?\C:\Windows",
+            r"\Windows",
+            "c:/windows/temp",
+        ] {
             assert!(keyless(Some(bad)).is_err(), "{bad}");
         }
         #[cfg(windows)]
@@ -2283,8 +2532,14 @@ mod tests {
         assert!(resolve_api_out_dir(&fresh, Some(&outside_str), false, None).is_err());
 
         // A bearer token holder, or the explicit env opt-out, keeps the old behaviour.
-        assert_eq!(resolve_api_out_dir(&downloads, Some(&outside_str), true, None).unwrap(), outside);
-        assert_eq!(resolve_api_out_dir(&downloads, Some(&outside_str), false, Some("1")).unwrap(), outside);
+        assert_eq!(
+            resolve_api_out_dir(&downloads, Some(&outside_str), true, None).unwrap(),
+            outside
+        );
+        assert_eq!(
+            resolve_api_out_dir(&downloads, Some(&outside_str), false, Some("1")).unwrap(),
+            outside
+        );
         assert!(resolve_api_out_dir(&downloads, Some(&outside_str), false, Some("0")).is_err());
     }
 
@@ -2298,8 +2553,16 @@ mod tests {
             ..AppConfig::default()
         };
         let auth = AuthManager::new(cfg.clone()).unwrap();
-        let graph = GraphClient::new(cfg.clone(), auth).unwrap().with_my_user_id("me-123");
-        let router = spawn_router(build_router(cfg, graph, Storage::open_in_memory().unwrap(), None)).await;
+        let graph = GraphClient::new(cfg.clone(), auth)
+            .unwrap()
+            .with_my_user_id("me-123");
+        let router = spawn_router(build_router(
+            cfg,
+            graph,
+            Storage::open_in_memory().unwrap(),
+            None,
+        ))
+        .await;
 
         let body = json!({ "out_dir": outside.to_string_lossy() }).to_string();
         let (status, _) = guard_status(
@@ -2311,7 +2574,11 @@ mod tests {
         )
         .await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
-        assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 0, "nothing may be written outside");
+        assert_eq!(
+            std::fs::read_dir(&outside).unwrap().count(),
+            0,
+            "nothing may be written outside"
+        );
     }
 
     #[tokio::test]
@@ -2530,8 +2797,8 @@ mod tests {
         let local_hosted_url =
             format!("http://{mock_addr}/v1.0/chats/c1/messages/m2/hostedContents/1/$value");
 
-        let mk_cached = |conv_key: &str, msg_id: &str, parent: Option<&str>, ts: &str, url: &str| {
-            MessageItem {
+        let mk_cached =
+            |conv_key: &str, msg_id: &str, parent: Option<&str>, ts: &str, url: &str| MessageItem {
                 msg_key: format!("{conv_key}|{msg_id}"),
                 conv_key: conv_key.to_string(),
                 msg_id: msg_id.to_string(),
@@ -2555,8 +2822,7 @@ mod tests {
                 reactions: vec![],
                 reply_count: 0,
                 web_url: None,
-            }
-        };
+            };
 
         let root_1 = mk_cached(
             "chan:t1:ch1",
@@ -2567,8 +2833,20 @@ mod tests {
         );
         storage
             .upsert_messages(&[
-                mk_cached("chat:c1", "m1", None, "2026-11-18T10:00:00Z", graph_hosted_url),
-                mk_cached("chat:c1", "m2", None, "2026-11-18T10:01:00Z", &local_hosted_url),
+                mk_cached(
+                    "chat:c1",
+                    "m1",
+                    None,
+                    "2026-11-18T10:00:00Z",
+                    graph_hosted_url,
+                ),
+                mk_cached(
+                    "chat:c1",
+                    "m2",
+                    None,
+                    "2026-11-18T10:01:00Z",
+                    &local_hosted_url,
+                ),
                 root_1.clone(),
             ])
             .unwrap();
@@ -2594,7 +2872,9 @@ mod tests {
 
         // GET /conversations/{key}/messages?offline=true exposes hosted:1
         let res = client
-            .get(format!("{base}/conversations/chat%3Ac1/messages?offline=true"))
+            .get(format!(
+                "{base}/conversations/chat%3Ac1/messages?offline=true"
+            ))
             .send()
             .await
             .unwrap();

@@ -72,10 +72,11 @@ pub(crate) fn is_openable_url(raw: &str) -> bool {
     let lower = trimmed.to_ascii_lowercase();
     // The literal prefix is checked as well as the parsed scheme: URL parsing drops
     // embedded tabs/newlines, and the raw string is what the OS opener receives.
-    let Some(scheme) = ["https", "http", "mailto"]
-        .into_iter()
-        .find(|s| lower.strip_prefix(s).is_some_and(|rest| rest.starts_with(':')))
-    else {
+    let Some(scheme) = ["https", "http", "mailto"].into_iter().find(|s| {
+        lower
+            .strip_prefix(s)
+            .is_some_and(|rest| rest.starts_with(':'))
+    }) else {
         return false;
     };
     if trimmed.chars().any(char::is_control) {
@@ -89,8 +90,10 @@ pub(crate) fn is_openable_url(raw: &str) -> bool {
     }
     match scheme {
         "mailto" => !parsed.path().trim().is_empty(),
-        _ => lower[scheme.len()..].starts_with("://")
-            && parsed.host_str().is_some_and(|h| !h.is_empty()),
+        _ => {
+            lower[scheme.len()..].starts_with("://")
+                && parsed.host_str().is_some_and(|h| !h.is_empty())
+        }
     }
 }
 
@@ -262,10 +265,7 @@ mod tests {
             "filegpj.exeiso"
         );
         // Invisible Unicode Tag prompt-injection block (U+E0000..=U+E007F)
-        let injected = format!(
-            "Normal title{}{}{}!",
-            '\u{E0001}', '\u{E0069}', '\u{E007F}'
-        );
+        let injected = format!("Normal title{}{}{}!", '\u{E0001}', '\u{E0069}', '\u{E007F}');
         assert_eq!(sanitize_terminal_text(&injected), "Normal title!");
     }
 
