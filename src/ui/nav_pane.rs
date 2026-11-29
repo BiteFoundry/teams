@@ -440,16 +440,6 @@ fn build_nav_rows_uncached(app: &AppState, ui: &UiState) -> Vec<NavRow> {
     }
 }
 
-pub fn tab_counts(app: &AppState) -> [usize; TAB_COUNT] {
-    let chat_count = app
-        .conversations
-        .iter()
-        .filter(|c| c.kind != ConversationKind::Channel)
-        .count();
-    let team_channel_count: usize = app.teams.iter().map(|t| t.channels.len()).sum();
-    [chat_count, team_channel_count, app.activity_mentions.len()]
-}
-
 pub fn draw(frame: &mut Frame, area: Rect, app: &AppState, ui: &mut UiState, hitmap: &mut HitMap) {
     if area.width == 0 || area.height == 0 {
         ui.nav_area = Rect::default();
@@ -576,8 +566,18 @@ fn draw_tab_strip(
     let row_rect = Rect::new(area.x, area.y, area.width, 1);
     frame.render_widget(Paragraph::new("").style(header_bg), row_rect);
 
-    let unread_chats = app.unread_chat_count();
-    let unread_chans = app.unread_channel_count();
+    let unread_chats: i32 = app
+        .conversations
+        .iter()
+        .filter(|c| c.kind != ConversationKind::Channel)
+        .map(|c| c.unread_count.max(0))
+        .sum();
+    let unread_chans: i32 = app
+        .conversations
+        .iter()
+        .filter(|c| c.kind == ConversationKind::Channel)
+        .map(|c| c.unread_count.max(0))
+        .sum();
     let mentions = app.activity_mentions.len();
 
     let labels = [

@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use anyhow::Result;
 use serde::Deserialize;
 
-use super::{client::GraphListPage, GraphClient};
+use super::client::{GraphClient, GraphListPage};
 use crate::models::PresenceStatus;
 
 const MAX_PRESENCE_BATCH_IDS: usize = 650;

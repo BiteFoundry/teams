@@ -415,14 +415,6 @@ pub(crate) fn render_scrolled_lines_with_selection(
     frame.render_widget(Paragraph::new(visible), area);
 }
 
-pub fn pane_title(follow_tail: bool) -> &'static str {
-    if follow_tail {
-        " Chat "
-    } else {
-        " Chat · New ↓ "
-    }
-}
-
 fn draw_header(frame: &mut Frame, area: Rect, app: &AppState, ui: &UiState, hitmap: &mut HitMap) {
     let theme = &ui.theme;
     let header_rect = Rect::new(area.x, area.y, area.width, 1);
@@ -791,7 +783,7 @@ fn collect_inline_image_attachments(
         if msg.deleted {
             continue;
         }
-        let eff = msg.effective_attachments();
+        let eff = crate::parser::effective_attachments(msg);
         for att in eff.iter() {
             if img_preview::is_image_mime_or_name(&att.content_type, att.name.as_deref()) {
                 out.push((msg_idx, msg.msg_id.clone(), att.clone()));
@@ -813,14 +805,6 @@ pub fn build_lines(app: &AppState, ui: &UiState, width: usize) -> Vec<RenderedLi
         width,
         hyperlinks_enabled(),
     )
-}
-
-pub fn build_lines_with_images(
-    app: &mut AppState,
-    ui: &UiState,
-    width: usize,
-) -> Vec<RenderedLine> {
-    build_stream_cached(app, ui, width).lines.to_vec()
 }
 
 fn build_stream_cached(app: &mut AppState, ui: &UiState, width: usize) -> ChatStream {
@@ -1752,7 +1736,7 @@ fn render_message_body_and_attachments(
     #[cfg(test)]
     RENDERED_MESSAGE_BODIES.set(RENDERED_MESSAGE_BODIES.get() + 1);
 
-    let eff_attachments = msg.effective_attachments();
+    let eff_attachments = crate::parser::effective_attachments(msg);
     let attachments = eff_attachments.as_ref();
     let parsed_blocks =
         parser::parse_message_blocks_arc(&msg.body_html, attachments, &msg.mentions);

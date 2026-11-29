@@ -370,7 +370,7 @@ impl FilePickerOverlay {
             .border_type(BorderType::Rounded)
             .style(Style::default().bg(theme.bg_elevated).fg(theme.fg))
             .title(Line::from(Span::styled(
-                crate::ui::truncate_width(title, rect.width.saturating_sub(2) as usize),
+                crate::ui::chrome::truncate_width(title, rect.width.saturating_sub(2) as usize),
                 theme.title(true),
             )))
             .border_style(theme.border_style(true));
@@ -389,7 +389,7 @@ impl FilePickerOverlay {
                 Line::from(vec![
                     Span::styled(prefix, theme.muted_style()),
                     Span::styled(
-                        crate::ui::truncate_width(&dir_str, max_dir_w),
+                        crate::ui::chrome::truncate_width(&dir_str, max_dir_w),
                         theme.accent_style().add_modifier(Modifier::BOLD),
                     ),
                 ])
@@ -483,7 +483,7 @@ impl FilePickerOverlay {
                                 entry.name.clone()
                             };
                             let label_w = (inner.width as usize).saturating_sub(right_w + 4).max(8);
-                            let trunc = crate::ui::truncate_width(&name_display, label_w);
+                            let trunc = crate::ui::chrome::truncate_width(&name_display, label_w);
                             let used = unicode_width::UnicodeWidthStr::width(trunc.as_str());
                             let pad = label_w.saturating_sub(used);
                             let line = Line::from(vec![
@@ -536,7 +536,7 @@ impl FilePickerOverlay {
                             let text = format!(" {}", dir.display());
                             frame.render_widget(
                                 Paragraph::new(Line::from(Span::styled(
-                                    crate::ui::truncate_width(&text, inner.width as usize),
+                                    crate::ui::chrome::truncate_width(&text, inner.width as usize),
                                     style,
                                 ))),
                                 Rect::new(inner.x, y, inner.width, 1),
@@ -557,7 +557,7 @@ impl FilePickerOverlay {
             if let Some(ref msg) = self.status {
                 frame.render_widget(
                     Paragraph::new(Span::styled(
-                        crate::ui::truncate_width(&format!(" {msg}"), inner.width as usize),
+                        crate::ui::chrome::truncate_width(&format!(" {msg}"), inner.width as usize),
                         Style::default().fg(theme.warning),
                     )),
                     Rect::new(inner.x, inner.bottom() - 1, inner.width, 1),

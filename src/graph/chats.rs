@@ -5,13 +5,11 @@ use std::collections::HashSet;
 use anyhow::{bail, Context, Result};
 use serde::Deserialize;
 
-use super::{
-    client::{
-        compare_rfc3339_gt, is_pure_system_noise, normalize_chat_message,
-        sort_messages_chronologically, truncate_to_newest, BatchSubRequest, BatchSubResponse,
-        GraphChatMessage, GraphIdentitySet, GraphItemBody, GraphListPage, GraphUser,
-    },
-    GraphClient,
+use super::client::{
+    compare_rfc3339_gt, extract_graph_http_status, is_pure_system_noise, normalize_chat_message,
+    sort_messages_chronologically, truncate_to_newest, BatchSubRequest, BatchSubResponse,
+    GraphChatMessage, GraphClient, GraphIdentitySet, GraphItemBody, GraphListPage, GraphUser,
+    GRAPH_API_ERROR_PREFIX,
 };
 use crate::models::{
     ConversationKind, ConversationSummary, ConversationTarget, MemberInfo, MessageItem, UserProfile,
@@ -578,7 +576,7 @@ fn collect_batch_chat_messages(
 fn is_chats_orderby_unsupported(err: &anyhow::Error) -> bool {
     let msg = err.to_string();
     let detail = msg
-        .strip_prefix(crate::graph::GRAPH_API_ERROR_PREFIX)
+        .strip_prefix(GRAPH_API_ERROR_PREFIX)
         .and_then(|rest| rest.split_once("): ").map(|(_, d)| d))
         .unwrap_or(&msg);
     let lower = detail.to_ascii_lowercase();
@@ -772,10 +770,10 @@ fn map_graph_chat_detailed(
 
 fn is_users_filter_unsupported(err: &anyhow::Error) -> bool {
     let msg = format!("{err:#}");
-    if matches!(super::extract_graph_http_status(&msg), Some(401 | 403)) {
+    if matches!(extract_graph_http_status(&msg), Some(401 | 403)) {
         return false;
     }
-    if matches!(super::extract_graph_http_status(&msg), Some(400 | 501)) {
+    if matches!(extract_graph_http_status(&msg), Some(400 | 501)) {
         return true;
     }
     let lower = msg.to_ascii_lowercase();

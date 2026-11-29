@@ -93,7 +93,11 @@ impl RoomInfoState {
         }
 
         let mut lines: Vec<Line> = Vec::new();
-        match app.active_conversation() {
+        let active_conv = app
+            .active_conv_key
+            .as_deref()
+            .and_then(|key| app.conversations.iter().find(|c| c.conv_key == key));
+        match active_conv {
             Some(conv) => {
                 lines.push(Line::from(vec![
                     Span::styled(format!(" {} ", conv.title), theme.title(true)),
@@ -170,7 +174,7 @@ impl RoomInfoState {
                 let raw_member = format!("{}{me_tag}{email}", member.display_name);
                 lines.push(Line::from(vec![
                     Span::styled(prefix_str, Style::default().fg(dot_color)),
-                    Span::raw(crate::ui::truncate_width(&raw_member, name_budget)),
+                    Span::raw(crate::ui::chrome::truncate_width(&raw_member, name_budget)),
                     Span::styled(avail_badge, theme.muted_style()),
                 ]));
             }

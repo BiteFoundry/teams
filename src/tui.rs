@@ -1277,16 +1277,6 @@ pub async fn run_with_theme(
     .await
 }
 
-pub async fn run_with_persona(
-    config: AppConfig,
-    persona: Persona,
-    auth: AuthManager,
-    graph: GraphClient,
-    storage: Storage,
-) -> Result<()> {
-    run_with_persona_and_theme(config, persona, auth, graph, storage, None).await
-}
-
 async fn run_with_persona_and_theme(
     config: AppConfig,
     _persona: Persona,

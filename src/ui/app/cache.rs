@@ -46,11 +46,8 @@ impl AppState {
         cell_px: (u16, u16),
         protocol: TerminalImageProtocol,
     ) -> String {
-        format!(
-            "{owner_id}:{att_id}:{view_cols}x{view_rows}:{zoom_pct}%:{}x{}:{}",
-            cell_px.0,
-            cell_px.1,
-            protocol.as_str()
+        super::super::overlays::image_preview::preview_image_cache_key(
+            owner_id, att_id, view_cols, view_rows, zoom_pct, cell_px, protocol,
         )
     }
 

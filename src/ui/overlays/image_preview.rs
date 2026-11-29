@@ -26,6 +26,24 @@ use crate::{
     },
 };
 
+/// Canonical cache key for a modal image preview frame.
+pub fn preview_image_cache_key(
+    owner_id: &str,
+    att_id: &str,
+    view_cols: u16,
+    view_rows: u16,
+    zoom_pct: u16,
+    cell_px: (u16, u16),
+    protocol: TerminalImageProtocol,
+) -> String {
+    format!(
+        "{owner_id}:{att_id}:{view_cols}x{view_rows}:{zoom_pct}%:{}x{}:{}",
+        cell_px.0,
+        cell_px.1,
+        protocol.as_str()
+    )
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PreviewTarget {
     Teams {
@@ -72,7 +90,7 @@ impl ImagePreviewOverlay {
     pub fn from_teams_message(msg: &MessageItem, preferred_att_idx: Option<usize>) -> Option<Self> {
         let mut items = Vec::new();
         let mut start = 0usize;
-        for (raw_idx, att) in msg.effective_attachments().iter().enumerate() {
+        for (raw_idx, att) in crate::parser::effective_attachments(msg).iter().enumerate() {
             if img_preview::is_image_mime_or_name(&att.content_type, att.name.as_deref()) {
                 if preferred_att_idx == Some(raw_idx) {
                     start = items.len();
@@ -296,7 +314,7 @@ impl ImagePreviewOverlay {
             return;
         };
 
-        let cache_key = AppState::preview_image_cache_key(
+        let cache_key = preview_image_cache_key(
             cur.owner_id(),
             cur.att_id(),
             fit.view_cols,
@@ -327,7 +345,7 @@ impl ImagePreviewOverlay {
             .border_type(BorderType::Rounded)
             .style(Style::default().bg(theme.bg_elevated).fg(theme.fg))
             .title(Line::from(Span::styled(
-                crate::ui::truncate_width(&title, title_budget),
+                crate::ui::chrome::truncate_width(&title, title_budget),
                 theme.title(true),
             )))
             .border_style(theme.border_style(true));
@@ -484,7 +502,7 @@ impl ImagePreviewOverlay {
             " ↑↓/j/k/Wheel: Scroll   [/]: Prev/Next   +/- (0): Zoom   p: Protocol   d: Save   Esc/q/v: Close ";
         frame.render_widget(
             Paragraph::new(Span::styled(
-                crate::ui::truncate_width(footer, footer_area.width as usize),
+                crate::ui::chrome::truncate_width(footer, footer_area.width as usize),
                 theme.muted_style(),
             )),
             footer_area,

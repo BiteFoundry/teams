@@ -9,7 +9,7 @@ use serde::Deserialize;
 use tokio::io::AsyncReadExt;
 use uuid::Uuid;
 
-use super::{client::should_send_bearer, GraphClient};
+use super::client::{should_send_bearer, GraphClient, GRAPH_API_ERROR_PREFIX};
 use crate::models::{
     AttachmentInfo, ConversationTarget, DownloadedFile, MessageItem, OutgoingMessage,
     UploadedReferenceAttachment,
@@ -550,7 +550,7 @@ pub(crate) fn channel_upload_content_path(
 fn is_auth_or_forbidden_error(err: &anyhow::Error) -> bool {
     let msg = err.to_string();
     let detail = msg
-        .strip_prefix(crate::graph::GRAPH_API_ERROR_PREFIX)
+        .strip_prefix(GRAPH_API_ERROR_PREFIX)
         .and_then(|rest| rest.split_once("): ").map(|(_, d)| d))
         .unwrap_or(&msg);
     let lower = detail.to_ascii_lowercase();

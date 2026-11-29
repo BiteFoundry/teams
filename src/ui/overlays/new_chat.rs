@@ -354,7 +354,7 @@ impl NewChatState {
             let label = format!("  {} ({email})", user.display_name);
             frame.render_widget(
                 Paragraph::new(Span::styled(
-                    crate::ui::truncate_width(&label, inner.width as usize),
+                    crate::ui::chrome::truncate_width(&label, inner.width as usize),
                     style.add_modifier(if selected {
                         Modifier::BOLD
                     } else {

@@ -1,5 +1,5 @@
 use super::*;
-use crate::models::ConversationTarget;
+use crate::models::{ConversationSummary, ConversationTarget};
 
 // Tool descriptions are read by agents before every call: state what a call costs, and keep
 // them short because each one is paid for in every agent context.

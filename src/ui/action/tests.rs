@@ -1,0 +1,1630 @@
+use super::composer::{encode_base64, format_osc52_sequence, save_pasted_png_in_dir};
+use super::messages::open_url_decision;
+use super::*;
+use crate::models::ConversationTarget;
+use crate::safe_text::is_openable_url;
+use crate::sync::SyncCommand;
+use crate::ui::hitmap::{ButtonId, HitTarget};
+use crate::ui::nav_pane::{self, NavRow};
+use crate::ui::overlays::html_preview::HtmlPreviewOverlay;
+use crate::ui::overlays::image_preview::ImagePreviewOverlay;
+
+#[test]
+fn open_url_sink_allows_only_http_https_and_mailto() {
+    for ok in [
+        "https://x",
+        "HTTP://x",
+        "https://example.com/docs?q=1#frag",
+        "  https://example.com  ",
+        "mailto:a@b",
+        "MAILTO:team@example.com?subject=hi",
+    ] {
+        assert!(is_openable_url(ok), "{ok:?} should open");
+        assert_eq!(open_url_decision(ok), Ok(()));
+    }
+    for blocked in [
+        "file:///c:/x",
+        "javascript:alert(1)",
+        "ms-msdt:/id PCWDiagnostic",
+        "search-ms:query=x",
+        "vscode://file/c:/x",
+        r"\\srv\share\a.exe",
+        r"C:\a.exe",
+        "/usr/bin/true",
+        "",
+        "   ",
+        "https://",
+        "http://",
+        "https:",
+        "https:/x",
+        "https:x",
+        "mailto:",
+        "example.com",
+        "httpsx://example.com",
+        "ht\ttps://example.com",
+        "https://exa\nmple.com",
+    ] {
+        assert!(!is_openable_url(blocked), "{blocked:?} must be blocked");
+        assert_eq!(
+            open_url_decision(blocked),
+            Err("Blocked link with unsupported scheme")
+        );
+    }
+}
+
+#[test]
+fn encode_base64_matches_rfc4648_vectors() {
+    assert_eq!(encode_base64(b""), "");
+    assert_eq!(encode_base64(b"f"), "Zg==");
+    assert_eq!(encode_base64(b"fo"), "Zm8=");
+    assert_eq!(encode_base64(b"foo"), "Zm9v");
+    assert_eq!(encode_base64(b"hello world"), "aGVsbG8gd29ybGQ=");
+}
+
+#[test]
+fn format_osc52_sequence_plain_and_tmux() {
+    assert_eq!(
+        format_osc52_sequence("hello", false),
+        "\x1b]52;c;aGVsbG8=\x07"
+    );
+    assert_eq!(
+        format_osc52_sequence("hello", true),
+        "\x1bPtmux;\x1b\x1b]52;c;aGVsbG8=\x07\x1b\\"
+    );
+}
+
+#[test]
+fn format_osc52_sequence_caps_oversized_utf8_cleanly() {
+    // 3-byte Korean char repeated to exceed 74,994 bytes.
+    let big = "가".repeat(30_000);
+    let seq = format_osc52_sequence(&big, false);
+    assert!(seq.starts_with("\x1b]52;c;"));
+    assert!(seq.ends_with('\x07'));
+    // 74,994 raw bytes -> 99,992 base64 bytes + 8 bytes framing = 100,000 bytes.
+    assert!(seq.len() <= 100_000);
+}
+
+fn test_app_and_ui() -> (AppState, UiState) {
+    let cfg = crate::config::AppConfig::default();
+    let auth = crate::auth::AuthManager::new(cfg.clone()).unwrap();
+    let graph = crate::graph::GraphClient::new(cfg.clone(), auth.clone()).unwrap();
+    let storage = crate::storage::Storage::open_in_memory().unwrap();
+    let (event_tx, _event_rx) = tokio::sync::mpsc::unbounded_channel();
+    let sync_ctrl =
+        crate::sync::spawn_sync_engine(cfg.clone(), graph.clone(), storage.clone(), event_tx);
+    let (ui_tx, _ui_rx) = tokio::sync::mpsc::unbounded_channel();
+    let app = AppState::new(cfg.clone(), auth, graph, storage, sync_ctrl, ui_tx);
+    let ui = UiState::from_config(&cfg);
+    (app, ui)
+}
+
+// TEAMS-25: a search hit that is cached but older than the 80-row window.
+#[tokio::test]
+async fn regression_teams_25_jump_to_search_hit_outside_window() {
+    let (mut app, mut ui) = test_app_and_ui();
+    let base = chrono::DateTime::parse_from_rfc3339("2026-11-01T00:00:00Z").unwrap();
+    let ts = |i: usize| {
+        (base + chrono::Duration::minutes(i as i64))
+            .to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+    };
+    let id = |i: usize| format!("m{i:04}");
+    let seed = |app: &AppState, conv: &str, count: usize| {
+        let msgs: Vec<crate::models::MessageItem> = (0..count)
+            .map(|i| crate::models::MessageItem {
+                msg_key: crate::models::MessageItem::make_msg_key(conv, &id(i)),
+                conv_key: conv.to_string(),
+                msg_id: id(i),
+                parent_msg_id: None,
+                reply_to_id: None,
+                reply_to_author: None,
+                reply_to_preview: None,
+                subject: None,
+                author_id: Some("u2".to_string()),
+                author_name: "Alice".to_string(),
+                is_me: false,
+                created_at: ts(i),
+                last_modified_at: None,
+                deleted: false,
+                importance: "normal".to_string(),
+                message_type: "message".to_string(),
+                body_html: "<p>body</p>".to_string(),
+                body_plain: "body".to_string(),
+                attachments: Vec::new(),
+                mentions: Vec::new(),
+                reactions: Vec::new(),
+                reply_count: 0,
+                web_url: None,
+            })
+            .collect();
+        app.storage.upsert_messages(&msgs).unwrap();
+    };
+    let hit = |conv: &str, msg_id: String, created_at: String| crate::models::SearchHit {
+        conv_key: conv.to_string(),
+        conv_title: "Chat".to_string(),
+        kind: crate::models::ConversationKind::OneOnOne,
+        msg_id,
+        parent_msg_id: None,
+        author_name: "Alice".to_string(),
+        created_at,
+        snippet: "body".to_string(),
+    };
+    seed(&app, "chat:c1", 300);
+    seed(&app, "chat:deep", 700);
+    app.search_results = vec![
+        hit("chat:c1", id(290), ts(290)),
+        hit("chat:c1", id(10), ts(10)),
+        hit("chat:deep", id(5), ts(5)),
+        hit("chat:deep", "not-cached".to_string(), ts(3)),
+    ];
+
+    // In-window hit: selected in place, window untouched.
+    dispatch(Action::JumpToSearchHit(0), &mut app, &mut ui);
+    assert_eq!(app.messages.len(), 80);
+    assert_eq!(ui.chat_scroll.selected_idx, Some(70));
+    assert!(ui.pending_reveal_selection);
+
+    // Out-of-window hit: the cached span down to the hit is loaded and the hit selected.
+    dispatch(Action::JumpToSearchHit(1), &mut app, &mut ui);
+    assert_eq!(app.messages.len(), 290);
+    assert_eq!(app.messages[0].msg_id, id(10));
+    assert_eq!(ui.chat_scroll.selected_idx, Some(0));
+    assert!(app
+        .messages
+        .windows(2)
+        .all(|w| w[0].created_at < w[1].created_at));
+    assert!(ui.pending_reveal_selection);
+
+    // Beyond the span cap: nothing is loaded, the user is told what to do.
+    ui.toasts.clear();
+    dispatch(Action::JumpToSearchHit(2), &mut app, &mut ui);
+    assert_eq!(app.active_conv_key.as_deref(), Some("chat:deep"));
+    assert_eq!(app.messages.len(), 80);
+    assert_eq!(ui.chat_scroll.selected_idx, None);
+    assert!(ui
+        .toasts
+        .current()
+        .is_some_and(|t| t.message.contains("outside the loaded history")));
+
+    // A hit whose row is not in the cache: same message, no panic.
+    ui.toasts.clear();
+    dispatch(Action::JumpToSearchHit(3), &mut app, &mut ui);
+    assert_eq!(app.messages.len(), 80);
+    assert!(ui
+        .toasts
+        .current()
+        .is_some_and(|t| t.message.contains("outside the loaded history")));
+
+    app.sync_ctrl.request(crate::sync::SyncCommand::Shutdown);
+}
+
+#[tokio::test]
+async fn composer_scroll_paths_keep_composer_focus() {
+    let (mut app, mut ui) = test_app_and_ui();
+    ui.set_focus(Focus::Composer);
+    ui.chat_scroll.area = ratatui::layout::Rect::new(0, 0, 80, 20);
+    ui.chat_scroll.total_lines = 100;
+
+    // Path 1: PageUp / PageDown
+    dispatch(Action::ScrollPageUp, &mut app, &mut ui);
+    assert_eq!(ui.focus(), Focus::Composer);
+    assert_eq!(ui.chat_scroll.scroll_up, 10);
+    assert!(!ui.chat_scroll.follow_tail);
+
+    dispatch(Action::ScrollPageDown, &mut app, &mut ui);
+    assert_eq!(ui.focus(), Focus::Composer);
+    assert_eq!(ui.chat_scroll.scroll_up, 0);
+    assert!(ui.chat_scroll.follow_tail);
+
+    // Path 2: Ctrl+Up / Ctrl+Down even with multiline text
+    ui.composer.load_text("line1\nline2");
+    dispatch(Action::ScrollUp, &mut app, &mut ui);
+    assert_eq!(ui.focus(), Focus::Composer);
+    assert_eq!(ui.chat_scroll.scroll_up, 3);
+
+    // Path 3: Up/Down when composer has text moves cursor, NOT stream scroll
+    let cursor_before = ui.composer.cursor();
+    dispatch(Action::CursorUp, &mut app, &mut ui);
+    assert!(ui.composer.cursor() < cursor_before);
+    assert_eq!(ui.chat_scroll.scroll_up, 3);
+
+    // Path 3b: Up/Down when composer has NO text scrolls stream, keeping Focus::Composer
+    ui.composer.load_text("");
+    dispatch(Action::CursorUp, &mut app, &mut ui);
+    assert_eq!(ui.focus(), Focus::Composer);
+    assert_eq!(ui.chat_scroll.scroll_up, 6);
+
+    dispatch(Action::CursorDown, &mut app, &mut ui);
+    assert_eq!(ui.focus(), Focus::Composer);
+    assert_eq!(ui.chat_scroll.scroll_up, 3);
+
+    // Overscrolling past the top clamps to max_off (80), so a single wheel-down immediately moves.
+    for _ in 0..40 {
+        dispatch(
+            Action::MouseScroll {
+                delta: -3,
+                column: 10,
+                row: 10,
+            },
+            &mut app,
+            &mut ui,
+        );
+    }
+    assert_eq!(ui.chat_scroll.scroll_up, 80);
+    dispatch(
+        Action::MouseScroll {
+            delta: 3,
+            column: 10,
+            row: 10,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert_eq!(ui.chat_scroll.scroll_up, 77);
+    assert_eq!(ui.chat_scroll.offset(20), 3);
+
+    app.sync_ctrl.request(SyncCommand::Shutdown);
+}
+
+#[tokio::test]
+async fn quit_confirm_opens_modal_when_draft_nonempty_and_overlay_body_blocks_dismiss() {
+    let (mut app, mut ui) = test_app_and_ui();
+    ui.composer.load_text("unsent draft");
+    let should_quit = dispatch(Action::QuitConfirm, &mut app, &mut ui);
+    assert!(!should_quit);
+    assert_eq!(ui.overlays.len(), 1);
+    assert_eq!(ui.overlays[0].kind(), OverlayKind::Confirm);
+
+    ui.hitmap.clear();
+    ui.hitmap.add(
+        ratatui::layout::Rect::new(10, 5, 40, 8),
+        HitTarget::OverlayBody,
+    );
+    // Clicking inside OverlayBody keeps modal open
+    assert!(!dispatch(
+        Action::Click { column: 15, row: 7 },
+        &mut app,
+        &mut ui
+    ));
+    assert_eq!(ui.overlays.len(), 1);
+
+    // Clicking outside closes modal
+    assert!(!dispatch(
+        Action::Click { column: 0, row: 0 },
+        &mut app,
+        &mut ui
+    ));
+    assert!(ui.overlays.is_empty());
+
+    // Empty composer exits immediately on Ctrl+Q
+    ui.composer.load_text("");
+    assert!(dispatch(Action::QuitConfirm, &mut app, &mut ui));
+
+    app.sync_ctrl.request(SyncCommand::Shutdown);
+}
+
+#[tokio::test]
+async fn narrow_bar_buttons_and_thread_composer_click_targets() {
+    let (mut app, mut ui) = test_app_and_ui();
+    ui.term_width = 140;
+    ui.thread_drawer_open = true;
+    ui.composer_target_thread = true;
+    app.active_thread = Some(crate::models::ThreadView {
+        conv_key: "chan:t1:c1".to_string(),
+        root: crate::models::MessageItem {
+            msg_key: "chan:t1:c1|r1".to_string(),
+            conv_key: "chan:t1:c1".to_string(),
+            msg_id: "r1".to_string(),
+            parent_msg_id: None,
+            reply_to_id: None,
+            reply_to_author: None,
+            reply_to_preview: None,
+            subject: None,
+            author_id: None,
+            author_name: "Alice".to_string(),
+            is_me: false,
+            created_at: "2026-11-18T00:00:00Z".to_string(),
+            last_modified_at: None,
+            deleted: false,
+            importance: "normal".to_string(),
+            message_type: "message".to_string(),
+            body_html: String::new(),
+            body_plain: "hi".to_string(),
+            attachments: vec![],
+            mentions: vec![],
+            reactions: vec![],
+            reply_count: 0,
+            web_url: None,
+        },
+        replies: vec![],
+    });
+
+    ui.hitmap.clear();
+    ui.hitmap.add(
+        ratatui::layout::Rect::new(80, 30, 40, 5),
+        HitTarget::ThreadComposer,
+    );
+    dispatch(
+        Action::Click {
+            column: 90,
+            row: 32,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(ui.composer_target_thread);
+    assert_eq!(ui.focus(), Focus::Composer);
+
+    dispatch(
+        Action::SelectNarrowPane(NarrowPane::List),
+        &mut app,
+        &mut ui,
+    );
+    assert_eq!(ui.narrow_pane, NarrowPane::List);
+    assert_eq!(ui.focus(), Focus::Nav);
+
+    dispatch(
+        Action::SelectNarrowPane(NarrowPane::Chat),
+        &mut app,
+        &mut ui,
+    );
+    assert_eq!(ui.narrow_pane, NarrowPane::Chat);
+    assert_eq!(ui.focus(), Focus::Composer);
+
+    dispatch(
+        Action::SelectNarrowPane(NarrowPane::Thread),
+        &mut app,
+        &mut ui,
+    );
+    assert_eq!(ui.narrow_pane, NarrowPane::Thread);
+    assert_eq!(ui.focus(), Focus::Thread);
+
+    app.sync_ctrl.request(SyncCommand::Shutdown);
+}
+
+#[tokio::test]
+async fn image_preview_cycle_protocol_dispatch_and_ui_draw_integration() {
+    use crate::img_preview::TerminalImageProtocol;
+    use ratatui::{backend::TestBackend, Terminal};
+
+    let (mut app, mut ui) = test_app_and_ui();
+    ui.term_width = 100;
+    ui.term_height = 30;
+    ui.graphics_caps.protocol = TerminalImageProtocol::Halfblock;
+
+    let msg = crate::models::MessageItem {
+        msg_key: "chat:c1|m-img".to_string(),
+        conv_key: "chat:c1".to_string(),
+        msg_id: "m-img".to_string(),
+        parent_msg_id: None,
+        reply_to_id: None,
+        reply_to_author: None,
+        reply_to_preview: None,
+        subject: None,
+        author_id: None,
+        author_name: "Alice".to_string(),
+        is_me: false,
+        created_at: "2026-11-18T00:00:00Z".to_string(),
+        last_modified_at: None,
+        deleted: false,
+        importance: "normal".to_string(),
+        message_type: "message".to_string(),
+        body_html: String::new(),
+        body_plain: String::new(),
+        attachments: vec![crate::models::AttachmentInfo {
+            id: "att-1".to_string(),
+            content_type: "image/png".to_string(),
+            content_url: None,
+            name: Some("pic.png".to_string()),
+            content_json: None,
+            thumbnail_url: None,
+        }],
+        mentions: Vec::new(),
+        reactions: Vec::new(),
+        reply_count: 0,
+        web_url: None,
+    };
+    let overlay = ImagePreviewOverlay::from_teams_message(&msg, Some(0)).unwrap();
+    let fit = overlay.fit_box(ui.term_width, ui.term_height);
+    ui.push_overlay(Overlay::ImagePreview(overlay));
+
+    // Pressing 'p' cycles protocol from Halfblock -> next_manual() and queues LoadPreviewImage.
+    let expected_next = TerminalImageProtocol::Halfblock.next_manual();
+    assert!(!dispatch(Action::Input('p'), &mut app, &mut ui));
+    assert_eq!(ui.graphics_caps.protocol, expected_next);
+
+    // Cache a pixel payload for the new protocol and verify ui::draw populates pending_pixel_graphic.
+    let key = AppState::preview_image_cache_key(
+        "m-img",
+        "att-1",
+        fit.view_cols,
+        fit.view_rows,
+        fit.zoom_pct,
+        ui.graphics_caps.cell_px,
+        expected_next,
+    );
+    app.insert_image_cache(
+        key.clone(),
+        crate::ui::app::tests::make_test_rendered_image(
+            100,
+            80,
+            20,
+            8,
+            "PNG".to_string(),
+            Vec::new(),
+            expected_next,
+            Some("PIXEL_PAYLOAD".to_string()),
+        ),
+    );
+    let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
+    terminal
+        .draw(|frame| {
+            let _ = crate::ui::draw(frame, &mut app, &mut ui);
+        })
+        .unwrap();
+    assert_eq!(
+        ui.pending_pixel_graphics
+            .first()
+            .map(|p| (&p.cache_key, p.protocol)),
+        Some((&key, expected_next))
+    );
+
+    // Closing overlay resets pending_pixel_graphics to empty on the next ui::draw.
+    assert!(!dispatch(Action::CloseOverlay, &mut app, &mut ui));
+    terminal
+        .draw(|frame| {
+            let _ = crate::ui::draw(frame, &mut app, &mut ui);
+        })
+        .unwrap();
+    assert!(ui.pending_pixel_graphics.is_empty());
+
+    app.sync_ctrl.request(SyncCommand::Shutdown);
+}
+
+#[tokio::test]
+async fn click_attachment_opens_preview_for_hosted_image_and_downloads_for_pdf() {
+    let (mut app, mut ui) = test_app_and_ui();
+    app.messages = vec![
+        crate::models::MessageItem {
+            msg_key: "chat:c1|m1".to_string(),
+            conv_key: "chat:c1".to_string(),
+            msg_id: "m1".to_string(),
+            parent_msg_id: None,
+            reply_to_id: None,
+            reply_to_author: None,
+            reply_to_preview: None,
+            subject: None,
+            author_id: None,
+            author_name: "Alice".to_string(),
+            is_me: false,
+            created_at: "2026-11-18T00:00:00Z".to_string(),
+            last_modified_at: None,
+            deleted: false,
+            importance: "normal".to_string(),
+            message_type: "message".to_string(),
+            body_html: "<p>Look:</p><img src=\"https://graph.microsoft.com/v1.0/chats/c1/messages/m1/hostedContents/1/$value\">".to_string(),
+            body_plain: "Look:".to_string(),
+            attachments: Vec::new(),
+            mentions: Vec::new(),
+            reactions: Vec::new(),
+            reply_count: 0,
+            web_url: None,
+        },
+        crate::models::MessageItem {
+            msg_key: "chat:c1|m2".to_string(),
+            conv_key: "chat:c1".to_string(),
+            msg_id: "m2".to_string(),
+            parent_msg_id: None,
+            reply_to_id: None,
+            reply_to_author: None,
+            reply_to_preview: None,
+            subject: None,
+            author_id: None,
+            author_name: "Bob".to_string(),
+            is_me: false,
+            created_at: "2026-11-18T00:01:00Z".to_string(),
+            last_modified_at: None,
+            deleted: false,
+            importance: "normal".to_string(),
+            message_type: "message".to_string(),
+            body_html: String::new(),
+            body_plain: String::new(),
+            attachments: vec![crate::models::AttachmentInfo {
+                id: "att-pdf".to_string(),
+                content_type: "application/pdf".to_string(),
+                content_url: Some("https://contoso.sharepoint.com/report.pdf".to_string()),
+                name: Some("report.pdf".to_string()),
+                content_json: None,
+                thumbnail_url: None,
+            }],
+            mentions: Vec::new(),
+            reactions: Vec::new(),
+            reply_count: 0,
+            web_url: None,
+        },
+    ];
+
+    ui.hitmap.clear();
+    ui.hitmap.add_line(
+        2,
+        5,
+        20,
+        HitTarget::Attachment {
+            scope: MessageScope::Chat,
+            msg_index: 0,
+            attach_index: 0,
+        },
+    );
+    ui.hitmap.add_line(
+        2,
+        8,
+        20,
+        HitTarget::Attachment {
+            scope: MessageScope::Chat,
+            msg_index: 1,
+            attach_index: 0,
+        },
+    );
+
+    // Clicking inline hosted image attachment opens Overlay::ImagePreview focused on hosted:1.
+    assert!(!dispatch(
+        Action::Click { column: 4, row: 5 },
+        &mut app,
+        &mut ui
+    ));
+    assert_eq!(ui.chat_scroll.selected_idx, Some(0));
+    assert_eq!(ui.attach_index, 0);
+    assert!(matches!(
+        ui.overlays.last(),
+        Some(Overlay::ImagePreview(p))
+            if p.items.len() == 1 && p.current().is_some_and(|t| t.att_id() == "hosted:1")
+    ));
+
+    // Close preview, then click a PDF attachment -> triggers download instead of ImagePreview.
+    ui.overlays.clear();
+    assert!(!dispatch(
+        Action::Click { column: 4, row: 8 },
+        &mut app,
+        &mut ui
+    ));
+    assert_eq!(ui.chat_scroll.selected_idx, Some(1));
+    assert!(ui.overlays.is_empty());
+    assert!(ui
+        .tasks
+        .first_running()
+        .is_some_and(|t| t.label.contains("Download: report.pdf")));
+
+    app.sync_ctrl.request(SyncCommand::Shutdown);
+}
+
+#[test]
+fn alt_v_in_composer_maps_to_open_image_preview() {
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    let keymap = crate::ui::keymap::Keymap::default_teams();
+    let action = crate::ui::event::key_to_action(
+        KeyEvent::new(KeyCode::Char('v'), KeyModifiers::ALT),
+        Focus::Composer,
+        &keymap,
+        true,
+    );
+    assert_eq!(action, Some(Action::OpenImagePreview));
+}
+
+#[test]
+fn save_pasted_png_in_dir_writes_valid_png_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let rgba = vec![
+        255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 0, 255,
+    ];
+    let (path, png_bytes) =
+        save_pasted_png_in_dir(dir.path(), 2, 2, rgba, 1_700_000_000_123).unwrap();
+    assert_eq!(
+        path.file_name().and_then(|n| n.to_str()),
+        Some("teams-pasted-1700000000123.png")
+    );
+    assert!(path.exists());
+    assert_eq!(std::fs::read(&path).unwrap(), png_bytes);
+    let decoded = image::load_from_memory(&png_bytes).unwrap();
+    assert_eq!((decoded.width(), decoded.height()), (2, 2));
+}
+
+#[tokio::test]
+async fn toggle_show_hrefs_and_open_links_dispatch() {
+    let (mut app, mut ui) = test_app_and_ui();
+    assert!(!ui.show_hrefs);
+    assert!(!dispatch(Action::ToggleShowHrefs, &mut app, &mut ui));
+    assert!(ui.show_hrefs);
+    assert!(!dispatch(Action::ToggleShowHrefs, &mut app, &mut ui));
+    assert!(!ui.show_hrefs);
+
+    app.messages.push(crate::models::MessageItem {
+        msg_key: "chat:c1|m-links".to_string(),
+        conv_key: "chat:c1".to_string(),
+        msg_id: "m-links".to_string(),
+        parent_msg_id: None,
+        reply_to_id: None,
+        reply_to_author: None,
+        reply_to_preview: None,
+        subject: None,
+        author_id: None,
+        author_name: "Alice".to_string(),
+        is_me: false,
+        created_at: "2026-11-18T00:00:00Z".to_string(),
+        last_modified_at: None,
+        deleted: false,
+        importance: "normal".to_string(),
+        message_type: "message".to_string(),
+        body_html: r#"<p>Check <a href="https://example.com/pr/42">PR #42</a></p>"#.to_string(),
+        body_plain: "Check PR #42".to_string(),
+        attachments: Vec::new(),
+        mentions: Vec::new(),
+        reactions: Vec::new(),
+        reply_count: 0,
+        web_url: None,
+    });
+    ui.set_focus(Focus::Chat);
+    ui.chat_scroll.selected_idx = Some(0);
+
+    assert!(!dispatch(Action::OpenLinks, &mut app, &mut ui));
+    assert!(matches!(
+        ui.overlays.last(),
+        Some(Overlay::Links(l)) if l.links.len() == 1 && l.links[0].url == "https://example.com/pr/42"
+    ));
+
+    app.sync_ctrl.request(SyncCommand::Shutdown);
+}
+
+#[tokio::test]
+async fn wired_buttons_register_in_hitmap_and_dispatch_on_click() {
+    use ratatui::{backend::TestBackend, Terminal};
+
+    let (mut app, mut ui) = test_app_and_ui();
+    let ch_target = ConversationTarget::Channel {
+        team_id: "t1".into(),
+        channel_id: "ch1".into(),
+    };
+    app.conversations.push(crate::models::ConversationSummary {
+        conv_key: "channel:t1:ch1".into(),
+        target: ch_target.clone(),
+        kind: crate::models::ConversationKind::Channel,
+        team_id: Some("t1".into()),
+        team_name: Some("Engineering".into()),
+        title: "General".into(),
+        topic: None,
+        unread_count: 0,
+        last_read_at: None,
+        last_msg_id: None,
+        last_msg_author: None,
+        last_msg_preview: None,
+        last_updated_at: None,
+        pinned: false,
+        peer_user_id: None,
+        web_url: None,
+    });
+    app.active_conv_key = Some("channel:t1:ch1".into());
+    app.active_target = Some(ch_target);
+    app.messages.push(crate::models::MessageItem {
+        msg_key: "channel:t1:ch1|m1".into(),
+        conv_key: "channel:t1:ch1".into(),
+        msg_id: "m1".into(),
+        parent_msg_id: None,
+        reply_to_id: None,
+        reply_to_author: None,
+        reply_to_preview: None,
+        subject: None,
+        author_id: None,
+        author_name: "Alice".into(),
+        is_me: false,
+        created_at: "2026-11-18T00:00:00Z".into(),
+        last_modified_at: None,
+        deleted: false,
+        importance: "normal".into(),
+        message_type: "message".into(),
+        body_html: String::new(),
+        body_plain: "Here is a screenshot".into(),
+        attachments: vec![crate::models::AttachmentInfo {
+            id: "att-1".into(),
+            content_type: "image/png".into(),
+            content_url: None,
+            name: Some("shot.png".into()),
+            content_json: None,
+            thumbnail_url: None,
+        }],
+        mentions: Vec::new(),
+        reactions: Vec::new(),
+        reply_count: 0,
+        web_url: None,
+    });
+    ui.set_focus(Focus::Chat);
+
+    // Draw Wide layout (140x40) and verify SendFile, Settings, Presence, SubjectToggle, ImagePreview
+    let mut wide_term = Terminal::new(TestBackend::new(140, 40)).unwrap();
+    wide_term
+        .draw(|frame| {
+            let _ = crate::ui::draw(frame, &mut app, &mut ui);
+        })
+        .unwrap();
+
+    let click_btn = |btn: ButtonId, app: &mut AppState, ui: &mut UiState| {
+        let rect = ui
+            .hitmap
+            .region_of(HitTarget::Button(btn))
+            .unwrap_or_else(|| panic!("expected ButtonId::{btn:?} in hitmap"));
+        dispatch(
+            Action::Click {
+                column: rect.x,
+                row: rect.y,
+            },
+            app,
+            ui,
+        );
+    };
+
+    // 1. SendFile -> opens PathInput overlay
+    click_btn(ButtonId::SendFile, &mut app, &mut ui);
+    assert_eq!(
+        ui.overlays.last().map(Overlay::kind),
+        Some(OverlayKind::PathInput)
+    );
+    ui.close_top_overlay();
+
+    // 2. Settings -> opens Settings overlay
+    click_btn(ButtonId::Settings, &mut app, &mut ui);
+    assert_eq!(
+        ui.overlays.last().map(Overlay::kind),
+        Some(OverlayKind::Settings)
+    );
+    ui.close_top_overlay();
+
+    // 3. Presence -> opens Presence overlay
+    click_btn(ButtonId::Presence, &mut app, &mut ui);
+    assert_eq!(
+        ui.overlays.last().map(Overlay::kind),
+        Some(OverlayKind::Presence)
+    );
+    ui.close_top_overlay();
+
+    // 4. SubjectToggle -> toggles ui.show_subject on channel root post
+    assert!(!ui.show_subject);
+    click_btn(ButtonId::SubjectToggle, &mut app, &mut ui);
+    assert!(ui.show_subject);
+
+    // 5. ImagePreview -> opens ImagePreview overlay
+    click_btn(ButtonId::ImagePreview, &mut app, &mut ui);
+    assert_eq!(
+        ui.overlays.last().map(Overlay::kind),
+        Some(OverlayKind::ImagePreview)
+    );
+    ui.close_top_overlay();
+
+    // 6. Narrow layout (70x24) -> NarrowToggle pill registered and toggles narrow_pane
+    ui.narrow_pane = NarrowPane::List;
+    let mut narrow_term = Terminal::new(TestBackend::new(70, 24)).unwrap();
+    narrow_term
+        .draw(|frame| {
+            let _ = crate::ui::draw(frame, &mut app, &mut ui);
+        })
+        .unwrap();
+    click_btn(ButtonId::NarrowToggle, &mut app, &mut ui);
+    assert_eq!(ui.narrow_pane, NarrowPane::Chat);
+
+    app.sync_ctrl.request(SyncCommand::Shutdown);
+}
+
+#[tokio::test]
+async fn html_preview_entry_points_onclick_raw_toggle_and_native_axum_serving() {
+    use ratatui::{backend::TestBackend, Terminal};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpStream;
+
+    let cfg = crate::config::AppConfig::default();
+    let auth = crate::auth::AuthManager::new(cfg.clone()).unwrap();
+    let graph = crate::graph::GraphClient::new(cfg.clone(), auth.clone()).unwrap();
+    let storage = crate::storage::Storage::open_in_memory().unwrap();
+    let (event_tx, _event_rx) = tokio::sync::mpsc::unbounded_channel();
+    let sync_ctrl =
+        crate::sync::spawn_sync_engine(cfg.clone(), graph.clone(), storage.clone(), event_tx);
+    let (ui_tx, mut ui_rx) = tokio::sync::mpsc::unbounded_channel();
+    let mut app = AppState::new(cfg.clone(), auth, graph, storage, sync_ctrl, ui_tx);
+    let mut ui = UiState::from_config(&cfg);
+
+    app.active_conv_key = Some("chat:c-html".into());
+    app.active_target = Some(ConversationTarget::Chat {
+        chat_id: "c-html".into(),
+    });
+    app.messages.push(crate::models::MessageItem {
+        msg_key: "chat:c-html|m1".into(),
+        conv_key: "chat:c-html".into(),
+        msg_id: "m1".into(),
+        parent_msg_id: None,
+        reply_to_id: None,
+        reply_to_author: None,
+        reply_to_preview: None,
+        subject: Some("Release Report".into()),
+        author_id: None,
+        author_name: "Alice".into(),
+        is_me: false,
+        created_at: "2026-11-20T00:00:00Z".into(),
+        last_modified_at: None,
+        deleted: false,
+        importance: "normal".into(),
+        message_type: "message".into(),
+        body_html: r#"<div><p id="status">Pending</p><button onclick="document.getElementById('status').textContent='Approved';">Approve</button></div>"#.into(),
+        body_plain: "Pending Approve".into(),
+        attachments: Vec::new(),
+        mentions: Vec::new(),
+        reactions: Vec::new(),
+        reply_count: 0,
+        web_url: None,
+    });
+    ui.set_focus(Focus::Chat);
+    ui.chat_scroll.selected_idx = Some(0);
+
+    // Draw chat and verify both header `[H: HTML]` pill and inline `[H: HTML]` pill exist
+    let mut terminal = Terminal::new(TestBackend::new(140, 40)).unwrap();
+    terminal
+        .draw(|frame| {
+            let _ = crate::ui::draw(frame, &mut app, &mut ui);
+        })
+        .unwrap();
+    let header_btn = ui
+        .hitmap
+        .region_of(HitTarget::Button(ButtonId::HtmlPreview))
+        .expect("expected header [H: HTML] ButtonId::HtmlPreview");
+    let inline_chip = ui
+        .hitmap
+        .region_of(HitTarget::InlineAction {
+            scope: MessageScope::Chat,
+            msg_index: 0,
+            action: crate::ui::hitmap::InlineActionKind::HtmlPreview,
+        })
+        .expect("expected inline [H: HTML] chip on selected message");
+    assert!(inline_chip.width > 0);
+
+    // Click header `[H: HTML]` pill -> opens Overlay::HtmlPreview with QuickJS active
+    dispatch(
+        Action::Click {
+            column: header_btn.x,
+            row: header_btn.y,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert_eq!(
+        ui.overlays.last().map(Overlay::kind),
+        Some(OverlayKind::HtmlPreview)
+    );
+
+    // Draw overlay so hitmap and last_content_area are populated
+    terminal
+        .draw(|frame| {
+            let _ = crate::ui::draw(frame, &mut app, &mut ui);
+        })
+        .unwrap();
+
+    // Click the <button onclick> using screen coordinates -> Action::Click -> click_at
+    let (btn_x, btn_y) = match ui.overlays.last_mut().unwrap() {
+        Overlay::HtmlPreview(preview) => {
+            assert!(preview.session.js_active);
+            let theme = HtmlPreviewOverlay::html_theme(&ui.theme);
+            let ctrl = preview
+                .session
+                .render(preview.last_content_area.width, &theme, false)
+                .controls[0]
+                .clone();
+            (
+                preview.last_content_area.x + ctrl.col_start + 1,
+                preview.last_content_area.y + (ctrl.line as u16),
+            )
+        }
+        _ => unreachable!(),
+    };
+    dispatch(
+        Action::Click {
+            column: btn_x,
+            row: btn_y,
+        },
+        &mut app,
+        &mut ui,
+    );
+
+    // Verify DOM updated from "Pending" to "Approved"
+    match ui.overlays.last_mut().unwrap() {
+        Overlay::HtmlPreview(preview) => {
+            let theme = HtmlPreviewOverlay::html_theme(&ui.theme);
+            let r = preview.session.render(80, &theme, false);
+            let text: String = r
+                .lines
+                .iter()
+                .map(|l| {
+                    l.spans
+                        .iter()
+                        .map(|s| s.content.as_ref())
+                        .collect::<String>()
+                })
+                .collect::<Vec<_>>()
+                .join("\n");
+            assert!(text.contains("Approved"), "expected Approved in:\n{text}");
+        }
+        _ => unreachable!(),
+    }
+
+    // Toggle Raw mode via `m` (ContextMenuCurrent from keymap) and back
+    dispatch(Action::ContextMenuCurrent, &mut app, &mut ui);
+    assert!(matches!(
+        ui.overlays.last(),
+        Some(Overlay::HtmlPreview(p)) if p.session.raw_mode
+    ));
+    dispatch(Action::Input('m'), &mut app, &mut ui);
+    assert!(matches!(
+        ui.overlays.last(),
+        Some(Overlay::HtmlPreview(p)) if !p.session.raw_mode
+    ));
+
+    // Press `o` -> native Axum serving via NativeHtmlServer::serve_html
+    dispatch(Action::Input('o'), &mut app, &mut ui);
+    let mut served_url = None;
+    for _ in 0..10 {
+        if let Some(msg) = tokio::time::timeout(std::time::Duration::from_secs(3), ui_rx.recv())
+            .await
+            .ok()
+            .flatten()
+        {
+            if let crate::ui::app::UiMsg::HtmlServed { ref url } = msg {
+                served_url = Some(url.clone());
+            }
+            app.handle_ui_msg(&mut ui, msg);
+            if served_url.is_some() {
+                break;
+            }
+        }
+    }
+    let url = served_url.expect("expected UiMsg::HtmlServed from NativeHtmlServer");
+    assert!(url.starts_with("http://127.0.0.1:"));
+
+    // Fetch the served URL over TCP and confirm 200 OK + HTML payload
+    let without_scheme = url.strip_prefix("http://").unwrap();
+    let (host_port, path_tail) = without_scheme.split_once('/').unwrap();
+    let mut stream = TcpStream::connect(host_port).await.unwrap();
+    let req =
+        format!("GET /{path_tail} HTTP/1.1\r\nHost: {host_port}\r\nConnection: close\r\n\r\n");
+    stream.write_all(req.as_bytes()).await.unwrap();
+    let mut resp = String::new();
+    stream.read_to_string(&mut resp).await.unwrap();
+    assert!(
+        resp.starts_with("HTTP/1.1 200 OK"),
+        "unexpected response: {resp}"
+    );
+    assert!(resp.contains("Release Report"));
+    assert!(resp.contains("Approve"));
+
+    // Click outside modal -> closes HtmlPreview (dropping QuickJS session)
+    dispatch(Action::Click { column: 0, row: 0 }, &mut app, &mut ui);
+    assert!(ui.overlays.is_empty());
+
+    app.html_server.shutdown();
+    app.sync_ctrl.request(SyncCommand::Shutdown);
+}
+
+#[tokio::test]
+async fn image_preview_sniffs_html_bytes_and_auto_routes_to_html_preview() {
+    use axum::{http::StatusCode, routing::get, Router};
+
+    let mock_app = Router::new()
+        .route(
+            "/fake-image.png",
+            get(|| async {
+                (
+                    StatusCode::OK,
+                    "<!DOCTYPE html><html><head><title>SSO Gate</title></head><body><h1>Sign in required</h1></body></html>",
+                )
+            }),
+        )
+        .route(
+            "/report.html",
+            get(|| async {
+                (
+                    StatusCode::OK,
+                    "<!DOCTYPE html><html><head><title>Weekly HTML</title></head><body><p>Attached report</p></body></html>",
+                )
+            }),
+        );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, mock_app).await;
+    });
+
+    let cfg = crate::config::AppConfig {
+        graph_base_url: format!("http://127.0.0.1:{}", addr.port()),
+        ..Default::default()
+    };
+    let auth = crate::auth::AuthManager::new(cfg.clone()).unwrap();
+    let graph = crate::graph::GraphClient::new(cfg.clone(), auth.clone()).unwrap();
+    let storage = crate::storage::Storage::open_in_memory().unwrap();
+    let (event_tx, _event_rx) = tokio::sync::mpsc::unbounded_channel();
+    let sync_ctrl =
+        crate::sync::spawn_sync_engine(cfg.clone(), graph.clone(), storage.clone(), event_tx);
+    let (ui_tx, mut ui_rx) = tokio::sync::mpsc::unbounded_channel();
+    let mut app = AppState::new(cfg.clone(), auth, graph, storage, sync_ctrl, ui_tx);
+    let mut ui = UiState::from_config(&cfg);
+
+    // 1. Image attachment whose URL actually serves HTML -> must auto-route to Overlay::HtmlPreview
+    let fake_png_url = format!("http://127.0.0.1:{}/fake-image.png", addr.port());
+    let html_att_url = format!("http://127.0.0.1:{}/report.html", addr.port());
+    app.messages.push(crate::models::MessageItem {
+        msg_key: "chat:c1|m-sniff".into(),
+        conv_key: "chat:c1".into(),
+        msg_id: "m-sniff".into(),
+        parent_msg_id: None,
+        reply_to_id: None,
+        reply_to_author: None,
+        reply_to_preview: None,
+        subject: None,
+        author_id: None,
+        author_name: "Alice".into(),
+        is_me: false,
+        created_at: "2026-11-20T00:00:00Z".into(),
+        last_modified_at: None,
+        deleted: false,
+        importance: "normal".into(),
+        message_type: "message".into(),
+        body_html: String::new(),
+        body_plain: String::new(),
+        attachments: vec![
+            crate::models::AttachmentInfo {
+                id: "hosted:fake1".into(),
+                content_type: "hostedContent".into(),
+                content_url: Some(fake_png_url),
+                name: Some("screenshot.png".into()),
+                content_json: None,
+                thumbnail_url: None,
+            },
+            crate::models::AttachmentInfo {
+                id: "att-html".into(),
+                content_type: "text/html".into(),
+                content_url: Some(html_att_url),
+                name: Some("report.html".into()),
+                content_json: None,
+                thumbnail_url: None,
+            },
+        ],
+        mentions: Vec::new(),
+        reactions: Vec::new(),
+        reply_count: 0,
+        web_url: None,
+    });
+    ui.set_focus(Focus::Chat);
+    ui.chat_scroll.selected_idx = Some(0);
+
+    // Open ImagePreview for fake PNG attachment
+    dispatch(Action::OpenImagePreview, &mut app, &mut ui);
+    assert_eq!(
+        ui.overlays.last().map(Overlay::kind),
+        Some(OverlayKind::ImagePreview)
+    );
+
+    // Pump UiMsgs until ImageAutoRoutedToHtml switches overlay to HtmlPreview
+    for _ in 0..10 {
+        if let Some(msg) = tokio::time::timeout(std::time::Duration::from_secs(3), ui_rx.recv())
+            .await
+            .ok()
+            .flatten()
+        {
+            app.handle_ui_msg(&mut ui, msg);
+            if ui.overlays.last().map(Overlay::kind) == Some(OverlayKind::HtmlPreview) {
+                break;
+            }
+        }
+    }
+    assert!(matches!(
+        ui.overlays.last(),
+        Some(Overlay::HtmlPreview(p)) if p.raw_html().contains("Sign in required")
+    ));
+
+    // 2. Clicking an explicit `.html` attachment fetches and opens Overlay::HtmlPreview
+    ui.overlays.clear();
+    ui.hitmap.clear();
+    ui.hitmap.add_line(
+        4,
+        6,
+        20,
+        HitTarget::Attachment {
+            scope: MessageScope::Chat,
+            msg_index: 0,
+            attach_index: 1,
+        },
+    );
+    dispatch(Action::Click { column: 6, row: 6 }, &mut app, &mut ui);
+    for _ in 0..10 {
+        if let Some(msg) = tokio::time::timeout(std::time::Duration::from_secs(3), ui_rx.recv())
+            .await
+            .ok()
+            .flatten()
+        {
+            app.handle_ui_msg(&mut ui, msg);
+            if ui.overlays.last().map(Overlay::kind) == Some(OverlayKind::HtmlPreview) {
+                break;
+            }
+        }
+    }
+    assert!(matches!(
+        ui.overlays.last(),
+        Some(Overlay::HtmlPreview(p)) if p.raw_html().contains("Attached report")
+    ));
+
+    app.sync_ctrl.request(SyncCommand::Shutdown);
+}
+
+#[tokio::test]
+async fn overlay_item_click_activates_list_overlays_and_file_picker_guards_files() {
+    let (mut app, mut ui) = crate::ui::app::tests::make_test_app();
+
+    // 1) Settings overlay: single-click row 0 toggles notify immediately.
+    let before_notify = ui.notify;
+    ui.push_overlay(Overlay::settings());
+    ui.hitmap.clear();
+    ui.hitmap
+        .add_line(5, 5, 30, HitTarget::OverlayItem { index: 0 });
+    dispatch(Action::Click { column: 10, row: 5 }, &mut app, &mut ui);
+    assert_ne!(ui.notify, before_notify, "Settings click must activate row");
+    ui.overlays.clear();
+
+    // 2) Presence overlay: single-click row 1 closes & sets presence.
+    ui.push_overlay(Overlay::presence());
+    ui.hitmap.clear();
+    ui.hitmap
+        .add_line(5, 6, 30, HitTarget::OverlayItem { index: 1 });
+    dispatch(Action::Click { column: 10, row: 6 }, &mut app, &mut ui);
+    assert!(
+        ui.overlays.is_empty(),
+        "Presence click must activate and close"
+    );
+
+    // 3) RoomInfo overlay: single-click button 3 ("Close") closes overlay.
+    ui.push_overlay(Overlay::room_info());
+    ui.hitmap.clear();
+    ui.hitmap
+        .add_line(5, 7, 15, HitTarget::OverlayItem { index: 3 });
+    dispatch(Action::Click { column: 8, row: 7 }, &mut app, &mut ui);
+    assert!(ui.overlays.is_empty(), "RoomInfo Close click must activate");
+
+    // 4) NewChat overlay: single-click search result adds peer to selected_peers.
+    app.user_search_results = vec![crate::models::UserProfile {
+        id: "u-alice".into(),
+        display_name: "Alice".into(),
+        mail: Some("alice@example.com".into()),
+        user_principal_name: Some("alice@example.com".into()),
+    }];
+    ui.push_overlay(Overlay::new_chat());
+    ui.hitmap.clear();
+    ui.hitmap
+        .add_line(5, 8, 30, HitTarget::OverlayItem { index: 0 });
+    dispatch(Action::Click { column: 10, row: 8 }, &mut app, &mut ui);
+    assert!(matches!(
+        ui.overlays.last(),
+        Some(Overlay::NewChat(nc)) if nc.selected_peers == vec!["alice@example.com".to_string()]
+    ));
+    ui.overlays.clear();
+
+    // 5) FilePicker overlay: directory activates on single-click; file requires second-click.
+    let tmp = tempfile::tempdir().unwrap();
+    let sub_dir = tmp.path().join("alpha_dir");
+    std::fs::create_dir(&sub_dir).unwrap();
+    let file_path = tmp.path().join("notes.txt");
+    std::fs::write(&file_path, "hello").unwrap();
+
+    let picker =
+        super::super::overlays::file_picker::FilePickerOverlay::open_dir(tmp.path().to_path_buf());
+    ui.push_overlay(Overlay::FilePicker(picker));
+    ui.hitmap.clear();
+    ui.hitmap
+        .add_line(5, 5, 30, HitTarget::OverlayItem { index: 0 }); // alpha_dir
+    ui.hitmap
+        .add_line(5, 6, 30, HitTarget::OverlayItem { index: 1 }); // notes.txt
+
+    // First click on file (index 1): selects only, does NOT close/send.
+    dispatch(Action::Click { column: 10, row: 6 }, &mut app, &mut ui);
+    assert!(matches!(
+        ui.overlays.last(),
+        Some(Overlay::FilePicker(p)) if p.selected == 1
+    ));
+
+    // Second click on same file (index 1): activates & closes FilePicker.
+    dispatch(Action::Click { column: 10, row: 6 }, &mut app, &mut ui);
+    assert!(
+        ui.overlays.is_empty(),
+        "Second click on file must activate FilePicker"
+    );
+
+    // Reopen and single-click directory (index 0): enters directory immediately.
+    let picker2 =
+        super::super::overlays::file_picker::FilePickerOverlay::open_dir(tmp.path().to_path_buf());
+    ui.push_overlay(Overlay::FilePicker(picker2));
+    dispatch(Action::Click { column: 10, row: 5 }, &mut app, &mut ui);
+    assert!(matches!(
+        ui.overlays.last(),
+        Some(Overlay::FilePicker(p)) if p.current_dir == sub_dir
+    ));
+
+    app.sync_ctrl.request(SyncCommand::Shutdown);
+}
+
+#[tokio::test]
+async fn subject_and_composer_clicks_set_focus_explicitly() {
+    let (mut app, mut ui) = crate::ui::app::tests::make_test_app();
+    ui.show_subject = true;
+    ui.composer.subject_focused = false;
+    ui.hitmap.clear();
+    ui.hitmap.add_line(0, 10, 40, HitTarget::SubjectInput);
+    ui.hitmap.add_line(0, 11, 40, HitTarget::Composer);
+
+    // Clicking SubjectInput sets subject_focused = true (and clicking again does NOT toggle it off).
+    dispatch(Action::Click { column: 5, row: 10 }, &mut app, &mut ui);
+    assert!(ui.composer.subject_focused);
+    assert_eq!(ui.focus(), Focus::Composer);
+    dispatch(Action::Click { column: 5, row: 10 }, &mut app, &mut ui);
+    assert!(
+        ui.composer.subject_focused,
+        "Repeated SubjectInput click must not toggle off"
+    );
+
+    // Clicking Composer body returns focus to message body (subject_focused = false).
+    dispatch(Action::Click { column: 5, row: 11 }, &mut app, &mut ui);
+    assert!(!ui.composer.subject_focused);
+    assert_eq!(ui.focus(), Focus::Composer);
+
+    app.sync_ctrl.request(SyncCommand::Shutdown);
+}
+
+#[tokio::test]
+async fn mark_active_read_guards_against_sync_and_clears_unread_anchor() {
+    let (mut app, mut ui) = crate::ui::app::tests::make_test_app();
+    let target = ConversationTarget::Chat {
+        chat_id: "c1".into(),
+    };
+    let conv_key = target.conv_key();
+    let summary = crate::models::ConversationSummary {
+        conv_key: conv_key.clone(),
+        target: target.clone(),
+        kind: crate::models::ConversationKind::OneOnOne,
+        team_id: None,
+        team_name: None,
+        title: "Alice".into(),
+        topic: None,
+        unread_count: 3,
+        last_read_at: None,
+        last_msg_id: Some("m1".into()),
+        last_msg_author: Some("Alice".into()),
+        last_msg_preview: Some("hi".into()),
+        last_updated_at: Some("2026-11-20T00:00:00Z".into()),
+        pinned: false,
+        peer_user_id: None,
+        web_url: None,
+    };
+    app.conversations = vec![summary.clone()];
+    app.active_conv_key = Some(conv_key.clone());
+    app.active_target = Some(target);
+    ui.unread_anchor = Some((conv_key.clone(), "2026-11-19T23:00:00Z".into()));
+
+    dispatch(Action::MarkActiveRead, &mut app, &mut ui);
+    assert!(app.active_marked_read_at.is_some());
+    assert!(ui.unread_anchor.is_none());
+    assert_eq!(app.conversations[0].unread_count, 0);
+
+    // Stale BootstrapDone and OlderChatsLoaded must not flip unread_count back to 3.
+    app.handle_ui_msg(
+        &mut ui,
+        super::super::app::UiMsg::BootstrapDone {
+            me: None,
+            presence: None,
+            conversations: vec![summary.clone()],
+            teams: Vec::new(),
+            mentions: Vec::new(),
+            presences: std::collections::HashMap::new(),
+            scope_warning: None,
+        },
+    );
+    assert_eq!(app.conversations[0].unread_count, 0);
+
+    app.handle_ui_msg(
+        &mut ui,
+        super::super::app::UiMsg::OlderChatsLoaded {
+            conversations: vec![summary],
+            reached_eof: false,
+        },
+    );
+    assert_eq!(app.conversations[0].unread_count, 0);
+
+    app.sync_ctrl.request(SyncCommand::Shutdown);
+}
+
+#[tokio::test]
+async fn right_click_blocked_over_modal_and_selects_message_with_effective_attachments_and_links() {
+    let (mut app, mut ui) = crate::ui::app::tests::make_test_app();
+    app.active_conv_key = Some("chat:c1".into());
+    let msg0 = crate::models::MessageItem {
+        msg_key: "chat:c1|m0".into(),
+        conv_key: "chat:c1".into(),
+        msg_id: "m0".into(),
+        parent_msg_id: None,
+        reply_to_id: None,
+        reply_to_author: None,
+        reply_to_preview: None,
+        subject: None,
+        author_id: None,
+        author_name: "Alice".into(),
+        is_me: false,
+        created_at: "2026-11-20T00:00:00Z".into(),
+        last_modified_at: None,
+        deleted: false,
+        importance: "normal".into(),
+        message_type: "message".into(),
+        body_html: "<p>Check https://first.example.com</p>".into(),
+        body_plain: "Check https://first.example.com".into(),
+        attachments: Vec::new(),
+        mentions: Vec::new(),
+        reactions: Vec::new(),
+        reply_count: 0,
+        web_url: None,
+    };
+    let msg1 = crate::models::MessageItem {
+        msg_key: "chat:c1|m1".into(),
+        conv_key: "chat:c1".into(),
+        msg_id: "m1".into(),
+        author_name: "Bob".into(),
+        body_html: r#"<p>See <img src="https://graph.microsoft.com/v1.0/chats/c1/messages/m1/hostedContents/h1/$value" /> and https://second.example.com</p>"#.into(),
+        body_plain: "See https://second.example.com".into(),
+        ..msg0.clone()
+    };
+    app.messages = vec![msg0, msg1];
+    ui.chat_scroll.selected_idx = Some(0);
+    ui.hitmap.clear();
+    ui.hitmap.add_line(
+        4,
+        8,
+        10,
+        HitTarget::InlineAction {
+            scope: MessageScope::Chat,
+            msg_index: 1,
+            action: super::super::hitmap::InlineActionKind::React,
+        },
+    );
+
+    // 1) Blocked when another modal (Settings) is open.
+    ui.push_overlay(Overlay::settings());
+    dispatch(
+        Action::OpenContextMenuAt { column: 6, row: 8 },
+        &mut app,
+        &mut ui,
+    );
+    assert_eq!(ui.overlays.len(), 1);
+    assert_eq!(
+        ui.overlays.last().map(Overlay::kind),
+        Some(OverlayKind::Settings)
+    );
+    ui.overlays.clear();
+
+    // 2) Right-clicking InlineAction on msg 1 selects msg 1, offers Download Attachment (hosted image),
+    //    and its Extract Links action targets msg 1 directly.
+    dispatch(
+        Action::OpenContextMenuAt { column: 6, row: 8 },
+        &mut app,
+        &mut ui,
+    );
+    assert_eq!(ui.chat_scroll.selected_idx, Some(1));
+    let Some(Overlay::ContextMenu(menu)) = ui.overlays.last() else {
+        panic!("expected ContextMenu");
+    };
+    assert!(
+        menu.items.iter().any(|i| i.label == "Download Attachment"),
+        "effective hosted attachment should appear in ContextMenu"
+    );
+    let links_action = menu
+        .items
+        .iter()
+        .find(|i| i.label == "Extract Links (URLs)")
+        .map(|i| i.action.clone())
+        .expect("Extract Links item");
+    assert_eq!(
+        links_action,
+        Action::OpenLinksForMessage {
+            scope: MessageScope::Chat,
+            msg_index: 1
+        }
+    );
+
+    ui.overlays.clear();
+    dispatch(links_action, &mut app, &mut ui);
+    assert!(matches!(
+        ui.overlays.last(),
+        Some(Overlay::Links(l)) if l.links.len() == 1 && l.links[0].url == "https://second.example.com"
+    ));
+
+    app.sync_ctrl.request(SyncCommand::Shutdown);
+}
+
+fn track5_team(id: &str, name: &str, channels: &[(&str, &str)]) -> crate::models::TeamSummary {
+    crate::models::TeamSummary {
+        id: id.to_string(),
+        display_name: name.to_string(),
+        description: None,
+        channels: channels
+            .iter()
+            .map(|(ch_id, ch_name)| crate::models::ChannelSummary {
+                id: ch_id.to_string(),
+                team_id: id.to_string(),
+                team_name: name.to_string(),
+                display_name: ch_name.to_string(),
+                description: None,
+                membership_type: "standard".to_string(),
+                web_url: None,
+            })
+            .collect(),
+    }
+}
+
+// Track 5: Space on a team header collapses or expands it; on other rows it does nothing.
+#[tokio::test]
+async fn space_toggles_team_header_collapse_in_nav() {
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+    let keymap = crate::ui::keymap::Keymap::default_teams();
+    assert_eq!(
+        keymap.resolve(
+            Focus::Nav,
+            KeyEvent::new(KeyCode::Char(' '), KeyModifiers::NONE)
+        ),
+        Some(Action::NavToggleCollapse)
+    );
+
+    let (mut app, mut ui) = test_app_and_ui();
+    app.teams = vec![
+        track5_team("t1", "Core", &[("ch1", "General"), ("ch2", "Random")]),
+        track5_team("t2", "Infra", &[("ch3", "Alerts")]),
+    ];
+    ui.active_nav_tab = nav_pane::TAB_TEAMS;
+    ui.nav_unread_only = false;
+    ui.collapsed_team_ids.clear();
+    ui.set_focus(Focus::Nav);
+    assert_eq!(nav_pane::nav_row_count(&app, &ui), 5);
+
+    ui.nav_selected = 0;
+    assert!(matches!(
+        nav_pane::nav_row_at(&app, &ui, 0),
+        Some(NavRow::TeamHeader { ref team_id, .. }) if team_id == "t1"
+    ));
+    dispatch(Action::NavToggleCollapse, &mut app, &mut ui);
+    assert!(ui.collapsed_team_ids.contains("t1"));
+    assert_eq!(nav_pane::nav_row_count(&app, &ui), 3);
+    dispatch(Action::NavToggleCollapse, &mut app, &mut ui);
+    assert!(!ui.collapsed_team_ids.contains("t1"));
+    assert_eq!(nav_pane::nav_row_count(&app, &ui), 5);
+
+    // A channel row is not a header: nothing collapses.
+    ui.nav_selected = 1;
+    assert!(matches!(
+        nav_pane::nav_row_at(&app, &ui, 1),
+        Some(NavRow::TeamChannel { .. })
+    ));
+    dispatch(Action::NavToggleCollapse, &mut app, &mut ui);
+    assert!(ui.collapsed_team_ids.is_empty());
+    assert_eq!(nav_pane::nav_row_count(&app, &ui), 5);
+
+    app.sync_ctrl.request(SyncCommand::Shutdown);
+}
+
+// Track 5: a TeamsUpdated that shortens the Teams tab must not leave the selection past
+// the last row; a row that still exists keeps the selection.
+#[tokio::test]
+async fn teams_updated_keeps_or_clamps_nav_selection() {
+    let (mut app, mut ui) = test_app_and_ui();
+    app.teams = vec![
+        track5_team("t1", "Core", &[("ch1", "General"), ("ch2", "Random")]),
+        track5_team("t2", "Infra", &[("ch3", "Alerts"), ("ch4", "Oncall")]),
+    ];
+    ui.active_nav_tab = nav_pane::TAB_TEAMS;
+    ui.nav_unread_only = false;
+    ui.collapsed_team_ids.clear();
+    assert_eq!(nav_pane::nav_row_count(&app, &ui), 6);
+
+    // Alerts (row 4) survives a refresh that drops team t1: it is now row 1.
+    ui.nav_selected = 4;
+    app.handle_core_event(
+        &mut ui,
+        crate::models::CoreEvent::TeamsUpdated(vec![track5_team(
+            "t2",
+            "Infra",
+            &[("ch3", "Alerts"), ("ch4", "Oncall")],
+        )]),
+    );
+    assert_eq!(nav_pane::nav_row_count(&app, &ui), 3);
+    assert_eq!(ui.nav_selected, 1);
+    assert!(matches!(
+        nav_pane::nav_row_at(&app, &ui, ui.nav_selected),
+        Some(NavRow::TeamChannel { ref conv_key, .. }) if conv_key == "chan:t2:ch3"
+    ));
+
+    // The selected row (Oncall, row 2) disappears with a shorter list: clamp in range.
+    ui.nav_selected = 2;
+    app.handle_core_event(
+        &mut ui,
+        crate::models::CoreEvent::TeamsUpdated(vec![track5_team(
+            "t1",
+            "Core",
+            &[("ch1", "General")],
+        )]),
+    );
+    let rows = nav_pane::nav_row_count(&app, &ui);
+    assert_eq!(rows, 2);
+    assert!(
+        ui.nav_selected < rows,
+        "selection {} past {rows} rows",
+        ui.nav_selected
+    );
+    assert!(nav_pane::nav_row_at(&app, &ui, ui.nav_selected).is_some());
+
+    // Every team gone: the selection resets to 0.
+    ui.nav_selected = 1;
+    app.handle_core_event(&mut ui, crate::models::CoreEvent::TeamsUpdated(Vec::new()));
+    assert_eq!(nav_pane::nav_row_count(&app, &ui), 0);
+    assert_eq!(ui.nav_selected, 0);
+
+    app.sync_ctrl.request(SyncCommand::Shutdown);
+}
+
+#[tokio::test]
+async fn theme_picker_live_previews_reverts_on_esc_and_saves_on_enter() {
+    let (mut app, mut ui) = test_app_and_ui();
+    let orig_accent = ui.theme.accent;
+    let orig_config_theme = app.config.theme_name.clone();
+
+    // Open ThemePicker with builtin catalog for deterministic order
+    ui.theme_preview_backup = Some(ui.theme.clone());
+    let catalog = bitefoundry_theme::discover_themes(&[]);
+    ui.push_overlay(Overlay::theme_picker(
+        bitefoundry_theme::ThemePickerState::new(catalog, "midnight-dark"),
+    ));
+
+    // Move down -> live preview switches immediately to obsidian-dark without saving
+    dispatch(Action::MoveDown, &mut app, &mut ui);
+    assert_eq!(ui.theme.accent, bitefoundry_theme::obsidian_dark().accent);
+    assert_eq!(app.config.theme_name, orig_config_theme);
+
+    // Filter via '/' -> type "drac" -> live previews Dracula
+    dispatch(Action::OpenSearch, &mut app, &mut ui);
+    assert!(ui.accepts_text_input());
+    for ch in ['d', 'r', 'a', 'c'] {
+        dispatch(Action::Input(ch), &mut app, &mut ui);
+    }
+    assert_eq!(ui.theme.accent, bitefoundry_theme::dracula().accent);
+
+    // First Esc clears filter while keeping overlay open
+    dispatch(Action::CloseOverlay, &mut app, &mut ui);
+    assert_eq!(ui.overlays.len(), 1);
+    assert!(!ui.accepts_text_input());
+
+    // Second Esc closes overlay and reverts theme without saving config
+    dispatch(Action::CloseOverlay, &mut app, &mut ui);
+    assert!(ui.overlays.is_empty());
+    assert_eq!(ui.theme.accent, orig_accent);
+    assert_eq!(app.config.theme_name, orig_config_theme);
+
+    // Re-open, filter "nord", press Enter -> applies, saves theme_name, and emits toast
+    ui.theme_preview_backup = Some(ui.theme.clone());
+    let catalog = bitefoundry_theme::discover_themes(&[]);
+    ui.push_overlay(Overlay::theme_picker(
+        bitefoundry_theme::ThemePickerState::new(catalog, "midnight-dark"),
+    ));
+    dispatch(Action::Input('/'), &mut app, &mut ui);
+    for ch in ['n', 'o', 'r', 'd'] {
+        dispatch(Action::Input(ch), &mut app, &mut ui);
+    }
+    dispatch(Action::Activate, &mut app, &mut ui);
+    assert!(ui.overlays.is_empty());
+    assert_eq!(ui.theme.accent, bitefoundry_theme::nord().accent);
+    assert_eq!(ui.theme_name.as_deref(), Some("nord"));
+    assert_eq!(app.config.theme_name.as_deref(), Some("nord"));
+    assert!(ui.theme_preview_backup.is_none());
+
+    app.sync_ctrl.request(SyncCommand::Shutdown);
+}

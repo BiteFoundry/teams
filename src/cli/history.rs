@@ -240,7 +240,7 @@ pub(crate) fn hydrate_message_attachments(msg: &mut MessageItem) {
     if msg.deleted {
         return;
     }
-    if let std::borrow::Cow::Owned(effective) = msg.effective_attachments() {
+    if let std::borrow::Cow::Owned(effective) = crate::parser::effective_attachments(msg) {
         msg.attachments = effective;
     }
 }
@@ -711,7 +711,7 @@ pub(crate) async fn download_message_attachment(
     dest_dir: &Path,
 ) -> Result<DownloadedFile> {
     let msg = find_message_with_fallback(graph, storage, conv, msg_id, thread_root_id).await?;
-    let attachments = msg.effective_attachments();
+    let attachments = crate::parser::effective_attachments(&msg);
     if attachments.is_empty() {
         bail!("Message has no attachments: {msg_id}");
     }

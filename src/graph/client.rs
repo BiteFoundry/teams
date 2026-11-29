@@ -1,7 +1,12 @@
 //! Core HTTP transport, resilience (401 refresh-retry, 429/503 Retry-After backoff),
 //! `$batch` execution, and shared Graph `chatMessage` wire normalization.
 
-use std::{collections::HashMap, path::Path, sync::Arc, time::Duration};
+use std::{
+    collections::HashMap,
+    path::Path,
+    sync::{atomic::AtomicBool, Arc, OnceLock},
+    time::Duration,
+};
 
 use anyhow::{bail, Context, Result};
 use futures_util::StreamExt;
@@ -11,8 +16,98 @@ use scraper::{Html, Selector};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use tokio::io::AsyncWriteExt;
 
-use super::GraphClient;
-use crate::models::{AttachmentInfo, MentionInfo, MessageItem, ReactionSummary, UserProfile};
+use crate::{
+    auth::AuthManager,
+    config::AppConfig,
+    models::{AttachmentInfo, MentionInfo, MessageItem, ReactionSummary, UserProfile},
+};
+
+/// Canonical prefix emitted by `GraphClient` HTTP errors; kept as a shared constant for safe parsing.
+pub const GRAPH_API_ERROR_PREFIX: &str = "Graph API error (";
+
+/// HTTP status of a `GraphClient` error message (`Graph API error (METHOD URL): 404 …`).
+///
+/// Only the three digits right after `): ` count, so a status-looking number inside the
+/// URL, a message id or the error body is never mistaken for the response status.
+pub(crate) fn extract_graph_http_status(msg: &str) -> Option<u16> {
+    let start = msg.find(GRAPH_API_ERROR_PREFIX)?;
+    let rest = &msg[start..];
+    let (_, after) = rest.split_once("): ")?;
+    let bytes = after.as_bytes();
+    if bytes.len() < 3
+        || !bytes[0].is_ascii_digit()
+        || !bytes[1].is_ascii_digit()
+        || !bytes[2].is_ascii_digit()
+    {
+        return None;
+    }
+    if bytes.len() > 3 && bytes[3].is_ascii_digit() {
+        return None;
+    }
+    after[..3].parse::<u16>().ok()
+}
+
+#[derive(Clone)]
+pub struct GraphClient {
+    auth: AuthManager,
+    pub(super) config: AppConfig,
+    http: reqwest::Client,
+    my_user_id: Option<String>,
+    cached_my_user_id: Arc<OnceLock<String>>,
+    pub(super) chats_orderby_unsupported: Arc<AtomicBool>,
+    pub(super) users_filter_unsupported: Arc<AtomicBool>,
+    resolve_user_mutex: Arc<tokio::sync::Mutex<()>>,
+}
+
+impl GraphClient {
+    pub fn new(config: AppConfig, auth: AuthManager) -> Result<Self> {
+        let http = crate::http::client_builder()?
+            .connect_timeout(Duration::from_secs(10))
+            .timeout(Duration::from_secs(60))
+            .tcp_nodelay(true)
+            .pool_max_idle_per_host(16)
+            .pool_idle_timeout(Duration::from_secs(90))
+            .tcp_keepalive(Duration::from_secs(30))
+            .build()?;
+        Ok(Self {
+            auth,
+            config,
+            http,
+            my_user_id: None,
+            cached_my_user_id: Arc::new(OnceLock::new()),
+            chats_orderby_unsupported: Arc::new(AtomicBool::new(false)),
+            users_filter_unsupported: Arc::new(AtomicBool::new(false)),
+            resolve_user_mutex: Arc::new(tokio::sync::Mutex::new(())),
+        })
+    }
+
+    pub fn with_my_user_id(mut self, user_id: impl Into<String>) -> Self {
+        let uid = user_id.into();
+        let lock = OnceLock::new();
+        let _ = lock.set(uid.clone());
+        self.cached_my_user_id = Arc::new(lock);
+        self.my_user_id = Some(uid);
+        self
+    }
+
+    pub fn my_user_id(&self) -> Option<&str> {
+        self.my_user_id
+            .as_deref()
+            .or_else(|| self.cached_my_user_id.get().map(String::as_str))
+    }
+
+    pub fn auth(&self) -> &AuthManager {
+        &self.auth
+    }
+
+    pub fn config(&self) -> &AppConfig {
+        &self.config
+    }
+
+    pub fn http(&self) -> &reqwest::Client {
+        &self.http
+    }
+}
 
 const MAX_BATCH_SIZE: usize = 20;
 const MAX_THROTTLE_RETRIES: usize = 3;
@@ -615,10 +710,7 @@ impl GraphClient {
             if !status.is_success() {
                 let err_body = resp.text().await.unwrap_or_default();
                 let detail = format_graph_error(status, &err_body);
-                bail!(
-                    "{}{method} {url}): {detail}",
-                    crate::graph::GRAPH_API_ERROR_PREFIX
-                );
+                bail!("{}{method} {url}): {detail}", GRAPH_API_ERROR_PREFIX);
             }
 
             return Ok(resp);

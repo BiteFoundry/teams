@@ -45,10 +45,6 @@ impl AttachmentRow {
         kind
     }
 
-    pub fn is_markdown(&self) -> bool {
-        self.content_kind() == ContentKind::Markdown
-    }
-
     pub fn is_previewable_markup(&self) -> bool {
         matches!(
             self.content_kind(),
@@ -82,7 +78,7 @@ pub fn rows_from(messages: &[MessageItem], scope: MessageScope) -> Vec<Attachmen
         if msg.deleted {
             continue;
         }
-        for (attach_index, att) in msg.effective_attachments().iter().enumerate() {
+        for (attach_index, att) in crate::parser::effective_attachments(msg).iter().enumerate() {
             // A quoted-reply reference points at another message: there is no file to
             // preview or download, so listing it would only lead to a failed download.
             if att.is_message_reference()
@@ -289,7 +285,7 @@ impl AttachmentsState {
             };
             frame.render_widget(
                 Paragraph::new(Line::from(Span::styled(
-                    crate::ui::truncate_width(&label, inner.width as usize),
+                    crate::ui::chrome::truncate_width(&label, inner.width as usize),
                     style,
                 ))),
                 Rect::new(inner.x, y, inner.width, 1),
@@ -299,7 +295,7 @@ impl AttachmentsState {
 
         frame.render_widget(
             Paragraph::new(Span::styled(
-                crate::ui::truncate_width(
+                crate::ui::chrome::truncate_width(
                     &format!(" Downloads: {}", app.download_dir.display()),
                     inner.width as usize,
                 ),

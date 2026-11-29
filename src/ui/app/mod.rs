@@ -313,12 +313,7 @@ impl AppState {
     }
 
     pub fn conversation_kind_label(kind: ConversationKind) -> &'static str {
-        match kind {
-            ConversationKind::OneOnOne => "1:1",
-            ConversationKind::Group => "Group",
-            ConversationKind::Meeting => "Meeting",
-            ConversationKind::Channel => "Channel",
-        }
+        kind.display_label()
     }
 
     /// Builds a right-click / `m` context menu for the given target using current app state.
@@ -347,7 +342,7 @@ impl AppState {
                     && msg.is_some_and(|m| m.parent_msg_id.is_none());
                 let eff_att_len = msg
                     .filter(|m| !m.deleted)
-                    .map_or(0, |m| m.effective_attachments().len());
+                    .map_or(0, |m| crate::parser::effective_attachments(m).len());
                 let has_attach = eff_att_len > 0;
                 let is_me = msg.is_some_and(|m| m.is_me);
 

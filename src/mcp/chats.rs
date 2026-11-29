@@ -5,9 +5,8 @@ use serde_json::{json, Value};
 use crate::{cli, graph::GraphClient, models::ConversationSummary, storage::Storage};
 
 use super::{
-    format_error, map_graph_result,
+    context::{format_error, map_graph_result, with_storage},
     validation::{bounds, Args},
-    with_storage,
 };
 
 pub(super) async fn list_chats(

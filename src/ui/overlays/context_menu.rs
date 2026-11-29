@@ -145,7 +145,7 @@ impl ContextMenu {
             let hint = item.shortcut.clone().unwrap_or_default();
             let hint_w = unicode_width::UnicodeWidthStr::width(hint.as_str());
             let max_label_w = (inner.width as usize).saturating_sub(hint_w + 2);
-            let label = crate::ui::truncate_width(&item.label, max_label_w);
+            let label = crate::ui::chrome::truncate_width(&item.label, max_label_w);
             let used = unicode_width::UnicodeWidthStr::width(label.as_str());
             let pad = (inner.width as usize)
                 .saturating_sub(used)

@@ -11,10 +11,10 @@ use serde::Deserialize;
 use super::{
     chats::GraphConversationMember,
     client::{
-        is_pure_system_noise, normalize_chat_message, sort_messages_chronologically,
-        truncate_to_newest, BatchSubRequest, GraphChatMessage, GraphDeltaPage, GraphListPage,
+        extract_graph_http_status, is_pure_system_noise, normalize_chat_message,
+        sort_messages_chronologically, truncate_to_newest, BatchSubRequest, GraphChatMessage,
+        GraphClient, GraphDeltaPage, GraphListPage,
     },
-    GraphClient,
 };
 use crate::models::{
     ChannelSummary, ConversationTarget, JoinedTeams, MemberInfo, MessageItem, OutgoingMessage,
@@ -288,9 +288,7 @@ impl GraphClient {
         {
             Ok(channels) => Ok(channels),
             Err(err)
-                if all_channels_unavailable(crate::graph::extract_graph_http_status(&format!(
-                    "{err:#}"
-                ))) =>
+                if all_channels_unavailable(extract_graph_http_status(&format!("{err:#}"))) =>
             {
                 self.list_own_team_channels(team_id, team_name).await
             }
@@ -1790,7 +1788,7 @@ mod tests {
 
         let bad = client.list_team_channels("t-bad", "Bad").await;
         let err = format!("{:#}", bad.expect_err("a 400 is not a missing endpoint"));
-        assert_eq!(crate::graph::extract_graph_http_status(&err), Some(400));
+        assert_eq!(extract_graph_http_status(&err), Some(400));
         assert_eq!(
             own_hits.load(Ordering::SeqCst),
             0,

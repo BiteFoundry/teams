@@ -141,8 +141,10 @@ impl SettingsState {
                 Style::default()
             };
             let used = unicode_width::UnicodeWidthStr::width(*label) + 6;
-            let value =
-                crate::ui::truncate_width(value, (inner.width as usize).saturating_sub(used + 2));
+            let value = crate::ui::chrome::truncate_width(
+                value,
+                (inner.width as usize).saturating_sub(used + 2),
+            );
             let line = Line::from(vec![
                 Span::styled(format!(" {:<22}", label), style),
                 Span::styled(value, theme.muted_style()),

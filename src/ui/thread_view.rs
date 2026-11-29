@@ -184,7 +184,7 @@ pub fn draw(
                     thread.replies.get(sel_idx - 1)
                 };
                 if let Some(msg) = msg {
-                    let eff = msg.effective_attachments();
+                    let eff = crate::parser::effective_attachments(msg);
                     for att in eff.iter() {
                         if crate::img_preview::is_image_mime_or_name(
                             &att.content_type,

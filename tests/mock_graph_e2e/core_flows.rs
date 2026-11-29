@@ -922,7 +922,7 @@ async fn e2e_inline_image_preview_and_self_updater() {
         .await
         .expect("list_chat_messages with inline hostedContents img");
     assert_eq!(fetched_msgs.len(), 1);
-    let eff_atts = fetched_msgs[0].effective_attachments();
+    let eff_atts = teams_cli::parser::effective_attachments(&fetched_msgs[0]);
     assert_eq!(eff_atts.len(), 1);
     assert_eq!(eff_atts[0].id, "hosted:hc-1");
     assert_eq!(eff_atts[0].content_type, "hostedContent");

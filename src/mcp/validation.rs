@@ -4,7 +4,7 @@ use serde_json::Value;
 
 use crate::{cli, models::MentionInfo};
 
-use super::{catalog::tool_catalog, format_error};
+use super::{catalog::tool_catalog, context::format_error};
 
 // ---------------------------------------------------------------------------
 // Argument validation

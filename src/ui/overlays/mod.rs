@@ -562,16 +562,3 @@ pub fn centered_rect(area: Rect, width: u16, height: u16) -> Rect {
         height,
     )
 }
-
-pub fn draw_stack(
-    frame: &mut Frame,
-    area: Rect,
-    app: &AppState,
-    ui: &mut UiState,
-    hitmap: &mut HitMap,
-) {
-    if let Some(mut overlay) = ui.overlays.pop() {
-        overlay.draw(frame, area, app, ui, hitmap);
-        ui.overlays.push(overlay);
-    }
-}

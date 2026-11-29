@@ -43,10 +43,6 @@ impl Cli {
         Self::parse_from(std::env::args_os())
     }
 
-    pub fn try_parse() -> std::result::Result<Self, clap::Error> {
-        Self::try_parse_from(std::env::args_os())
-    }
-
     pub fn parse_from<I, T>(itr: I) -> Self
     where
         I: IntoIterator<Item = T>,

@@ -264,7 +264,7 @@ pub(super) fn format_message_line(msg: &MessageItem, indent: &str) -> String {
         );
     }
 
-    let attachments = msg.effective_attachments();
+    let attachments = crate::parser::effective_attachments(msg);
     let mut tags = Vec::new();
     if let Some(ref subj) = msg.subject {
         if !subj.trim().is_empty() {
@@ -505,7 +505,7 @@ pub(super) fn compact_message(msg: &MessageItem) -> serde_json::Value {
         value["attachments"] = serde_json::Value::Array(attachments);
     }
     let links: Vec<serde_json::Value> =
-        crate::ui::overlays::links::extract_links_from_text(&msg.body_html, "")
+        crate::parser::links::extract_links_from_text(&msg.body_html, "")
             .into_iter()
             .filter(|link| !msg.body_plain.contains(&link.url))
             .map(|link| json!({ "text": link.label, "url": link.url }))

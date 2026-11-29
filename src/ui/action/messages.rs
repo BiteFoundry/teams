@@ -1,0 +1,259 @@
+//! Thread, reply, message copy/delete, reactions, attachments, and link-opening actions.
+
+use crate::models::ConversationTarget;
+use crate::parser::effective_attachments;
+use crate::safe_text::is_openable_url;
+
+use super::super::app::{AppState, Focus, UiState};
+use super::super::composer::ReplyPreview;
+use super::super::hitmap::MessageScope;
+use super::super::overlays::{Overlay, OverlayKind};
+use super::{composer, dispatch, mouse, navigation, overlays, Action};
+
+pub(super) fn try_dispatch(
+    action: Action,
+    app: &mut AppState,
+    ui: &mut UiState,
+) -> Result<bool, Action> {
+    match action {
+        // Threads & replies
+        Action::OpenThreadForSelected => {
+            if let Some(idx) = navigation::selected_chat_index(app, ui) {
+                app.open_thread(ui, idx);
+            }
+        }
+        Action::OpenThread { msg_index } => {
+            app.open_thread(ui, msg_index);
+        }
+        Action::CloseThreadDrawer => {
+            app.close_thread(ui);
+        }
+        Action::ToggleComposerTarget => {
+            if app.active_thread.is_some() {
+                app.stash_and_reset_draft(ui);
+                ui.composer_target_thread = !ui.composer_target_thread;
+                app.restore_draft(ui);
+            } else {
+                ui.composer_target_thread = false;
+                ui.info("No open thread; composing in main conversation");
+            }
+        }
+        Action::ReplyToSelected => {
+            if let Some((scope, msg_index)) = navigation::selected_message_scope_and_index(app, ui)
+            {
+                let _ = dispatch(Action::ReplyTo { scope, msg_index }, app, ui);
+            }
+        }
+        Action::ReplyTo { scope, msg_index } => {
+            if matches!(scope, MessageScope::Chat)
+                && app
+                    .active_target
+                    .as_ref()
+                    .is_some_and(ConversationTarget::is_channel)
+            {
+                app.open_thread(ui, msg_index);
+                ui.set_focus(Focus::Composer);
+            } else if let Some(msg) = app.message_at(scope, msg_index) {
+                ui.composer.set_reply(ReplyPreview {
+                    msg_id: msg.msg_id.clone(),
+                    author: msg.author_name.clone(),
+                    text: msg.body_plain.chars().take(80).collect(),
+                });
+                ui.set_focus(Focus::Composer);
+            }
+        }
+        Action::CancelReply => {
+            ui.composer.clear_reply();
+        }
+
+        // Copy & delete
+        Action::CopyMessage { scope, msg_index } => {
+            if let Some(msg) = app.message_at(scope, msg_index) {
+                let text = if let Some(sub) = &msg.subject {
+                    format!("{sub}\n{}", msg.body_plain)
+                } else {
+                    msg.body_plain.clone()
+                };
+                composer::copy_to_clipboard(&text, ui);
+            }
+        }
+        Action::CopySelectedMessage | Action::CopyFocused => {
+            if let Some((scope, msg_index)) = navigation::selected_message_scope_and_index(app, ui)
+            {
+                let _ = dispatch(Action::CopyMessage { scope, msg_index }, app, ui);
+            }
+        }
+        Action::CopyText(text) => {
+            composer::copy_to_clipboard(&text, ui);
+        }
+        Action::RequestDeleteMessage { scope, msg_index } => {
+            if let (Some(conv_key), Some(msg)) = (
+                app.active_conv_key.clone(),
+                app.message_at(scope, msg_index),
+            ) {
+                if !msg.is_me {
+                    ui.info("You can only delete your own messages");
+                    return Ok(false);
+                }
+                let parent_msg_id = match scope {
+                    MessageScope::ThreadReply => {
+                        app.active_thread.as_ref().map(|t| t.root.msg_id.clone())
+                    }
+                    _ => msg.parent_msg_id.clone(),
+                };
+                let preview: String = msg.body_plain.chars().take(40).collect();
+                let confirm = Action::DeleteMessage {
+                    conv_key,
+                    msg_id: msg.msg_id.clone(),
+                    parent_msg_id,
+                };
+                ui.push_overlay(Overlay::confirm(
+                    format!("Delete this message?\n\"{preview}\""),
+                    Some(confirm),
+                ));
+            }
+        }
+        Action::RequestDeleteSelectedMessage => {
+            if let Some((scope, msg_index)) = navigation::selected_message_scope_and_index(app, ui)
+            {
+                let _ = dispatch(Action::RequestDeleteMessage { scope, msg_index }, app, ui);
+            }
+        }
+        Action::DeleteMessage {
+            conv_key,
+            msg_id,
+            parent_msg_id,
+        } => {
+            app.delete_message(ui, conv_key, msg_id, parent_msg_id);
+        }
+
+        // Reactions
+        Action::OpenReactionsForSelected => {
+            if let Some((scope, msg_index)) = navigation::selected_message_scope_and_index(app, ui)
+            {
+                ui.push_overlay(Overlay::reactions(scope, msg_index));
+            }
+        }
+        Action::OpenReactions { scope, msg_index } => {
+            ui.push_overlay(Overlay::reactions(scope, msg_index));
+        }
+        Action::ToggleReaction {
+            scope,
+            msg_index,
+            reaction_type,
+        } => {
+            app.toggle_reaction(ui, scope, msg_index, reaction_type);
+        }
+        Action::ToggleReactionByIndex {
+            scope,
+            msg_index,
+            reaction_index,
+        } => {
+            let reaction_type = app
+                .message_at(scope, msg_index)
+                .and_then(|m| m.reactions.get(reaction_index))
+                .map(|r| r.reaction_type.clone());
+            if let Some(rt) = reaction_type {
+                app.toggle_reaction(ui, scope, msg_index, rt);
+            }
+        }
+
+        // Attachments
+        Action::DownloadAttachment {
+            scope,
+            msg_index,
+            attach_index,
+        } => {
+            app.download_attachment(ui, scope, msg_index, attach_index);
+        }
+        Action::PreviewAttachment {
+            scope,
+            msg_index,
+            attach_index,
+        } => {
+            mouse::click_attachment(scope, msg_index, attach_index, app, ui);
+        }
+        Action::DownloadLatest => {
+            if let Some((scope, msg_index)) = navigation::selected_message_scope_and_index(app, ui)
+            {
+                if app
+                    .message_at(scope, msg_index)
+                    .is_some_and(|m| !m.deleted && !effective_attachments(m).is_empty())
+                {
+                    app.download_attachment(ui, scope, msg_index, 0);
+                    return Ok(false);
+                }
+            }
+            if let Some((idx, _)) = app
+                .messages
+                .iter()
+                .enumerate()
+                .rev()
+                .find(|(_, m)| !m.deleted && !effective_attachments(m).is_empty())
+            {
+                app.download_attachment(ui, MessageScope::Chat, idx, 0);
+            } else {
+                ui.info("No attachments to download");
+            }
+        }
+        Action::OpenSendFile => {
+            overlays::open_overlay(OverlayKind::PathInput, app, ui);
+        }
+        Action::OpenFilePicker => {
+            overlays::open_overlay(OverlayKind::FilePicker, app, ui);
+        }
+        Action::AttachPickedFile(path) => {
+            let caption = ui.composer.text().trim().to_string();
+            if !caption.is_empty() {
+                app.clear_current_draft(ui);
+            }
+            app.send_file(ui, path, caption);
+        }
+        Action::SendAttachmentPath { path, caption } => {
+            app.send_file(ui, path, caption);
+        }
+        Action::AttachmentNext => {
+            ui.attach_index = ui.attach_index.saturating_add(1);
+        }
+        Action::AttachmentPrev => {
+            ui.attach_index = ui.attach_index.saturating_sub(1);
+        }
+
+        // Links & href visibility
+        Action::OpenLinks => {
+            overlays::open_links_overlay(app, ui);
+        }
+        Action::OpenLinksForMessage { scope, msg_index } => {
+            overlays::open_links_overlay_for_message(scope, msg_index, app, ui);
+        }
+        Action::OpenUrl(url) => match open_url_decision(&url) {
+            Err(reason) => ui.error(reason),
+            Ok(()) => match open::that_detached(url.trim()) {
+                Ok(()) => ui.info(format!("Opened link: {url}")),
+                Err(err) => ui.error(format!("Failed to open link: {err}")),
+            },
+        },
+        Action::ToggleShowHrefs => {
+            ui.show_hrefs = !ui.show_hrefs;
+            ui.info(if ui.show_hrefs {
+                "Link URLs (href): Shown"
+            } else {
+                "Link URLs (href): Hidden"
+            });
+        }
+        other => return Err(other),
+    }
+
+    Ok(false)
+}
+
+/// Decides whether `Action::OpenUrl` may launch `url`. Every overlay dispatches through
+/// this sink, so `file:`, `javascript:`, `ms-*:`, UNC and local paths are refused here
+/// regardless of where the link came from.
+pub(crate) fn open_url_decision(url: &str) -> Result<(), &'static str> {
+    if is_openable_url(url) {
+        Ok(())
+    } else {
+        Err("Blocked link with unsupported scheme")
+    }
+}

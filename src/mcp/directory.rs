@@ -5,9 +5,8 @@ use serde_json::{json, Value};
 use crate::{cli, graph::GraphClient, resolver, storage::Storage};
 
 use super::{
-    format_error, map_graph_result, resolve_target_mcp,
+    context::{format_error, map_graph_result, resolve_target_mcp, with_storage},
     validation::{bounds, Args},
-    with_storage,
 };
 
 pub(super) async fn search_messages(storage: &Storage, args: &Args<'_>) -> Result<Value, String> {

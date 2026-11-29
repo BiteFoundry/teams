@@ -141,7 +141,14 @@ impl ReactionsOverlay {
             return;
         }
 
-        let target_msg = app.message_at(self.scope, self.msg_index);
+        let target_msg = match self.scope {
+            MessageScope::Chat => app.messages.get(self.msg_index),
+            MessageScope::ThreadRoot => app.active_thread.as_ref().map(|t| &t.root),
+            MessageScope::ThreadReply => app
+                .active_thread
+                .as_ref()
+                .and_then(|t| t.replies.get(self.msg_index)),
+        };
         let visible = inner.height as usize;
         let active_sel = self.selected.min(REACTION_OPTIONS.len().saturating_sub(1));
         let skip = active_sel

@@ -450,10 +450,6 @@ impl ComposerState {
     // Selection / Cursor
     // ------------------------------------------------------------------
 
-    pub fn has_selection(&self) -> bool {
-        self.selection_range().is_some()
-    }
-
     pub fn selection_range(&self) -> Option<(usize, usize)> {
         let anchor = self.anchor?;
         if anchor == self.cursor {
@@ -734,13 +730,6 @@ impl ComposerState {
     // ------------------------------------------------------------------
     // Send / Display
     // ------------------------------------------------------------------
-
-    pub fn text_to_send(&self) -> Option<String> {
-        if self.is_empty() {
-            return None;
-        }
-        Some(self.text.trim_end().to_string())
-    }
 
     pub fn subject_to_send(&self) -> Option<String> {
         let s = self.subject.trim();
@@ -1073,10 +1062,13 @@ pub fn draw(
     Some((cursor_x, cursor_y))
 }
 
+fn active_conversation(app: &AppState) -> Option<&crate::models::ConversationSummary> {
+    let key = app.active_conv_key.as_deref()?;
+    app.conversations.iter().find(|c| c.conv_key == key)
+}
+
 fn is_composing_channel_root(app: &AppState, ui: &UiState) -> bool {
-    let is_channel = app
-        .active_conversation()
-        .is_some_and(|c| c.kind == ConversationKind::Channel);
+    let is_channel = active_conversation(app).is_some_and(|c| c.kind == ConversationKind::Channel);
     if !is_channel {
         return false;
     }
@@ -1100,8 +1092,7 @@ fn draw_composer_hairline(
         return;
     }
 
-    let conv_name = app
-        .active_conversation()
+    let conv_name = active_conversation(app)
         .map(|c| c.title.as_str())
         .unwrap_or("No conversation");
 

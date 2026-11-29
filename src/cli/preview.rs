@@ -100,7 +100,7 @@ pub(crate) fn select_teams_attachment(
     msg: &MessageItem,
     selector: Option<&str>,
 ) -> Result<AttachmentInfo> {
-    let attachments = msg.effective_attachments();
+    let attachments = crate::parser::effective_attachments(msg);
     if attachments.is_empty() {
         bail!("Message has no attachments: {}", msg.msg_id);
     }

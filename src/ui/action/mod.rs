@@ -1,0 +1,417 @@
+//! Central `Action` enum and top-level `dispatch(action, app, ui) -> bool` router.
+
+mod composer;
+mod messages;
+mod mouse;
+mod navigation;
+mod overlays;
+mod workspace;
+
+#[cfg(test)]
+mod tests;
+
+use super::app::{AppState, Focus, NarrowPane, UiState};
+use super::hitmap::MessageScope;
+use super::overlays::{Overlay, OverlayKind, OverlayOutcome};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Action {
+    Quit,
+    QuitConfirm,
+    Noop,
+
+    // Focus & layout
+    Focus(Focus),
+    NextFocus,
+    PrevFocus,
+    ToggleNavRail,
+    ToggleAutoThreadPane,
+    ToggleNarrowPane,
+    SelectNarrowPane(NarrowPane),
+    ToggleNotify,
+    ToggleDensity,
+    CycleTheme,
+    PreviewTheme(Box<bitefoundry_theme::ThemeTokens>),
+    ApplyTheme {
+        id: String,
+        label: String,
+        tokens: Box<bitefoundry_theme::ThemeTokens>,
+    },
+    RevertThemePreview,
+    ShowDownloadDir,
+
+    // Navigation pane
+    SelectNavTab(usize),
+    SelectNavRow(usize),
+    NavFirst,
+    NavLast,
+    NavCollapseOrParent,
+    NavExpandOrOpen,
+    /// Collapses an expanded team header or expands a collapsed one; other rows ignore it.
+    NavToggleCollapse,
+    TogglePinSelected,
+    ToggleUnreadFilter,
+    JumpNextUnread,
+    JumpPrevUnread,
+    ToggleLastConversation,
+    HistoryBack,
+    HistoryForward,
+    PrevConversation,
+    NextConversation,
+    OpenConversationKey {
+        conv_key: String,
+        focus_composer: bool,
+    },
+
+    // Message selection & scrolling
+    SelectMessage {
+        scope: MessageScope,
+        msg_index: usize,
+    },
+    MoveUp,
+    MoveDown,
+    ScrollUp,
+    ScrollDown,
+    ScrollPageUp,
+    ScrollPageDown,
+    ScrollTop,
+    ScrollBottom,
+    MouseScroll {
+        delta: i32,
+        column: u16,
+        row: u16,
+    },
+    Activate,
+
+    // Composer editing & clipboard
+    OpenComposer,
+    ToggleSubject,
+    FocusSubject,
+    SendMessage,
+    InsertNewline,
+    Backspace,
+    DeleteWordBackward,
+    DeleteForward,
+    Input(char),
+    Paste(String),
+    ClearComposer,
+    ClearPendingImages,
+    Tab,
+    ComposerEscape,
+    CursorLeft,
+    CursorRight,
+    CursorUp,
+    CursorDown,
+    CursorHome,
+    CursorEnd,
+    CursorDocStart,
+    CursorDocEnd,
+    SelectLeft,
+    SelectRight,
+    SelectUp,
+    SelectDown,
+    SelectHome,
+    SelectEnd,
+    SelectDocStart,
+    SelectDocEnd,
+    SelectAll,
+    Copy,
+    Cut,
+    PasteClipboard,
+    Undo,
+    Redo,
+    AcceptMention,
+    SelectMention(usize),
+    OpenExternalEditor,
+
+    // Threads & replies
+    OpenThreadForSelected,
+    OpenThread {
+        msg_index: usize,
+    },
+    CloseThreadDrawer,
+    ToggleComposerTarget,
+    ReplyToSelected,
+    ReplyTo {
+        scope: MessageScope,
+        msg_index: usize,
+    },
+    CancelReply,
+
+    // Copy & delete
+    CopyMessage {
+        scope: MessageScope,
+        msg_index: usize,
+    },
+    CopySelectedMessage,
+    CopyFocused,
+    CopyText(String),
+    RequestDeleteMessage {
+        scope: MessageScope,
+        msg_index: usize,
+    },
+    RequestDeleteSelectedMessage,
+    DeleteMessage {
+        conv_key: String,
+        msg_id: String,
+        parent_msg_id: Option<String>,
+    },
+
+    // Reactions
+    OpenReactionsForSelected,
+    OpenReactions {
+        scope: MessageScope,
+        msg_index: usize,
+    },
+    ToggleReaction {
+        scope: MessageScope,
+        msg_index: usize,
+        reaction_type: String,
+    },
+    ToggleReactionByIndex {
+        scope: MessageScope,
+        msg_index: usize,
+        reaction_index: usize,
+    },
+
+    // Attachments & files
+    DownloadAttachment {
+        scope: MessageScope,
+        msg_index: usize,
+        attach_index: usize,
+    },
+    PreviewAttachment {
+        scope: MessageScope,
+        msg_index: usize,
+        attach_index: usize,
+    },
+    DownloadLatest,
+    OpenSendFile,
+    OpenFilePicker,
+    AttachPickedFile(String),
+    SendAttachmentPath {
+        path: String,
+        caption: String,
+    },
+    AttachmentNext,
+    AttachmentPrev,
+
+    // Links & href visibility
+    OpenLinks,
+    OpenLinksForMessage {
+        scope: MessageScope,
+        msg_index: usize,
+    },
+    OpenUrl(String),
+    ToggleShowHrefs,
+
+    // Search, sync & history
+    Search(String),
+    OpenSearch,
+    OpenSearchWithQuery(String),
+    JumpToSearchHit(usize),
+    RefreshAll,
+    SyncHistory,
+    LoadOlder,
+    MarkActiveRead,
+
+    // People, chats & presence
+    SearchUsers(String),
+    CreateChat {
+        peers: Vec<String>,
+        topic: Option<String>,
+    },
+    SetPresence {
+        availability: String,
+        activity: String,
+    },
+
+    // Overlays & mouse
+    OpenOverlay(OverlayKind),
+    CloseOverlay,
+    OpenContextMenuAt {
+        column: u16,
+        row: u16,
+    },
+    ContextMenuCurrent,
+    OpenConfirm {
+        message: String,
+        on_confirm: Option<Box<Action>>,
+    },
+    OverlaySelect(usize),
+    OverlaySubmit,
+    Click {
+        column: u16,
+        row: u16,
+    },
+    ShowToast(String),
+
+    // Inline Images, Interactive HTML Preview & Updater
+    ToggleInlineImages,
+    OpenImagePreview,
+    LoadPreviewImage,
+    CycleImageProtocol,
+    DownloadPreviewImage,
+    OpenHtmlPreview,
+    OpenHtmlPreviewForMessage {
+        scope: MessageScope,
+        msg_index: usize,
+    },
+    ServeHtmlPreview,
+    CheckForUpdates,
+    ApplySelfUpdate,
+}
+
+/// Dispatches an `Action`, mutating `app` and `ui`.
+/// Returns `true` when the application should exit.
+pub fn dispatch(action: Action, app: &mut AppState, ui: &mut UiState) -> bool {
+    if matches!(action, Action::Quit) {
+        app.stash_draft(ui);
+        return true;
+    }
+
+    if let Action::Click { column, row } = action {
+        return mouse::handle_click(column, row, app, ui);
+    }
+
+    if let Action::OpenContextMenuAt { column, row } = action {
+        if ui.overlays.is_empty()
+            || ui
+                .overlays
+                .last()
+                .is_some_and(|o| o.kind() == OverlayKind::ContextMenu)
+        {
+            mouse::open_context_menu_at(column, row, app, ui);
+        }
+        return false;
+    }
+
+    if let Action::OverlaySelect(index) = action {
+        if let Some(top) = ui.overlays.last_mut() {
+            top.select(index);
+        }
+        return false;
+    }
+
+    // If an overlay is open, let it handle actions first.
+    if let Some(mut top) = ui.overlays.pop() {
+        let outcome = top.handle(&action, app, ui);
+        match outcome {
+            OverlayOutcome::Handled => {
+                ui.overlays.push(top);
+                return false;
+            }
+            OverlayOutcome::Close => {
+                return false;
+            }
+            OverlayOutcome::Dispatch(next) => {
+                ui.overlays.push(top);
+                return dispatch_without_overlay(next, app, ui);
+            }
+            OverlayOutcome::CloseAndDispatch(next) => {
+                return dispatch(next, app, ui);
+            }
+            OverlayOutcome::NotHandled => {
+                ui.overlays.push(top);
+            }
+        }
+    }
+
+    dispatch_without_overlay(action, app, ui)
+}
+
+pub(super) fn dispatch_without_overlay(
+    action: Action,
+    app: &mut AppState,
+    ui: &mut UiState,
+) -> bool {
+    if matches!(action, Action::Quit) {
+        app.stash_draft(ui);
+        return true;
+    }
+
+    if let Action::Click { column, row } = action {
+        return mouse::handle_click(column, row, app, ui);
+    }
+
+    if let Action::OpenContextMenuAt { column, row } = action {
+        if ui.overlays.is_empty()
+            || ui
+                .overlays
+                .last()
+                .is_some_and(|o| o.kind() == OverlayKind::ContextMenu)
+        {
+            mouse::open_context_menu_at(column, row, app, ui);
+        }
+        return false;
+    }
+
+    // Mention popup interception while typing in the composer.
+    if ui.overlays.is_empty()
+        && matches!(ui.focus(), Focus::Composer)
+        && ui.composer.mention_active()
+    {
+        match action {
+            Action::MoveUp | Action::CursorUp => {
+                ui.composer.mention_prev();
+                return false;
+            }
+            Action::MoveDown | Action::CursorDown => {
+                ui.composer.mention_next();
+                return false;
+            }
+            Action::MouseScroll { delta, .. } => {
+                if delta < 0 {
+                    ui.composer.mention_prev();
+                } else if delta > 0 {
+                    ui.composer.mention_next();
+                }
+                return false;
+            }
+            Action::AcceptMention | Action::Tab | Action::Activate => {
+                ui.composer.accept_mention();
+                return false;
+            }
+            Action::ComposerEscape | Action::CloseOverlay => {
+                ui.composer.close_mentions();
+                return false;
+            }
+            _ => {}
+        }
+    }
+
+    let action = match action {
+        Action::QuitConfirm => {
+            if ui.composer.is_empty() {
+                app.stash_draft(ui);
+                return true;
+            }
+            ui.close_overlays_of(OverlayKind::Confirm);
+            ui.push_overlay(Overlay::confirm(
+                "Discard unsent draft and quit?",
+                Some(Action::Quit),
+            ));
+            return false;
+        }
+        Action::Noop => return false,
+        other => other,
+    };
+
+    let action = match navigation::try_dispatch(action, app, ui) {
+        Ok(quit) => return quit,
+        Err(action) => action,
+    };
+    let action = match composer::try_dispatch(action, app, ui) {
+        Ok(quit) => return quit,
+        Err(action) => action,
+    };
+    let action = match messages::try_dispatch(action, app, ui) {
+        Ok(quit) => return quit,
+        Err(action) => action,
+    };
+    let action = match overlays::try_dispatch(action, app, ui) {
+        Ok(quit) => return quit,
+        Err(action) => action,
+    };
+    workspace::try_dispatch(action, app, ui).unwrap_or_default()
+}

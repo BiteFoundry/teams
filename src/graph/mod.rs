@@ -6,107 +6,16 @@ pub mod media;
 pub mod presence;
 pub mod teams;
 
-use std::{
-    cmp::Ordering,
-    collections::HashSet,
-    sync::{atomic::AtomicBool, Arc, OnceLock},
-    time::Duration,
-};
+use std::{cmp::Ordering, collections::HashSet};
 
 use anyhow::Result;
 
-use crate::{
-    auth::AuthManager,
-    config::AppConfig,
-    models::{ConversationTarget, MemberInfo, MessageItem},
-};
+use crate::models::{ConversationTarget, MemberInfo, MessageItem};
 
-/// Canonical prefix emitted by `GraphClient` HTTP errors; kept as a shared constant for safe parsing.
-pub const GRAPH_API_ERROR_PREFIX: &str = "Graph API error (";
-
-/// HTTP status of a `GraphClient` error message (`Graph API error (METHOD URL): 404 …`).
-///
-/// Only the three digits right after `): ` count, so a status-looking number inside the
-/// URL, a message id or the error body is never mistaken for the response status.
-pub(crate) fn extract_graph_http_status(msg: &str) -> Option<u16> {
-    let start = msg.find(GRAPH_API_ERROR_PREFIX)?;
-    let rest = &msg[start..];
-    let (_, after) = rest.split_once("): ")?;
-    let bytes = after.as_bytes();
-    if bytes.len() < 3
-        || !bytes[0].is_ascii_digit()
-        || !bytes[1].is_ascii_digit()
-        || !bytes[2].is_ascii_digit()
-    {
-        return None;
-    }
-    if bytes.len() > 3 && bytes[3].is_ascii_digit() {
-        return None;
-    }
-    after[..3].parse::<u16>().ok()
-}
-
-#[derive(Clone)]
-pub struct GraphClient {
-    auth: AuthManager,
-    config: AppConfig,
-    http: reqwest::Client,
-    my_user_id: Option<String>,
-    cached_my_user_id: Arc<OnceLock<String>>,
-    chats_orderby_unsupported: Arc<AtomicBool>,
-    users_filter_unsupported: Arc<AtomicBool>,
-    resolve_user_mutex: Arc<tokio::sync::Mutex<()>>,
-}
+pub(crate) use self::client::extract_graph_http_status;
+pub use self::client::{GraphClient, GRAPH_API_ERROR_PREFIX};
 
 impl GraphClient {
-    pub fn new(config: AppConfig, auth: AuthManager) -> Result<Self> {
-        let http = crate::http::client_builder()?
-            .connect_timeout(Duration::from_secs(10))
-            .timeout(Duration::from_secs(60))
-            .tcp_nodelay(true)
-            .pool_max_idle_per_host(16)
-            .pool_idle_timeout(Duration::from_secs(90))
-            .tcp_keepalive(Duration::from_secs(30))
-            .build()?;
-        Ok(Self {
-            auth,
-            config,
-            http,
-            my_user_id: None,
-            cached_my_user_id: Arc::new(OnceLock::new()),
-            chats_orderby_unsupported: Arc::new(AtomicBool::new(false)),
-            users_filter_unsupported: Arc::new(AtomicBool::new(false)),
-            resolve_user_mutex: Arc::new(tokio::sync::Mutex::new(())),
-        })
-    }
-
-    pub fn with_my_user_id(mut self, user_id: impl Into<String>) -> Self {
-        let uid = user_id.into();
-        let lock = OnceLock::new();
-        let _ = lock.set(uid.clone());
-        self.cached_my_user_id = Arc::new(lock);
-        self.my_user_id = Some(uid);
-        self
-    }
-
-    pub fn my_user_id(&self) -> Option<&str> {
-        self.my_user_id
-            .as_deref()
-            .or_else(|| self.cached_my_user_id.get().map(String::as_str))
-    }
-
-    pub fn auth(&self) -> &AuthManager {
-        &self.auth
-    }
-
-    pub fn config(&self) -> &AppConfig {
-        &self.config
-    }
-
-    pub fn http(&self) -> &reqwest::Client {
-        &self.http
-    }
-
     // --- Unified Messaging Operations (Chats + Channel Posts) ---
     pub async fn list_members(&self, target: &ConversationTarget) -> Result<Vec<MemberInfo>> {
         match target {
@@ -332,6 +241,7 @@ fn is_invalid_skiptoken_error(err: &anyhow::Error) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{auth::AuthManager, config::AppConfig};
 
     #[tokio::test]
     async fn test_fetch_older_messages_skiptoken_fallback_eof_and_403() {

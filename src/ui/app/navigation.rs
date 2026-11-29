@@ -123,10 +123,6 @@ impl AppState {
             .is_some_and(|c| c.is_history_eof());
     }
 
-    pub fn load_cached_initial(&mut self) {
-        self.load_cached_teams();
-    }
-
     pub fn ensure_tab_domain_activated(&mut self, _ui: &mut UiState, _tab: usize) {}
 
     pub fn select_initial_cached_conversation(&mut self, ui: &mut UiState) {

@@ -3,14 +3,46 @@
 pub mod card_in;
 pub(crate) mod edit_text;
 pub mod html_in;
+pub mod links;
 pub mod md_out;
 
+use std::borrow::Cow;
+
 use crate::models::{
-    AttachmentInfo, ConversationTarget, InlineImageUpload, MentionInfo, OutgoingMessage,
-    QuotedReply, RichBlock, UploadedReferenceAttachment,
+    AttachmentInfo, ConversationTarget, InlineImageUpload, MentionInfo, MessageItem,
+    OutgoingMessage, QuotedReply, RichBlock, UploadedReferenceAttachment,
 };
 
 pub use html_in::parse_message_blocks_arc;
+
+/// Returns `msg.attachments` augmented on-the-fly with any inline `<img src="...">` images
+/// from `msg.body_html` not already represented in `msg.attachments`.
+/// Fast path: returns `Cow::Borrowed(&msg.attachments)` in O(1) when `msg.body_html` contains no `<img`/`<IMG`.
+pub fn effective_attachments(msg: &MessageItem) -> Cow<'_, [AttachmentInfo]> {
+    if !msg
+        .body_html
+        .as_bytes()
+        .windows(4)
+        .any(|w| w.eq_ignore_ascii_case(b"<img"))
+    {
+        return Cow::Borrowed(&msg.attachments);
+    }
+    let extra = extract_inline_image_attachments(
+        &msg.body_html,
+        &msg.attachments,
+        &msg.conv_key,
+        &msg.msg_id,
+        msg.parent_msg_id.as_deref(),
+    );
+    if extra.is_empty() {
+        Cow::Borrowed(&msg.attachments)
+    } else {
+        let mut combined = Vec::with_capacity(msg.attachments.len() + extra.len());
+        combined.extend(msg.attachments.iter().cloned());
+        combined.extend(extra);
+        Cow::Owned(combined)
+    }
+}
 
 /// Extracts `AttachmentInfo` entries for inline `<img src="...">` elements in `body_html`
 /// not already represented in `existing`.
@@ -463,6 +495,80 @@ mod tests {
         assert!(
             extract_inline_image_attachments(rel_html, &chat_atts, "chat:19:abc", "m1", None)
                 .is_empty()
+        );
+    }
+
+    fn sample_message(conv_key: &str, msg_id: &str, body_html: &str) -> MessageItem {
+        MessageItem {
+            msg_key: MessageItem::make_msg_key(conv_key, msg_id),
+            conv_key: conv_key.to_string(),
+            msg_id: msg_id.to_string(),
+            parent_msg_id: None,
+            reply_to_id: None,
+            reply_to_author: None,
+            reply_to_preview: None,
+            subject: None,
+            author_id: None,
+            author_name: "Alice".to_string(),
+            is_me: false,
+            created_at: "2026-11-18T00:00:00Z".to_string(),
+            last_modified_at: None,
+            deleted: false,
+            importance: "normal".to_string(),
+            message_type: "message".to_string(),
+            body_html: body_html.to_string(),
+            body_plain: String::new(),
+            attachments: Vec::new(),
+            mentions: Vec::new(),
+            reactions: Vec::new(),
+            reply_count: 0,
+            web_url: None,
+        }
+    }
+
+    #[test]
+    fn effective_attachments_fast_path_and_inline_synthesis() {
+        let plain_msg = sample_message("chat:19:abc", "m1", "<p>hello</p>");
+        assert!(matches!(
+            effective_attachments(&plain_msg),
+            Cow::Borrowed(_)
+        ));
+        assert!(effective_attachments(&plain_msg).is_empty());
+
+        let hosted_msg = sample_message(
+            "chat:19:abc",
+            "m1",
+            r#"<p><img src="https://graph.microsoft.com/v1.0/chats/19:abc/messages/m1/hostedContents/aWQ9MQ==/$value"></p>"#,
+        );
+        let eff = effective_attachments(&hosted_msg);
+        assert!(matches!(eff, Cow::Owned(_)));
+        assert_eq!(eff.len(), 1);
+        assert_eq!(eff[0].id, "hosted:aWQ9MQ==");
+        assert_eq!(eff[0].content_type, "hostedContent");
+        assert!(crate::img_preview::is_image_mime_or_name(
+            &eff[0].content_type,
+            eff[0].name.as_deref()
+        ));
+
+        let owned = eff.into_owned();
+        let mut persisted = hosted_msg;
+        persisted.attachments = owned;
+        assert!(matches!(
+            effective_attachments(&persisted),
+            Cow::Borrowed(_)
+        ));
+        assert_eq!(effective_attachments(&persisted).len(), 1);
+
+        let rel_msg = sample_message(
+            "chat:19:abc",
+            "m1",
+            r#"<p><img src="../hostedContents/1/$value"></p>"#,
+        );
+        let rel_eff = effective_attachments(&rel_msg);
+        assert_eq!(rel_eff.len(), 1);
+        assert_eq!(
+            rel_eff[0].content_url.as_deref(),
+            Some("/chats/19%3Aabc/messages/m1/hostedContents/1/$value")
         );
     }
 }
