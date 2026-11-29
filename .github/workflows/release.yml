@@ -119,16 +119,16 @@ jobs:
         run: |
           set -euo pipefail
           version=$(node -p "require('./package.json').version")
-          name="teams-${version}-${{ matrix.target }}"
+          name="teams-${version}-${MATRIX_TARGET}"
           mkdir -p release-staging
-          if [ "${{ matrix.archive }}" = "zip" ]; then
+          if [ "${MATRIX_ARCHIVE}" = "zip" ]; then
             7z a "release-staging/${name}.zip" "target/${MATRIX_TARGET}/release/teams.exe" LICENSE
-            if [ "${{ matrix.target }}" = "x86_64-pc-windows-msvc" ]; then
+            if [ "${MATRIX_TARGET}" = "x86_64-pc-windows-msvc" ]; then
               cp LICENSE release-staging/LICENSE
               cp "target/${MATRIX_TARGET}/release/teams.exe" "release-staging/teams.exe"
             fi
           else
-            tar -czf "release-staging/${name}.tar.gz" LICENSE -C "target/${{ matrix.target }}/release" teams
+            tar -czf "release-staging/${name}.tar.gz" LICENSE -C "target/${MATRIX_TARGET}/release" teams
           fi
 
       - name: Stage npm artifact directory
