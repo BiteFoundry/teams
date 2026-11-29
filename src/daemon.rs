@@ -1976,7 +1976,9 @@ mod tests {
         let sock_real_a = select_unix_socket_path_with_xdg(&real_profile_a, xdg);
         let sock_sym_a = select_unix_socket_path_with_xdg(&sym_profile_a, xdg);
         assert_eq!(sock_real_a, sock_sym_a);
-        assert!(sock_real_a.starts_with("/run/user/1000/teams-cli/daemon-"));
+        assert!(sock_real_a
+            .to_string_lossy()
+            .starts_with("/run/user/1000/teams-cli/daemon-"));
 
         // Non-existent tail under symlinked vs canonical parent also hashes identically.
         let sym_profile_b = sym_home.join(long_seg).join("profile-beta");
