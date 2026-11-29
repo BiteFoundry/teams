@@ -6,8 +6,11 @@ on:
       - 'v*'
   workflow_dispatch:
 
-permissions:
-  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions: {}
 
 env:
   CARGO_TERM_COLOR: always
@@ -17,6 +20,12 @@ jobs:
   build:
     name: build ${{ matrix.target }}
     runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    env:
+      MATRIX_TARGET: ${{ matrix.target }}
+      MATRIX_PACKAGE: ${{ matrix.package }}
+      MATRIX_ARCHIVE: ${{ matrix.archive }}
     strategy:
       fail-fast: false
       matrix:
@@ -47,38 +56,46 @@ jobs:
             archive: tar.gz
 
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 20
+          package-manager-cache: false
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.target }}
+        shell: bash
+        run: |
+          rustup toolchain install --no-self-update
+          rustup target add "$MATRIX_TARGET"
 
       - name: Install Zig (for GLIBC 2.28 Linux builds)
         if: matrix.os == 'ubuntu-latest'
-        uses: mlugg/setup-zig@v1
+        uses: mlugg/setup-zig@53fc45b17fe98b52f92ee5ea08ff48a85a3e7eb7 # v1
         with:
           version: 0.13.0
+          use-cache: false
 
       - name: Install cargo-zigbuild
         if: matrix.os == 'ubuntu-latest'
-        uses: taiki-e/install-action@cargo-zigbuild
+        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2
+        with:
+          tool: cargo-zigbuild
 
-      - uses: Swatinem/rust-cache@v2
+      - name: Cache Rust build # zizmor: ignore[cache-poisoning] - tag-only release build
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           key: ${{ matrix.target }}
 
       - name: Build release binary (Linux GLIBC 2.28 via cargo-zigbuild)
         if: matrix.os == 'ubuntu-latest'
-        run: cargo zigbuild --release --target ${{ matrix.target }}.2.28
+        run: cargo zigbuild --release --target "${MATRIX_TARGET}.2.28"
 
       - name: Verify Linux GLIBC <= 2.28 compatibility
         if: matrix.os == 'ubuntu-latest'
-        run: node scripts/verify-glibc.mjs "target/${{ matrix.target }}/release/teams" --max 2.28
+        run: node scripts/verify-glibc.mjs "target/${MATRIX_TARGET}/release/teams" --max 2.28
 
       - name: Smoke test binary on AlmaLinux 8 container
         if: matrix.target == 'x86_64-unknown-linux-gnu'
@@ -90,10 +107,12 @@ jobs:
 
       - name: Build release binary
         if: matrix.os != 'ubuntu-latest'
-        run: cargo build --release --target ${{ matrix.target }}
+        shell: bash
+        run: cargo build --release --target "$MATRIX_TARGET"
 
       - name: Stage binary into npm package
-        run: node scripts/build-npm.mjs --target ${{ matrix.target }}
+        shell: bash
+        run: node scripts/build-npm.mjs --target "$MATRIX_TARGET"
 
       - name: Create release archive
         shell: bash
@@ -103,10 +122,10 @@ jobs:
           name="teams-${version}-${{ matrix.target }}"
           mkdir -p release-staging
           if [ "${{ matrix.archive }}" = "zip" ]; then
-            7z a "release-staging/${name}.zip" "target/${{ matrix.target }}/release/teams.exe" LICENSE
+            7z a "release-staging/${name}.zip" "target/${MATRIX_TARGET}/release/teams.exe" LICENSE
             if [ "${{ matrix.target }}" = "x86_64-pc-windows-msvc" ]; then
               cp LICENSE release-staging/LICENSE
-              cp "target/${{ matrix.target }}/release/teams.exe" "release-staging/teams.exe"
+              cp "target/${MATRIX_TARGET}/release/teams.exe" "release-staging/teams.exe"
             fi
           else
             tar -czf "release-staging/${name}.tar.gz" LICENSE -C "target/${{ matrix.target }}/release" teams
@@ -117,17 +136,17 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p staging
-          cp -R "npm/${{ matrix.package }}" staging/
+          cp -R "npm/${MATRIX_PACKAGE}" staging/
 
       - name: Upload npm platform package
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: npm-${{ matrix.target }}
           path: staging
           if-no-files-found: error
 
       - name: Upload release archive
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: binary-${{ matrix.target }}
           path: release-staging/*
@@ -140,16 +159,19 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      id-token: write
+      id-token: write # npm Trusted Publishing OIDC
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 24
+          package-manager-cache: false
 
       - name: Download npm packages
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           path: dist
           pattern: npm-*
@@ -205,8 +227,8 @@ jobs:
             const [maj, min, pat] = process.argv[1].split(".").map(Number);
             process.exit(maj > 11 || (maj === 11 && (min > 5 || (min === 5 && pat >= 1))) ? 0 : 1);
           ' "${npm_version}"; then
-            npm install -g npm@latest
-            echo "upgraded npm version: $(npm --version)"
+            echo "npm ${npm_version} is below 11.5.1 required for Trusted Publishing" >&2
+            exit 1
           fi
 
       - name: Publish platform packages
@@ -228,11 +250,13 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: write # create GitHub Release and upload binaries
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           path: release-assets
           pattern: binary-*
@@ -243,14 +267,14 @@ jobs:
         run: |
           set -euo pipefail
           cd release-assets
-          sha256sum * > SHA256SUMS.txt
+          sha256sum -- * > SHA256SUMS.txt
 
       - name: Prepare release notes body
         shell: bash
         run: |
           set -euo pipefail
           {
-            echo 'Prebuilt pure Microsoft Teams binary (`teams` / `teams.exe`) — CLI, TUI, HTTP API, and MCP server.'
+            echo "Prebuilt pure Microsoft Teams binary (\`teams\` / \`teams.exe\`) — CLI, TUI, HTTP API, and MCP server."
             if [ -f "release-notes/${GITHUB_REF_NAME}.md" ]; then
               echo ""
               cat "release-notes/${GITHUB_REF_NAME}.md"
@@ -258,7 +282,7 @@ jobs:
           } > release-body.md
 
       - name: Publish GitHub release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           files: release-assets/*
           generate_release_notes: true
