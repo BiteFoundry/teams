@@ -1163,7 +1163,7 @@ pub fn save_stored_tokens(tokens: &StoredTokens) -> Result<()> {
             return Ok(());
         }
         // Secret Service unavailable, errored, or timed out: fall back to 0600 credentials.json.
-        return save_tokens_to_path(tokens, &fallback);
+        save_tokens_to_path(tokens, &fallback)
     }
     #[cfg(not(target_os = "linux"))]
     {

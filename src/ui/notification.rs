@@ -28,11 +28,11 @@ fn linux_desktop_notifications_available_with(
 fn desktop_notifications_supported() -> bool {
     #[cfg(target_os = "linux")]
     {
-        return linux_desktop_notifications_available_with(
+        linux_desktop_notifications_available_with(
             std::env::var("DBUS_SESSION_BUS_ADDRESS").ok().as_deref(),
             std::env::var("DISPLAY").ok().as_deref(),
             std::env::var("WAYLAND_DISPLAY").ok().as_deref(),
-        );
+        )
     }
     #[cfg(not(target_os = "linux"))]
     {

@@ -44,14 +44,18 @@ static KITTY_USED_GLOBAL: AtomicBool = AtomicBool::new(false);
 /// VT DECSET sequences for X10 + button-motion + SGR mouse reporting.
 /// `crossterm 0.28` skips ANSI mouse codes on Windows, so writing these explicitly
 /// ensures ConPTY / Windows Terminal / xterm.js report mouse wheel events cleanly.
+#[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) const VT_ENABLE_MOUSE: &str = "\x1b[?1000h\x1b[?1002h\x1b[?1006h";
+#[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) const VT_DISABLE_MOUSE: &str = "\x1b[?1006l\x1b[?1002l\x1b[?1000l";
 
+#[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) fn write_vt_mouse_enable(w: &mut impl io::Write) -> io::Result<()> {
     w.write_all(VT_ENABLE_MOUSE.as_bytes())?;
     w.flush()
 }
 
+#[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) fn write_vt_mouse_disable(w: &mut impl io::Write) -> io::Result<()> {
     w.write_all(VT_DISABLE_MOUSE.as_bytes())?;
     w.flush()
