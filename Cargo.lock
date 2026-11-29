@@ -398,6 +398,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "bitefoundry-theme"
+version = "0.1.0"
+source = "git+https://github.com/BiteFoundry/bitefoundry-theme?rev=ba588203022064ee83ed3303ffbba3dfc8b16868#ba588203022064ee83ed3303ffbba3dfc8b16868"
+dependencies = [
+ "dirs",
+ "ratatui",
+ "serde",
+ "toml",
+]
+
+[[package]]
 name = "bitflags"
 version = "2.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3501,6 +3512,7 @@ dependencies = [
  "base64 0.22.1",
  "bitefoundry-html",
  "bitefoundry-media",
+ "bitefoundry-theme",
  "chrono",
  "clap",
  "crossterm",

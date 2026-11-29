@@ -9,7 +9,21 @@ where
 {
     let mut iter = args.into_iter();
     let _bin = iter.next();
-    match iter.next() {
+    // Skip leading global `--theme <VALUE>` / `--theme=<VALUE>` flags before the subcommand.
+    let first = loop {
+        match iter.next() {
+            Some(arg) => match arg.as_ref().to_str() {
+                Some("--theme") => {
+                    let _ = iter.next();
+                    continue;
+                }
+                Some(s) if s.starts_with("--theme=") => continue,
+                _ => break Some(arg),
+            },
+            None => break None,
+        }
+    };
+    match first {
         None => true,
         Some(arg) => match arg.as_ref().to_str() {
             Some("tui" | "chat" | "serve" | "api" | "mcp" | "mcp-server") => true,
@@ -67,6 +81,14 @@ mod tests {
     #[test]
     fn detects_multi_thread_commands_only_for_tui_serve_mcp() {
         assert!(needs_multi_thread_runtime(["teams"]));
+        assert!(needs_multi_thread_runtime(["teams", "--theme", "dracula"]));
+        assert!(needs_multi_thread_runtime(["teams", "--theme=dracula"]));
+        assert!(needs_multi_thread_runtime([
+            "teams", "--theme", "nord", "tui"
+        ]));
+        assert!(!needs_multi_thread_runtime([
+            "teams", "--theme", "nord", "chats"
+        ]));
         assert!(needs_multi_thread_runtime(["teams", "tui"]));
         assert!(needs_multi_thread_runtime(["teams", "chat"]));
         assert!(needs_multi_thread_runtime(["teams", "serve"]));

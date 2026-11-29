@@ -33,6 +33,22 @@ use super::{
 fn parses_default_tui_without_subcommand() {
     let cli = Cli::try_parse_from(["teams"]).unwrap();
     assert!(cli.command.is_none());
+    assert!(cli.theme.is_none());
+}
+
+#[test]
+fn parses_global_theme_flag_before_and_after_subcommand() {
+    let cli = Cli::try_parse_from(["teams", "--theme", "dracula"]).unwrap();
+    assert!(cli.command.is_none());
+    assert_eq!(cli.theme.as_deref(), Some("dracula"));
+
+    let cli = Cli::try_parse_from(["teams", "tui", "--theme", "default"]).unwrap();
+    assert!(matches!(cli.command, Some(Command::Tui)));
+    assert_eq!(cli.theme.as_deref(), Some("default"));
+
+    let cli = Cli::try_parse_from(["teams", "--theme=tokyo-night", "chats"]).unwrap();
+    assert!(matches!(cli.command, Some(Command::Chats { .. })));
+    assert_eq!(cli.theme.as_deref(), Some("tokyo-night"));
 }
 
 #[test]

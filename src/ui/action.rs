@@ -39,6 +39,13 @@ pub enum Action {
     ToggleNotify,
     ToggleDensity,
     CycleTheme,
+    PreviewTheme(Box<bitefoundry_theme::ThemeTokens>),
+    ApplyTheme {
+        id: String,
+        label: String,
+        tokens: Box<bitefoundry_theme::ThemeTokens>,
+    },
+    RevertThemePreview,
     ShowDownloadDir,
 
     // Navigation pane
@@ -465,11 +472,30 @@ fn dispatch_without_overlay(action: Action, app: &mut AppState, ui: &mut UiState
         }
         Action::CycleTheme => {
             ui.theme_preset = ui.theme_preset.next();
+            ui.theme_name = None;
             ui.theme = super::theme::Theme::detect(ui.theme_preset);
             app.config.theme = ui.theme_preset;
+            app.config.theme_name = None;
             let _ = app.config.save();
             app.clear_rendered_image_cache();
             ui.info(format!("Theme: {}", ui.theme_preset.label()));
+        }
+        Action::PreviewTheme(tokens) => {
+            ui.theme = super::theme::Theme::from_tokens(&tokens);
+        }
+        Action::ApplyTheme { id, label, tokens } => {
+            ui.theme_preview_backup = None;
+            ui.theme = super::theme::Theme::from_tokens(&tokens);
+            ui.theme_name = Some(id.clone());
+            app.config.theme_name = Some(id);
+            let _ = app.config.save();
+            app.clear_rendered_image_cache();
+            ui.info(format!("Theme saved: {label}"));
+        }
+        Action::RevertThemePreview => {
+            if let Some(orig) = ui.theme_preview_backup.take() {
+                ui.theme = orig;
+            }
         }
         Action::ShowDownloadDir => {
             ui.info(format!("Downloads folder: {}", app.download_dir.display()));
@@ -1432,6 +1458,19 @@ fn open_overlay(kind: OverlayKind, app: &mut AppState, ui: &mut UiState) {
             open_html_preview(app, ui);
             return;
         }
+        OverlayKind::ThemePicker => {
+            if ui.theme_preview_backup.is_none() {
+                ui.theme_preview_backup = Some(ui.theme.clone());
+            }
+            let catalog = super::theme::Theme::discover_catalog(&crate::config::config_dir());
+            let current_id = ui
+                .theme_name
+                .as_deref()
+                .or(app.config.theme_name.as_deref())
+                .unwrap_or_else(|| ui.theme_preset.as_theme_id());
+            let picker = bitefoundry_theme::ThemePickerState::new(catalog, current_id);
+            Overlay::theme_picker(picker)
+        }
         OverlayKind::Help => Overlay::help(),
         OverlayKind::Confirm => Overlay::confirm("Confirm?", None),
     };
@@ -2125,7 +2164,11 @@ fn handle_click(column: u16, row: u16, app: &mut AppState, ui: &mut UiState) -> 
             // Clicking outside the modal (either empty background or an underlying pane target) closes the top overlay.
             _ => {
                 ui.last_click = None;
+                let was_theme_picker = matches!(ui.overlays.last(), Some(Overlay::ThemePicker(_)));
                 ui.close_top_overlay();
+                if was_theme_picker {
+                    return dispatch(Action::RevertThemePreview, app, ui);
+                }
                 return false;
             }
         }
@@ -4260,6 +4303,63 @@ mod tests {
         app.handle_core_event(&mut ui, crate::models::CoreEvent::TeamsUpdated(Vec::new()));
         assert_eq!(nav_pane::nav_row_count(&app, &ui), 0);
         assert_eq!(ui.nav_selected, 0);
+
+        app.sync_ctrl.request(SyncCommand::Shutdown);
+    }
+
+    #[tokio::test]
+    async fn theme_picker_live_previews_reverts_on_esc_and_saves_on_enter() {
+        let (mut app, mut ui) = test_app_and_ui();
+        let orig_accent = ui.theme.accent;
+        let orig_config_theme = app.config.theme_name.clone();
+
+        // Open ThemePicker with builtin catalog for deterministic order
+        ui.theme_preview_backup = Some(ui.theme.clone());
+        let catalog = bitefoundry_theme::discover_themes(&[]);
+        ui.push_overlay(Overlay::theme_picker(
+            bitefoundry_theme::ThemePickerState::new(catalog, "midnight-dark"),
+        ));
+
+        // Move down -> live preview switches immediately to obsidian-dark without saving
+        dispatch(Action::MoveDown, &mut app, &mut ui);
+        assert_eq!(ui.theme.accent, bitefoundry_theme::obsidian_dark().accent);
+        assert_eq!(app.config.theme_name, orig_config_theme);
+
+        // Filter via '/' -> type "drac" -> live previews Dracula
+        dispatch(Action::OpenSearch, &mut app, &mut ui);
+        assert!(ui.accepts_text_input());
+        for ch in ['d', 'r', 'a', 'c'] {
+            dispatch(Action::Input(ch), &mut app, &mut ui);
+        }
+        assert_eq!(ui.theme.accent, bitefoundry_theme::dracula().accent);
+
+        // First Esc clears filter while keeping overlay open
+        dispatch(Action::CloseOverlay, &mut app, &mut ui);
+        assert_eq!(ui.overlays.len(), 1);
+        assert!(!ui.accepts_text_input());
+
+        // Second Esc closes overlay and reverts theme without saving config
+        dispatch(Action::CloseOverlay, &mut app, &mut ui);
+        assert!(ui.overlays.is_empty());
+        assert_eq!(ui.theme.accent, orig_accent);
+        assert_eq!(app.config.theme_name, orig_config_theme);
+
+        // Re-open, filter "nord", press Enter -> applies, saves theme_name, and emits toast
+        ui.theme_preview_backup = Some(ui.theme.clone());
+        let catalog = bitefoundry_theme::discover_themes(&[]);
+        ui.push_overlay(Overlay::theme_picker(
+            bitefoundry_theme::ThemePickerState::new(catalog, "midnight-dark"),
+        ));
+        dispatch(Action::Input('/'), &mut app, &mut ui);
+        for ch in ['n', 'o', 'r', 'd'] {
+            dispatch(Action::Input(ch), &mut app, &mut ui);
+        }
+        dispatch(Action::Activate, &mut app, &mut ui);
+        assert!(ui.overlays.is_empty());
+        assert_eq!(ui.theme.accent, bitefoundry_theme::nord().accent);
+        assert_eq!(ui.theme_name.as_deref(), Some("nord"));
+        assert_eq!(app.config.theme_name.as_deref(), Some("nord"));
+        assert!(ui.theme_preview_backup.is_none());
 
         app.sync_ctrl.request(SyncCommand::Shutdown);
     }

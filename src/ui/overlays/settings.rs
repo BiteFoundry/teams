@@ -40,7 +40,13 @@ impl SettingsState {
             ("Auto thread pane", toggle(ui.auto_thread_pane)),
             ("Inline image previews", toggle(ui.inline_images)),
             ("Message density", ui.density.label().to_string()),
-            ("Color theme", ui.theme_preset.label().to_string()),
+            (
+                "Color theme",
+                ui.theme_name
+                    .as_deref()
+                    .map(crate::ui::theme::Theme::display_label_for)
+                    .unwrap_or_else(|| ui.theme_preset.label().to_string()),
+            ),
             (
                 "Download folder",
                 app.download_dir.to_string_lossy().to_string(),
@@ -70,7 +76,9 @@ impl SettingsState {
                 2 => OverlayOutcome::Dispatch(Action::ToggleAutoThreadPane),
                 3 => OverlayOutcome::Dispatch(Action::ToggleInlineImages),
                 4 => OverlayOutcome::Dispatch(Action::ToggleDensity),
-                5 => OverlayOutcome::Dispatch(Action::CycleTheme),
+                5 => {
+                    OverlayOutcome::CloseAndDispatch(Action::OpenOverlay(OverlayKind::ThemePicker))
+                }
                 6 => OverlayOutcome::Dispatch(Action::ShowDownloadDir),
                 7 => OverlayOutcome::CloseAndDispatch(Action::OpenOverlay(OverlayKind::Help)),
                 8 => OverlayOutcome::Dispatch(Action::ShowToast(format!(

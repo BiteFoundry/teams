@@ -376,6 +376,12 @@ impl Keymap {
             M::CONTROL,
             Action::OpenOverlay(OverlayKind::Settings),
         );
+        map.bind(
+            any,
+            Char('T'),
+            M::NONE,
+            Action::OpenOverlay(OverlayKind::ThemePicker),
+        );
         map.bind(any, Char('b'), M::CONTROL, Action::ToggleNavRail);
         map.bind(any, Char('s'), M::CONTROL, Action::ToggleSubject);
         map.bind(any, Up, M::CONTROL, Action::ScrollUp);
@@ -667,6 +673,14 @@ mod tests {
         assert_eq!(
             map.resolve(Focus::Chat, key(KeyCode::Char('/'), KeyModifiers::NONE)),
             Some(Action::OpenSearch)
+        );
+        assert_eq!(
+            map.resolve(Focus::Chat, key(KeyCode::Char('T'), KeyModifiers::SHIFT)),
+            Some(Action::OpenOverlay(OverlayKind::ThemePicker))
+        );
+        assert_eq!(
+            map.resolve(Focus::Nav, key(KeyCode::Char('T'), KeyModifiers::NONE)),
+            Some(Action::OpenOverlay(OverlayKind::ThemePicker))
         );
     }
 }

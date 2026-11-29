@@ -20,7 +20,11 @@ use super::{
     runtime::open_runtime,
 };
 
-pub(super) async fn cmd_tui(cfg: &mut AppConfig, persona: Persona) -> Result<()> {
+pub(super) async fn cmd_tui(
+    cfg: &mut AppConfig,
+    persona: Persona,
+    theme_override: Option<&str>,
+) -> Result<()> {
     let auth = AuthManager::new(cfg.clone())?;
     if auth.current_tokens().await.is_none() {
         println!("No stored sign-in credentials found. Starting Microsoft account sign-in.");
@@ -33,7 +37,7 @@ pub(super) async fn cmd_tui(cfg: &mut AppConfig, persona: Persona) -> Result<()>
     }
 
     let (auth, graph, storage) = open_runtime(cfg, true).await?;
-    tui::run(cfg.clone(), auth, graph, storage).await
+    tui::run_with_theme(cfg.clone(), auth, graph, storage, theme_override).await
 }
 
 pub(super) async fn cmd_login(

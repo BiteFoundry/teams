@@ -38,6 +38,7 @@ axum = "0.8"
 base64 = "0.22"
 bitefoundry-html = { git = "https://github.com/BiteFoundry/bitefoundry-html", rev = "72273560cd5b689e66d37c81fc957e422855842d", default-features = false, features = ["serve"] }
 bitefoundry-media = { git = "https://github.com/BiteFoundry/bitefoundry-media", rev = "c76a11156aa0ea961c3b003aa27f08527b9a9cd0", default-features = false, features = ["serde"] }
+bitefoundry-theme = { git = "https://github.com/BiteFoundry/bitefoundry-theme", rev = "ba588203022064ee83ed3303ffbba3dfc8b16868" }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
 clap = { version = "4", features = ["derive"] }
 crossterm = "0.28"

@@ -157,6 +157,11 @@ fn palette_commands() -> Vec<PaletteItem> {
             Action::OpenOverlay(OverlayKind::Settings),
         ),
         (
+            "Theme: Switch Theme",
+            "T",
+            Action::OpenOverlay(OverlayKind::ThemePicker),
+        ),
+        (
             "Keyboard Shortcuts Help",
             "?",
             Action::OpenOverlay(OverlayKind::Help),

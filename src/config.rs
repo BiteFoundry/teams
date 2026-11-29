@@ -82,6 +82,17 @@ impl ThemePreset {
             Self::NoColor => "No Color",
         }
     }
+
+    /// Maps the legacy preset to its canonical `bitefoundry-theme` identifier.
+    pub fn as_theme_id(self) -> &'static str {
+        match self {
+            Self::Auto | Self::Dark => "midnight-dark",
+            Self::Light => "daylight-light",
+            Self::Ansi256 => "ansi256",
+            Self::Ansi16 => "ansi16",
+            Self::NoColor => "no-color",
+        }
+    }
 }
 
 pub use bitefoundry_media::ImageProtocolPreference;
@@ -155,6 +166,10 @@ pub struct AppConfig {
     pub density: DensityMode,
     /// TUI color theme preset (`auto`, `dark`, `light`, `ansi256`, `ansi16`, `nocolor`).
     pub theme: ThemePreset,
+    /// Optional theme name (`default`, `midnight-dark`, `catppuccin-mocha`, `tokyo-night`, `nord`,
+    /// `dracula`, `gruvbox-dark`, `rose-pine`, or a user `.toml` stem). When set, overrides `theme`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub theme_name: Option<String>,
     /// Pinned conversation keys (`conv_key`) shown at the top of the Chats sidebar.
     pub pinned_convs: Vec<String>,
 }
@@ -270,6 +285,7 @@ impl AppConfig {
             auto_daemon: false,
             density: DensityMode::default(),
             theme: ThemePreset::default(),
+            theme_name: None,
             pinned_convs: Vec::new(),
         }
     }

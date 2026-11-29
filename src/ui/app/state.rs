@@ -363,6 +363,8 @@ pub struct UiState {
     pub term_height: u16,
     pub density: crate::config::DensityMode,
     pub theme_preset: crate::config::ThemePreset,
+    pub theme_name: Option<String>,
+    pub(crate) theme_preview_backup: Option<Theme>,
     pub kitty_keyboard_supported: bool,
     pub nav_unread_only: bool,
     pub pinned_convs: HashSet<String>,
@@ -441,6 +443,8 @@ impl UiState {
             term_height: 40,
             density: crate::config::DensityMode::default(),
             theme_preset: crate::config::ThemePreset::default(),
+            theme_name: None,
+            theme_preview_backup: None,
             kitty_keyboard_supported: false,
             nav_unread_only: false,
             pinned_convs: HashSet::new(),
@@ -460,6 +464,13 @@ impl UiState {
     }
 
     pub fn from_config(config: &AppConfig) -> Self {
+        Self::from_config_with_theme_override(config, None)
+    }
+
+    pub fn from_config_with_theme_override(
+        config: &AppConfig,
+        cli_theme_override: Option<&str>,
+    ) -> Self {
         let mut s = Self::new();
         s.show_nav_rail = config.show_nav_rail;
         s.auto_thread_pane = config.auto_thread_pane;
@@ -467,7 +478,25 @@ impl UiState {
         s.inline_images = config.inline_images;
         s.density = config.density;
         s.theme_preset = config.theme;
-        s.theme = Theme::detect(config.theme);
+        let active_override = cli_theme_override
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+            .map(ToOwned::to_owned);
+        s.theme_name = active_override.or_else(|| {
+            config
+                .theme_name
+                .as_deref()
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+                .map(ToOwned::to_owned)
+        });
+        let cfg_dir = crate::config::config_dir();
+        s.theme = Theme::resolve_theme(
+            config.theme,
+            config.theme_name.as_deref(),
+            cli_theme_override,
+            &cfg_dir,
+        );
         s.pinned_convs = config.pinned_convs.iter().cloned().collect();
         s.graphics_caps = img_preview::detect_graphics_caps(config.image_protocol);
         s

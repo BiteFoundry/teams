@@ -101,7 +101,14 @@ pub async fn run_from_env() -> Result<()> {
     let cli = Cli::parse();
     let json = cli.command.as_ref().is_some_and(Command::json_output);
     let mut cfg = AppConfig::load();
-    match Box::pin(dispatch_command(&mut cfg, persona, cli.command)).await {
+    match Box::pin(dispatch_command(
+        &mut cfg,
+        persona,
+        cli.theme.as_deref(),
+        cli.command,
+    ))
+    .await
+    {
         Ok(()) => Ok(()),
         Err(err) => {
             if json {
@@ -115,10 +122,11 @@ pub async fn run_from_env() -> Result<()> {
 async fn dispatch_command(
     cfg: &mut AppConfig,
     persona: Persona,
+    theme_override: Option<&str>,
     command: Option<Command>,
 ) -> Result<()> {
     match command {
-        None => Box::pin(cmd_tui(cfg, persona)).await,
+        None => Box::pin(cmd_tui(cfg, persona, theme_override)).await,
         Some(Command::Login {
             client_id,
             tenant_id,
@@ -495,7 +503,7 @@ async fn dispatch_command(
             repo,
             json,
         }) => Box::pin(cmd_update(cfg, check, force, repo.as_deref(), json)).await,
-        Some(Command::Tui) => Box::pin(cmd_tui(cfg, persona)).await,
+        Some(Command::Tui) => Box::pin(cmd_tui(cfg, persona, theme_override)).await,
         Some(Command::Serve {
             bind,
             port,

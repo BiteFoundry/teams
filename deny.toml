@@ -32,4 +32,5 @@ unknown-git = "warn"
 allow-git = [
     "https://github.com/BiteFoundry/bitefoundry-html",
     "https://github.com/BiteFoundry/bitefoundry-media",
+    "https://github.com/BiteFoundry/bitefoundry-theme",
 ]

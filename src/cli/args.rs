@@ -31,6 +31,9 @@ Background Sync Daemon:
     after_help = ENV_AFTER_HELP
 )]
 pub struct Cli {
+    /// Color theme name override for this session (e.g. default, midnight-dark, catppuccin-mocha, tokyo-night, nord, dracula, or custom .toml stem)
+    #[arg(long, global = true, value_name = "THEME")]
+    pub theme: Option<String>,
     #[command(subcommand)]
     pub command: Option<Command>,
 }

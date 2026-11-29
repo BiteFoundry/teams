@@ -55,6 +55,7 @@ pub enum OverlayKind {
     RoomInfo,
     ImagePreview,
     HtmlPreview,
+    ThemePicker,
     Help,
     Confirm,
 }
@@ -90,6 +91,7 @@ pub enum Overlay {
     RoomInfo(RoomInfoState),
     ImagePreview(ImagePreviewOverlay),
     HtmlPreview(Box<HtmlPreviewOverlay>),
+    ThemePicker(Box<bitefoundry_theme::ThemePickerState>),
     Help(HelpOverlay),
     Confirm(ConfirmDialog),
 }
@@ -111,6 +113,7 @@ impl Overlay {
             Overlay::RoomInfo(_) => OverlayKind::RoomInfo,
             Overlay::ImagePreview(_) => OverlayKind::ImagePreview,
             Overlay::HtmlPreview(_) => OverlayKind::HtmlPreview,
+            Overlay::ThemePicker(_) => OverlayKind::ThemePicker,
             Overlay::Help(_) => OverlayKind::Help,
             Overlay::Confirm(_) => OverlayKind::Confirm,
         }
@@ -124,6 +127,7 @@ impl Overlay {
             | Overlay::FilePicker(_)
             | Overlay::NewChat(_) => true,
             Overlay::HtmlPreview(preview) => preview.is_editing_input(),
+            Overlay::ThemePicker(picker) => picker.filter_active,
             _ => false,
         }
     }
@@ -184,6 +188,10 @@ impl Overlay {
         Overlay::RoomInfo(RoomInfoState::default())
     }
 
+    pub fn theme_picker(state: bitefoundry_theme::ThemePickerState) -> Self {
+        Overlay::ThemePicker(Box::new(state))
+    }
+
     pub fn help() -> Self {
         Overlay::Help(HelpOverlay)
     }
@@ -240,6 +248,9 @@ impl Overlay {
             Overlay::RoomInfo(info) => info.handle(wheel_step.as_ref().unwrap_or(action)),
             Overlay::ImagePreview(preview) => preview.handle(action),
             Overlay::HtmlPreview(preview) => preview.handle(action),
+            Overlay::ThemePicker(picker) => {
+                handle_theme_picker(picker, wheel_step.as_ref().unwrap_or(action))
+            }
             Overlay::Help(_) => match action {
                 Action::CloseOverlay | Action::Activate => OverlayOutcome::Close,
                 Action::Quit | Action::QuitConfirm => OverlayOutcome::NotHandled,
@@ -262,6 +273,11 @@ impl Overlay {
             Overlay::Links(links) => links.select(index),
             Overlay::NewChat(new_chat) => new_chat.select(index),
             Overlay::RoomInfo(info) => info.select(index),
+            Overlay::ThemePicker(picker) => {
+                if !picker.filtered.is_empty() {
+                    picker.selected = index.min(picker.filtered.len() - 1);
+                }
+            }
             Overlay::ImagePreview(_)
             | Overlay::HtmlPreview(_)
             | Overlay::PathInput(_)
@@ -293,9 +309,128 @@ impl Overlay {
             Overlay::RoomInfo(info) => info.draw(frame, area, app, ui, hitmap),
             Overlay::ImagePreview(preview) => preview.draw(frame, area, app, ui, hitmap),
             Overlay::HtmlPreview(preview) => preview.draw_readonly(frame, area, ui, hitmap),
+            Overlay::ThemePicker(picker) => {
+                let tokens = ui.theme.to_tokens();
+                bitefoundry_theme::draw_theme_picker(frame, area, picker, &tokens);
+                let modal_w = area.width.saturating_sub(4).clamp(36.min(area.width), 66);
+                let modal_h = area.height.saturating_sub(2).clamp(10.min(area.height), 22);
+                hitmap.add(
+                    centered_rect(area, modal_w, modal_h),
+                    HitTarget::OverlayBody,
+                );
+            }
             Overlay::Help(_) => draw_help(frame, area, ui, hitmap),
             Overlay::Confirm(dialog) => dialog.draw(frame, area, ui, hitmap),
         }
+    }
+}
+
+fn handle_theme_picker(
+    picker: &mut bitefoundry_theme::ThemePickerState,
+    action: &Action,
+) -> OverlayOutcome {
+    match action {
+        Action::MoveUp | Action::PrevFocus => {
+            if let Some(entry) = picker.move_up() {
+                OverlayOutcome::Dispatch(Action::PreviewTheme(Box::new(entry.tokens.clone())))
+            } else {
+                OverlayOutcome::Handled
+            }
+        }
+        Action::MoveDown | Action::Tab => {
+            if let Some(entry) = picker.move_down() {
+                OverlayOutcome::Dispatch(Action::PreviewTheme(Box::new(entry.tokens.clone())))
+            } else {
+                OverlayOutcome::Handled
+            }
+        }
+        Action::ScrollPageUp => {
+            if let Some(entry) = picker.page_up(8) {
+                OverlayOutcome::Dispatch(Action::PreviewTheme(Box::new(entry.tokens.clone())))
+            } else {
+                OverlayOutcome::Handled
+            }
+        }
+        Action::ScrollPageDown => {
+            if let Some(entry) = picker.page_down(8) {
+                OverlayOutcome::Dispatch(Action::PreviewTheme(Box::new(entry.tokens.clone())))
+            } else {
+                OverlayOutcome::Handled
+            }
+        }
+        Action::OpenSearch if !picker.filter_active => {
+            picker.filter_active = true;
+            OverlayOutcome::Handled
+        }
+        Action::Input('/') if !picker.filter_active => {
+            picker.filter_active = true;
+            OverlayOutcome::Handled
+        }
+        Action::Input('j') if !picker.filter_active => {
+            if let Some(entry) = picker.move_down() {
+                OverlayOutcome::Dispatch(Action::PreviewTheme(Box::new(entry.tokens.clone())))
+            } else {
+                OverlayOutcome::Handled
+            }
+        }
+        Action::Input('k') if !picker.filter_active => {
+            if let Some(entry) = picker.move_up() {
+                OverlayOutcome::Dispatch(Action::PreviewTheme(Box::new(entry.tokens.clone())))
+            } else {
+                OverlayOutcome::Handled
+            }
+        }
+        Action::Input(ch) if picker.filter_active => {
+            if let Some(entry) = picker.push_filter_char(*ch) {
+                OverlayOutcome::Dispatch(Action::PreviewTheme(Box::new(entry.tokens.clone())))
+            } else {
+                OverlayOutcome::Handled
+            }
+        }
+        Action::Paste(text) => {
+            let mut last_tokens = None;
+            for ch in text.chars().filter(|c| !c.is_control()) {
+                if let Some(entry) = picker.push_filter_char(ch) {
+                    last_tokens = Some(entry.tokens.clone());
+                }
+            }
+            if let Some(tokens) = last_tokens {
+                OverlayOutcome::Dispatch(Action::PreviewTheme(Box::new(tokens)))
+            } else {
+                OverlayOutcome::Handled
+            }
+        }
+        Action::Backspace if picker.filter_active || !picker.query.is_empty() => {
+            if let Some(entry) = picker.pop_filter_char() {
+                OverlayOutcome::Dispatch(Action::PreviewTheme(Box::new(entry.tokens.clone())))
+            } else {
+                OverlayOutcome::Handled
+            }
+        }
+        Action::Activate => {
+            if let Some(entry) = picker.confirm() {
+                OverlayOutcome::CloseAndDispatch(Action::ApplyTheme {
+                    id: entry.id.clone(),
+                    label: entry.label.clone(),
+                    tokens: Box::new(entry.tokens.clone()),
+                })
+            } else {
+                OverlayOutcome::CloseAndDispatch(Action::RevertThemePreview)
+            }
+        }
+        Action::CloseOverlay => {
+            if picker.filter_active || !picker.query.is_empty() {
+                if let Some(entry) = picker.clear_filter() {
+                    OverlayOutcome::Dispatch(Action::PreviewTheme(Box::new(entry.tokens.clone())))
+                } else {
+                    OverlayOutcome::Handled
+                }
+            } else {
+                OverlayOutcome::CloseAndDispatch(Action::RevertThemePreview)
+            }
+        }
+        Action::Quit | Action::QuitConfirm => OverlayOutcome::NotHandled,
+        _ => OverlayOutcome::Handled,
     }
 }
 
