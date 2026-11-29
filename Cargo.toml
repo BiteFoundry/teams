@@ -74,6 +74,7 @@ keyring = { version = "3", features = ["apple-native"] }
 keyring = { version = "3", features = ["async-secret-service", "async-io", "crypto-rust"] }
 
 [dev-dependencies]
+insta = "1.49"
 tempfile = "3"
 
 [profile.ci]

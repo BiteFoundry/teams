@@ -1,0 +1,40 @@
+---
+source: tests/tui_snapshots.rs
+expression: rendered
+---
+ 1 Chats (6)  2 Teams (1)  3│ # Acme Engineering › [Search] [File] [Attach] [Img] [H: HTML] [Info] [Refresh] [Settings]
+ Ctrl+K Jump…   [All] [+New]│  [ ↑ Scroll up or press o / H to load older messages ]
+  PINNED                    │── 2026-11-19 ──
+▎ [Group] Release Squad  (3)│▎ ● Elena Park  09:12                             r reply · t thread · + react · [H: HTML]
+  ● Elena Park           (1)│▎   ◆ v2.4.0 Canary Rollout - US-East & EU-West
+  UNREAD                    │▎   Canary deployed to 25% of traffic. P99 gateway latency dropped from 48ms to 19ms after
+  ● Priya Pa╭ Microsoft Teams TUI Help · Esc Close ────────────────────────────────────────────────────────╮
+  RECENT    │ Navigation & Switching                         Messages & Threads                            │
+  ● Marcus C│  Ctrl+K               Omni-Switcher (chats,     ↑/↓, j/k             Select messages /       │
+  [Meeting] │channels, commands)                            navigate list                                  │
+            │  1/2/3 · Alt+1..3     Chats / Teams / Activity  PgUp / PgDn          Scroll history (stays in│
+            │(@mentions)                                    Composer)                                      │
+            │  u (Nav) / U / Alt+u  Jump to next / previous   Ctrl+↑ / Ctrl+↓      Scroll 3 lines from     │ck the v2.4
+            │unread                                         Composer                                       │
+            │  ` / Alt+← / Alt+→    Last conversation /       o / s                Load older (50) / deep  │
+            │history back-fwd                               history sync                                   │
+            │  Alt+↑ / Alt+↓        Previous / next           t / + / e            Open channel thread /   │
+            │conversation in list                           add reaction                                   │ 10:00 UTC.
+            │ Composing & Search    Collapse / expand team   Window & Preferences  Reply / copy / delete   │
+            │  i / Enter            Focus Composer / send     Ctrl+D               Toggle density (Cozy /  │
+            │message (Nav)          Pin conversation /      Compact)               Extract links / toggle  │
+            │  Shift+Enter / Ctrl+E Newline / external        Ctrl+N / Ctrl+U      New chat / room info &  │takeholders.
+            │$EDITOR Shift+Tab      Cycle pane focus        members / d / m        Preview image / HTML /  │
+            │  Ctrl+W / Alt+Bksp    Delete word backward      Ctrl+P / Ctrl+,      Set presence / settings │
+            │  Ctrl+V / Ctrl+Shift+XPaste image/text / clear  Ctrl+B               Toggle left navigation  │
+            │pending images                                 rail                                           │
+            │  Alt+T / Ctrl+S       Toggle thread target /    F5 / R               Refresh conversations   │
+            │channel subject                                  ? / Ctrl+Q           Help / quit (confirms   │
+            │  Ctrl+F / Ctrl+O / Ctrl+TFile picker (zoxide) unsent draft)                                  │
+            ╰──────────────────────────────────────────────────────────────────────────────────────────────╯
+                            │
+                            │
+                            │
+                            │─ New post in #platform-release [Subject] ──────────────────────────────────────── [+File]─
+                            │> Press i or Enter to compose · j/k select · Ctrl+K jump
+ [MODAL] ● Available · ✓ Synced                                                   ↑↓ Select · Enter Confirm · Esc Close

@@ -1,0 +1,28 @@
+---
+source: tests/tui_snapshots.rs
+expression: rendered
+---
+ List   Chat   ⇄   [Jump]   [Search]  #platform-release
+ # Acme Engineering › # [Search] [File] [Attach] [Img] [H: HTML] [Info]
+    48ms to 19ms after enabling connection pooling.
+    Track live metrics on Grafana Latency Board and review PR #482.
+    [👍  4] [❤️  2]
+    ↳ 3 replies · Enter to open
+
+▎ ● Marcus Chen  09:18         r reply · t thread · + react · [H: HTML]
+▎   Zero error-budget burn across both regions. @Alex Rivera can you
+▎   double-check the v2.4 Rollout Runbook before we bump to 100%?
+▎   [👍  2]
+
+  ● Alex Rivera  09:24
+    Verified all smoke tests and rollback triggers. Ready to promote to
+    100% at 10:00 UTC.
+    [❤️  3]
+
+  ● Priya Patel  09:31
+    Attached the final Q4 load-test summary and updated Release
+    Dashboard for stakeholders.
+    [FILE  v24-load-test.pdf]
+─ New post in #platform-release [Subject] ───────────────────── [+File]─
+> Press i or Enter to compose · j/k select · Ctrl+K jump
+ [CHAT] ● Available · ✓ Synced               Ctrl+K Jump · Settings · ?

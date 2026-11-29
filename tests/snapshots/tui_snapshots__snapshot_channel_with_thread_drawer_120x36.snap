@@ -1,0 +1,40 @@
+---
+source: tests/tui_snapshots.rs
+expression: rendered
+---
+ 1 Chats (6)  2 Teams (1)  3│ # Acme Engineering  [Search] [File] [Attach] [Img] │ Thread · 3 repl [Target: Channel] [✕]
+ Ctrl+K Jump…   [All] [+New]│  [ ↑ Scroll up or press o / H to load older message│  ● Elena Park  09:12
+  ▾ Acme Engineering     (1)│── 2026-11-19 ──                                    │    ◆ v2.4.0 Canary Rollout - US-East
+▎   # platform-release   (1)│▎ ● Elena Park  09:12                               │      & EU-West
+    # general               │▎   ◆ v2.4.0 Canary Rollout - US-East & EU-West     │    Canary deployed to 25% of traffic.
+    🔒  incidents            │▎   Canary deployed to 25% of traffic. P99 gateway  │    P99 gateway latency dropped from
+  ▾ Product Design       (1)│▎   latency dropped from 48ms to 19ms after enabling│    48ms to 19ms after enabling
+    # design-systems        │▎   connection pooling.                             │    connection pooling.
+                            │▎   Track live metrics on Grafana Latency Board and │    Track live metrics on Grafana
+                            │▎   review PR #482.                                 │    Latency Board and review PR #482.
+                            │▎   [👍  4] [❤️  2]                                   │    [👍  4] [❤️  2]
+                            │▎   ↳ 3 replies · Enter to open                     │
+                            │                                                    │── 3 replies ──
+                            │  ● Marcus Chen  09:18                              │  ● Marcus Chen  09:14
+                            │    Zero error-budget burn across both regions.     │    CPU utilization on edge nodes also
+                            │    @Alex Rivera can you double-check the v2.4      │    dropped 18% after the pool tweak.
+                            │    Rollout Runbook before we bump to 100%?         │    [👍  2]
+                            │    [👍  2]                                          │
+                            │                                                    │▎ ● Priya Patel  09:16
+                            │  ● Alex Rivera  09:24                              │▎   Confirmed EU-West TLS handshake
+                            │    Verified all smoke tests and rollback triggers. │▎   latency is flat. Green light from
+                            │    Ready to promote to 100% at 10:00 UTC.          │▎   SRE.
+                            │    [❤️  3]                                          │
+                            │                                                    │  ● Alex Rivera  09:19
+                            │  ● Priya Patel  09:31                              │    Awesome, promoting canary to 100%
+                            │    Attached the final Q4 load-test summary and     │    after the 10:00 UTC checkpoint.
+                            │    updated Release Dashboard for stakeholders.     │
+                            │    [FILE  v24-load-test.pdf]                       │
+                            │                                                    │
+                            │                                                    │
+                            │                                                    │
+                            │                                                    │
+                            │                                                    │
+                            │─ New post in #platform-release[Subject] ── [+File]─│
+                            │> Press i or Enter to compose · j/k select · Ctrl+K │
+ [THREAD] ● Available · ✓ Synced           j/k Select · i Reply · Alt+T Target · Esc Close · Ctrl+K Jump · Settings · ?

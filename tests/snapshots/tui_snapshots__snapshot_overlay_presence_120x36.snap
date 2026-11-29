@@ -1,0 +1,40 @@
+---
+source: tests/tui_snapshots.rs
+expression: rendered
+---
+ 1 Chats (6)  2 Teams (1)  3│ # Acme Engineering › [Search] [File] [Attach] [Img] [H: HTML] [Info] [Refresh] [Settings]
+ Ctrl+K Jump…   [All] [+New]│  [ ↑ Scroll up or press o / H to load older messages ]
+  PINNED                    │── 2026-11-19 ──
+▎ [Group] Release Squad  (3)│▎ ● Elena Park  09:12                             r reply · t thread · + react · [H: HTML]
+  ● Elena Park           (1)│▎   ◆ v2.4.0 Canary Rollout - US-East & EU-West
+  UNREAD                    │▎   Canary deployed to 25% of traffic. P99 gateway latency dropped from 48ms to 19ms after
+  ● Priya Patel          (2)│▎   enabling connection pooling.
+  RECENT                    │▎   Track live metrics on Grafana Latency Board and review PR #482.
+  ● Marcus Chen             │▎   [👍  4] [❤️  2]
+  [Meeting] Platform Daily S│▎   ↳ 3 replies · Enter to open
+                            │
+                            │  ● Marcus Chen  09:18
+                            │    Z╭ Presence · Enter Apply · Esc Close ──────────────╮era can you double-check the v2.4
+                            │    R│ Current: Available (Available)                   │
+                            │    [│                                                  │
+                            │     │ 1. ● Available                                   │
+                            │  ● A│ 2. ● Busy                                        │
+                            │    V│ 3. ⛔  Do Not Disturb                             │ to promote to 100% at 10:00 UTC.
+                            │    [│ 4. ● Be Right Back                               │
+                            │     │ 5. ● Away                                        │
+                            │  ● P│ 6. ○ Reset to Automatic                          │
+                            │    A│                                                  │elease Dashboard for stakeholders.
+                            │    [│                                                  │
+                            │     ╰──────────────────────────────────────────────────╯
+                            │
+                            │
+                            │
+                            │
+                            │
+                            │
+                            │
+                            │
+                            │
+                            │─ New post in #platform-release [Subject] ──────────────────────────────────────── [+File]─
+                            │> Press i or Enter to compose · j/k select · Ctrl+K jump
+ [MODAL] ● Available · ✓ Synced                                                   ↑↓ Select · Enter Confirm · Esc Close
