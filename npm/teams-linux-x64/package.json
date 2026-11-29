@@ -1,6 +1,6 @@
 {
   "name": "@bitefoundry/teams-linux-x64",
-  "version": "0.10.1",
+  "version": "0.10.2",
   "description": "Prebuilt teams binary for Linux x64 (glibc)",
   "repository": {
     "type": "git",
