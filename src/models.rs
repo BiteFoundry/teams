@@ -486,17 +486,7 @@ pub enum RichBlock {
 // Self-Updater Model
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct UpdateCheckResult {
-    pub current_version: String,
-    pub latest_version: String,
-    pub update_available: bool,
-    pub release_url: String,
-    pub asset_name: Option<String>,
-    pub asset_size: Option<u64>,
-    pub updated: bool,
-    pub binary_path: PathBuf,
-}
+pub use bitefoundry_runtime::updater::UpdateCheckResult;
 
 #[cfg(test)]
 mod tests {
