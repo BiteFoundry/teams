@@ -598,7 +598,7 @@ async fn click_attachment_opens_preview_for_hosted_image_and_downloads_for_pdf()
 
 #[test]
 fn alt_v_in_composer_maps_to_open_image_preview() {
-    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
     let keymap = crate::ui::keymap::Keymap::default_teams();
     let action = crate::ui::event::key_to_action(
         KeyEvent::new(KeyCode::Char('v'), KeyModifiers::ALT),
@@ -1466,7 +1466,7 @@ fn track5_team(id: &str, name: &str, channels: &[(&str, &str)]) -> crate::models
 // Track 5: Space on a team header collapses or expands it; on other rows it does nothing.
 #[tokio::test]
 async fn space_toggles_team_header_collapse_in_nav() {
-    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
     let keymap = crate::ui::keymap::Keymap::default_teams();
     assert_eq!(
@@ -2214,9 +2214,9 @@ async fn pane_divider_drag_scrollbar_and_alt_m_toggle() {
     assert_eq!(
         ui.keymap.resolve(
             Focus::Chat,
-            crossterm::event::KeyEvent::new(
-                crossterm::event::KeyCode::Char('m'),
-                crossterm::event::KeyModifiers::ALT,
+            ratatui::crossterm::event::KeyEvent::new(
+                ratatui::crossterm::event::KeyCode::Char('m'),
+                ratatui::crossterm::event::KeyModifiers::ALT,
             ),
         ),
         Some(Action::ToggleMouseCapture)

@@ -215,7 +215,7 @@ fn capture_buffer(buf: &Buffer, duration_ms: u32, caption: &str, key_badge: &str
 
         for x in area.x..area.right() {
             let cell = &buf[(x, y)];
-            let ch = if cell.skip {
+            let ch = if cell.diff_option == ratatui::buffer::CellDiffOption::Skip {
                 ' '
             } else {
                 normalize_cell_char(cell.symbol())

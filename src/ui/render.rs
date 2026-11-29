@@ -5,7 +5,7 @@ use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
     style::{Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, BorderType, Borders, Clear, Paragraph},
+    widgets::{Block, BorderType, Borders, Paragraph},
     Frame,
 };
 use unicode_width::UnicodeWidthStr;
@@ -598,17 +598,13 @@ pub(crate) fn register_and_draw_hover_scrollbar(
     if ui.hover.is_hovered(track) || ui.scrollbar_drag.active_id() == Some(id) {
         let track_style = ui.theme.subtle_style();
         let thumb_style = ui.theme.accent_style();
-        let thumb_end = geom.thumb_top.saturating_add(geom.thumb_len);
-        let buf = frame.buffer_mut();
-        for y in track.top()..track.bottom() {
-            if let Some(cell) = buf.cell_mut((track.x, y)) {
-                if y >= geom.thumb_top && y < thumb_end {
-                    cell.set_symbol("┃").set_style(thumb_style);
-                } else {
-                    cell.set_symbol("│").set_style(track_style);
-                }
-            }
-        }
+        bitefoundry_tui_mouse::render_scrollbar(
+            frame.buffer_mut(),
+            geom,
+            track_style,
+            thumb_style,
+            bitefoundry_tui_mouse::ScrollbarStyle::TrackAndThumb,
+        );
     }
 }
 
@@ -1021,7 +1017,7 @@ fn draw_toasts(frame: &mut Frame, area: Rect, ui: &UiState) {
     } else {
         Style::default().fg(color).bg(ui.theme.bg_elevated)
     };
-    frame.render_widget(Clear, rect);
+    bitefoundry_tui_chrome::clear_box_area(frame.buffer_mut(), rect);
     frame.render_widget(
         Paragraph::new(truncate_width(
             &toast.message,

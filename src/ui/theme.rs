@@ -6,10 +6,38 @@
 
 use std::{ops::Deref, path::Path};
 
-use bitefoundry_theme::{NamedThemeResolution, SemanticStyles, TerminalColorTier, ThemeTokens};
+use bitefoundry_theme::{
+    BrandAccent, NamedThemeResolution, SemanticStyles, TerminalColorTier, ThemeTokens,
+};
 use ratatui::style::{Color, Style};
 
 use crate::config::ThemePreset;
+
+/// Native Microsoft Teams Indigo brand DNA overlay (`#5B5FC7` light / `#8B8FF0` dark).
+///
+/// Automatically tints neutral transparent-canvas presets (`editorial-light`,
+/// `editorial-dark`, `default`) while preserving full colored presets (`midnight-dark`,
+/// `tokyo-night`, `catppuccin`, `gruvbox`, etc.) verbatim.
+pub const TEAMS_BRAND: BrandAccent = BrandAccent {
+    primary_light: Color::Rgb(91, 95, 199), // #5B5FC7 Teams Indigo
+    primary_dark: Color::Rgb(139, 143, 240), // #8B8FF0 Teams Indigo Dark
+    secondary_light: Color::Rgb(68, 71, 145), // #444791 Deep Teams Indigo
+    secondary_dark: Color::Rgb(166, 169, 250), // #A6A9FA Soft Lavender Indigo
+    tertiary_light: Color::Rgb(123, 131, 235), // #7B83EB Teams Periwinkle
+    tertiary_dark: Color::Rgb(199, 202, 255), // #C7CAFF Light Periwinkle
+    pill_fg_light: Color::Rgb(68, 71, 145), // #444791
+    pill_bg_light: Color::Rgb(232, 235, 250), // #E8EBFA
+    pill_fg_dark: Color::Rgb(166, 169, 250), // #A6A9FA
+    pill_bg_dark: Color::Rgb(42, 45, 86),   // #2A2D56
+    pill_hover_fg_light: Color::Rgb(255, 255, 255), // #FFFFFF
+    pill_hover_bg_light: Color::Rgb(91, 95, 199), // #5B5FC7
+    pill_hover_fg_dark: Color::Rgb(18, 20, 36), // #121424
+    pill_hover_bg_dark: Color::Rgb(139, 143, 240), // #8B8FF0
+    selected_fg_light: Color::Rgb(47, 50, 122), // #2F327A
+    selected_bg_light: Color::Rgb(232, 235, 250), // #E8EBFA
+    selected_fg_dark: Color::Rgb(232, 235, 250), // #E8EBFA
+    selected_bg_dark: Color::Rgb(47, 50, 96), // #2F3260
+};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Theme {
@@ -46,8 +74,10 @@ impl Default for Theme {
 }
 
 impl Theme {
-    /// Builds a Teams TUI [`Theme`] from shared [`ThemeTokens`].
+    /// Builds a Teams TUI [`Theme`] from shared [`ThemeTokens`] with Teams Native Indigo Brand DNA.
     pub fn from_tokens(t: &ThemeTokens) -> Self {
+        let styles = SemanticStyles::with_brand_accent(t.clone(), TEAMS_BRAND);
+        let t = styles.tokens();
         let (fg_mention_me, bg_mention_me) = t.mention_colors();
         let bg_reaction_me = if t.no_color {
             Color::Reset
@@ -59,21 +89,32 @@ impl Theme {
             t.tag_bg
         };
 
+        let own = t.accent_soft;
+        let unread = t.tag_fg;
+        let unread_divider = t.error;
+        let reply = t.accent;
+        let fg = t.fg_primary;
+        let muted = t.fg_muted;
+        let date_separator = t.divider;
+        let toast = t.toast_color();
+        let code_bg = t.bg_code;
+        let subject = t.accent_soft;
+
         Self {
-            styles: SemanticStyles::from_tokens(t),
+            styles,
             bg_mention_me,
             bg_reaction_me,
             fg_mention_me,
-            own: t.accent_soft,
-            unread: t.tag_fg,
-            unread_divider: t.error,
-            reply: t.accent,
-            fg: t.fg_primary,
-            muted: t.fg_muted,
-            date_separator: t.divider,
-            toast: t.toast_color(),
-            code_bg: t.bg_code,
-            subject: t.accent_soft,
+            own,
+            unread,
+            unread_divider,
+            reply,
+            fg,
+            muted,
+            date_separator,
+            toast,
+            code_bg,
+            subject,
         }
     }
 
@@ -365,5 +406,21 @@ mod tests {
         assert!(resolved.no_color);
         assert_eq!(resolved.accent, Color::Reset);
         assert_eq!(resolved.bg_sidebar, Color::Reset);
+    }
+
+    #[test]
+    fn teams_brand_accent_tints_neutral_presets_and_preserves_colored_presets() {
+        let light = Theme::from_tokens(&bitefoundry_theme::editorial_light());
+        assert_eq!(light.accent, TEAMS_BRAND.primary_light);
+        assert_eq!(light.border_focus, TEAMS_BRAND.primary_light);
+        assert_eq!(light.brand_accent(), Some(&TEAMS_BRAND));
+
+        let dark = Theme::from_tokens(&bitefoundry_theme::editorial_dark());
+        assert_eq!(dark.accent, TEAMS_BRAND.primary_dark);
+        assert_eq!(dark.border_focus, TEAMS_BRAND.primary_dark);
+
+        let midnight = Theme::midnight_dark();
+        assert_eq!(midnight.accent, bitefoundry_theme::midnight_dark().accent);
+        assert_eq!(midnight.brand_accent(), Some(&TEAMS_BRAND));
     }
 }

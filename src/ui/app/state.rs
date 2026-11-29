@@ -7,8 +7,8 @@ use bitefoundry_theme::ThemePickerLayout;
 use bitefoundry_tui_mouse::{
     ClickTracker, DragSelectionState, HoverState, PaneDividerDrag, ScrollbarDrag,
 };
-use crossterm::event::{KeyCode, KeyModifiers};
 use ratatui::buffer::Buffer;
+use ratatui::crossterm::event::{KeyCode, KeyModifiers};
 use ratatui::layout::Rect;
 
 use crate::config::AppConfig;

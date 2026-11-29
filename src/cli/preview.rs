@@ -18,7 +18,7 @@ use super::{
 };
 
 pub(crate) fn default_preview_dimensions(cols: Option<u16>, rows: Option<u16>) -> (u16, u16) {
-    let (term_cols, term_rows) = crossterm::terminal::size().unwrap_or((80, 24));
+    let (term_cols, term_rows) = ratatui::crossterm::terminal::size().unwrap_or((80, 24));
     let c = cols.unwrap_or_else(|| term_cols.clamp(20, 120));
     let r = rows.unwrap_or_else(|| term_rows.saturating_sub(4).clamp(10, 40));
     (c, r)

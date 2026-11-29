@@ -36,14 +36,14 @@ anyhow = "1"
 arboard = { version = "3", features = ["image-data"] }
 axum = "0.8"
 base64 = "0.22"
-bitefoundry-html = { git = "https://github.com/BiteFoundry/bitefoundry-html", rev = "72273560cd5b689e66d37c81fc957e422855842d", default-features = false, features = ["serve"] }
-bitefoundry-media = { git = "https://github.com/BiteFoundry/bitefoundry-media", rev = "c76a11156aa0ea961c3b003aa27f08527b9a9cd0", default-features = false, features = ["serde"] }
-bitefoundry-runtime = { git = "https://github.com/BiteFoundry/bitefoundry-runtime", rev = "94c98e0de1d18e0829a0caa1493fad2f65a425a4" }
-bitefoundry-theme = { git = "https://github.com/BiteFoundry/bitefoundry-theme", rev = "347e244d2fa1267166b473b1e7a1024ef822d3f1" }
-bitefoundry-tui-mouse = { git = "https://github.com/BiteFoundry/bitefoundry-tui-mouse", rev = "3e3f6f013028dfebc5976e28022dc35e521cd0e4" }
+bitefoundry-html = { git = "https://github.com/BiteFoundry/bitefoundry-html", rev = "2d77a5fa18fce862a4990303f5152960d8faf3bb", default-features = false, features = ["serve"] }
+bitefoundry-media = { git = "https://github.com/BiteFoundry/bitefoundry-media", rev = "d8e4ef6e18fba3683abf5b9c5b525898d715c243", default-features = false, features = ["serde"] }
+bitefoundry-runtime = { git = "https://github.com/BiteFoundry/bitefoundry-runtime", rev = "531d6d95ab0e912585a53573cd56f2fa508e873d" }
+bitefoundry-theme = { git = "https://github.com/BiteFoundry/bitefoundry-theme", rev = "6f5fdf49425cf64dcb73d7933ab1427428c6c827" }
+bitefoundry-tui-chrome = { git = "https://github.com/BiteFoundry/bitefoundry-tui-chrome", rev = "6ffc34adc7d486f2399b80ddb300399099d04b74" }
+bitefoundry-tui-mouse = { git = "https://github.com/BiteFoundry/bitefoundry-tui-mouse", rev = "a33e362d5a7493818e39432fa5b0aabe18b3ffd1" }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
 clap = { version = "4", features = ["derive"] }
-crossterm = "0.28"
 dirs = "6"
 futures-util = { version = "0.3", default-features = false, features = ["std", "alloc"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
@@ -51,7 +51,7 @@ markup5ever = "0.12"
 notify-rust = { version = "4", optional = true }
 open = "5"
 rand = "0.8"
-ratatui = "0.29"
+ratatui = { version = "0.30", default-features = false, features = ["crossterm", "layout-cache"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "rustls-tls-native-roots", "stream", "http2", "gzip"] }
 rusqlite = { version = "0.43", features = ["bundled"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }

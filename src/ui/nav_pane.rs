@@ -1010,16 +1010,7 @@ fn render_nav_row(
 }
 
 pub fn selection_offset(selected: usize, height: usize, total: usize) -> usize {
-    if height == 0 || total <= height {
-        return 0;
-    }
-    if selected < height {
-        0
-    } else {
-        (selected + 1)
-            .saturating_sub(height)
-            .min(total.saturating_sub(height))
-    }
+    bitefoundry_tui_chrome::selection_offset(selected, total, height, 0)
 }
 
 fn truncate_with_width(text: &str, width: usize) -> (String, usize) {

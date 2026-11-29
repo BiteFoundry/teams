@@ -1,6 +1,6 @@
 //! Terminal event (key / mouse) -> `Action` conversion.
 
-use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseEvent};
+use ratatui::crossterm::event::{KeyEvent, MouseEvent};
 
 use crate::ui::{action::Action, app::Focus, hitmap::HitMap, keymap::Keymap};
 
@@ -22,7 +22,7 @@ pub fn key_to_action_for_tab(
     keymap: &Keymap,
     text_input: bool,
 ) -> Option<Action> {
-    if key.kind != KeyEventKind::Press {
+    if !bitefoundry_tui_chrome::is_actionable_key(key) {
         return None;
     }
 
@@ -30,19 +30,20 @@ pub fn key_to_action_for_tab(
         if let Some(action) = keymap.resolve_scoped(focus, key) {
             return Some(action);
         }
-        if is_plain_text(key) {
-            if let KeyCode::Char(ch) = key.code {
-                return Some(Action::Input(ch));
-            }
+        if let Some(ch) = bitefoundry_tui_chrome::printable_text_char(key) {
+            return Some(Action::Input(ch));
         }
+        return keymap.resolve_for_tab(focus, active_nav_tab, key);
     }
+
+    let key = bitefoundry_tui_chrome::normalize_ime_key(key);
 
     if let Some(action) = keymap.resolve_for_tab(focus, active_nav_tab, key) {
         return Some(action);
     }
 
-    if focus == Focus::Overlay && is_plain_text(key) {
-        if let KeyCode::Char(ch) = key.code {
+    if focus == Focus::Overlay {
+        if let Some(ch) = bitefoundry_tui_chrome::printable_text_char(key) {
             return Some(Action::Input(ch));
         }
     }
@@ -50,14 +51,8 @@ pub fn key_to_action_for_tab(
     None
 }
 
-fn is_plain_text(key: KeyEvent) -> bool {
-    !key.modifiers
-        .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
-        && matches!(key.code, KeyCode::Char(ch) if !ch.is_control())
-}
-
 pub fn mouse_to_action(mouse: MouseEvent, _hitmap: &HitMap) -> Option<Action> {
-    use crossterm::event::{MouseButton, MouseEventKind};
+    use ratatui::crossterm::event::{MouseButton, MouseEventKind};
 
     match mouse.kind {
         MouseEventKind::Down(MouseButton::Left) => Some(Action::Click {
@@ -96,10 +91,109 @@ pub fn mouse_to_action(mouse: MouseEvent, _hitmap: &HitMap) -> Option<Action> {
 
 #[cfg(test)]
 mod tests {
+    use ratatui::crossterm::event::{KeyCode, KeyEventKind, KeyModifiers};
+
     use super::*;
 
     fn press(code: KeyCode, modifiers: KeyModifiers) -> KeyEvent {
         KeyEvent::new(code, modifiers)
+    }
+
+    #[test]
+    fn repeat_keys_are_actionable_and_release_keys_are_ignored() {
+        let keymap = Keymap::default_teams();
+        let repeat_down =
+            KeyEvent::new_with_kind(KeyCode::Char('j'), KeyModifiers::NONE, KeyEventKind::Repeat);
+        let release_down = KeyEvent::new_with_kind(
+            KeyCode::Char('j'),
+            KeyModifiers::NONE,
+            KeyEventKind::Release,
+        );
+        let repeat_bs =
+            KeyEvent::new_with_kind(KeyCode::Backspace, KeyModifiers::NONE, KeyEventKind::Repeat);
+
+        assert_eq!(
+            key_to_action(repeat_down, Focus::Chat, &keymap, false),
+            Some(Action::MoveDown)
+        );
+        assert_eq!(
+            key_to_action(release_down, Focus::Chat, &keymap, false),
+            None
+        );
+        assert_eq!(
+            key_to_action(repeat_bs, Focus::Composer, &keymap, true),
+            Some(Action::Backspace)
+        );
+    }
+
+    #[test]
+    fn windows_altgr_symbols_are_accepted_in_text_input() {
+        let keymap = Keymap::default_teams();
+        let altgr = KeyModifiers::CONTROL | KeyModifiers::ALT;
+        for ch in ['@', '€', '{', '}', '[', ']', '\\'] {
+            assert_eq!(
+                key_to_action(
+                    press(KeyCode::Char(ch), altgr),
+                    Focus::Composer,
+                    &keymap,
+                    true
+                ),
+                Some(Action::Input(ch)),
+                "AltGr char `{ch}` should map to Action::Input"
+            );
+        }
+    }
+
+    #[test]
+    fn korean_2beolsik_ime_normalizes_in_command_mode_but_not_in_text_input() {
+        let keymap = Keymap::default_teams();
+        // Command mode: 'ㅓ' -> 'j' (MoveDown), 'ㅏ' -> 'k' (MoveUp), 'ㅅ' -> 't' (OpenThreadForSelected)
+        assert_eq!(
+            key_to_action(
+                press(KeyCode::Char('ㅓ'), KeyModifiers::NONE),
+                Focus::Chat,
+                &keymap,
+                false
+            ),
+            Some(Action::MoveDown)
+        );
+        assert_eq!(
+            key_to_action(
+                press(KeyCode::Char('ㅏ'), KeyModifiers::NONE),
+                Focus::Chat,
+                &keymap,
+                false
+            ),
+            Some(Action::MoveUp)
+        );
+        assert_eq!(
+            key_to_action(
+                press(KeyCode::Char('ㅅ'), KeyModifiers::NONE),
+                Focus::Chat,
+                &keymap,
+                false
+            ),
+            Some(Action::OpenThreadForSelected)
+        );
+        // Text input mode: Hangul jamo passes through verbatim without normalization.
+        assert_eq!(
+            key_to_action(
+                press(KeyCode::Char('ㅓ'), KeyModifiers::NONE),
+                Focus::Composer,
+                &keymap,
+                true
+            ),
+            Some(Action::Input('ㅓ'))
+        );
+        assert_eq!(
+            key_to_action(
+                press(KeyCode::Char('ㅂ'), KeyModifiers::NONE),
+                Focus::Overlay,
+                &keymap,
+                true
+            ),
+            Some(Action::Input('ㅂ'))
+        );
     }
 
     #[test]

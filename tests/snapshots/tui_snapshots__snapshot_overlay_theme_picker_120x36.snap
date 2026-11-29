@@ -9,7 +9,7 @@ expression: rendered
   ● Elena Park           (1)│▎   ◆ v2.4.0 Canary Rollout - US-East & EU-West
   UNREAD                    │▎   Canary deployed to 25% of traffic. P99 gateway latency dropped from 48ms to 19ms after
   ● Priya Patel          (2)│▎   enabling connection pooling.
-  RECENT                   ╭ Theme Picker (14) ─────────────────────────────────────────────╮82.
+  RECENT                   ╭ Theme Picker (16) ─────────────────────────────────────────────╮82.
   ● Marcus Chen            │ / Type / to filter themes...                                   │
   [Meeting] Platform Daily │  Default (Terminal)       ░░ ██ ██ ██ ░░ [Term]                │
                            │▶ Midnight Dark            ██ ██ ██ ██ ██ [Dark]                │
@@ -25,8 +25,8 @@ expression: rendered
                            │  Dracula                  ██ ██ ██ ██ ██ [Dark]                │
                            │  Everforest Dark          ██ ██ ██ ██ ██ [Dark]                │Dashboard for stakeholders.
                            │  Rosé Pine                ██ ██ ██ ██ ██ [Dark]                │
-                           │                                                                │
-                           │                                                                │
+                           │  Editorial Dark           ░░ ██ ██ ██ ██ [Dark]                │
+                           │  Editorial Light          ░░ ██ ██ ██ ██ [Light]               │
                            │                                                                │
                            │                                                                │
                            │ ↑/↓ Live Preview · Enter Save · / Filter · Esc Revert          │
