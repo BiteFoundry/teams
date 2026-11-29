@@ -14,7 +14,11 @@
 
 <br />
 
-![teams TUI Demo](https://bitefoundry.dev/assets/demos/teams.gif)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://bitefoundry.dev/assets/demos/teams-dark.avif" type="image/avif">
+  <source media="(prefers-color-scheme: light)" srcset="https://bitefoundry.dev/assets/demos/teams-light.avif" type="image/avif">
+  <img alt="Teams TUI Demo" src="https://bitefoundry.dev/assets/demos/teams.gif">
+</picture>
 
 </div>
 
@@ -24,7 +28,7 @@
 
 | Pillar | What You Get |
 | --- | --- |
-| **Minimal-Chrome TUI** | 3-tier responsive `ratatui` layout (`Wide` / `Medium` / `Narrow`), Composer-First workflow, side-by-side Thread Drawer, Link Extractor (`u`), `zoxide` File Picker (`Ctrl+F`), Unified `Ctrl+K` Omni-Switcher, Cozy/Compact density (`Ctrl+D`), and multi-depth themes (`Midnight Dark`, `Daylight Light`, `ANSI 256/16`, `NO_COLOR`). |
+| **Minimal-Chrome TUI** | 3-tier responsive `ratatui` layout (`Wide` / `Medium` / `Narrow`), Composer-First workflow, side-by-side Thread Drawer, Link Extractor (`u`), `zoxide` File Picker (`Ctrl+F`), Unified `Ctrl+K` Omni-Switcher, Cozy/Compact density (`Ctrl+D`), and a **Live-Preview Theme Picker (`Ctrl+T` / `T`)** across **14 built-in themes** (including Terminal Inherit `default`), custom `.toml` themes, `ANSI 256/16`, and `NO_COLOR`. |
 | **High-Res Terminal Images** | Native inline rendering for attachments & pasted `hostedContents` screenshots across **Kitty**, **iTerm2 (`OSC 1337`)**, **Sixel (`DCS q`)**, and **24-bit Half-Blocks (`▀`)** universal fallback with live zoom (`+`/`-`/`0`) and protocol switching (`p`). |
 | **Local SQLite FTS5 + IPC Daemon** | Bundled SQLite WAL + FTS5 cache (`cache.db`) with `@odata.nextLink` deep history cursors, offline hybrid search (`teams search`), and cached CLI reads via `teams daemon`. |
 | **4-in-1 Agent Interface** | One static binary (Windows, macOS, Linux **GLIBC 2.28 / AlmaLinux 8+**) delivers **TUI**, scriptable **CLI (`--json`)**, **Axum HTTP REST API (`teams serve`)**, and **stdio MCP server (`teams mcp`, 16 tools)**. |
@@ -81,7 +85,20 @@ Update a global npm install with `npm install -g @bitefoundry/teams@latest`. For
 | `o` / `H` | Chat | Load older message page (`o`) / deep history backfill (`H`) |
 | `/` / `Ctrl+N` / `Ctrl+P` | Global | Search local FTS5 cache / new chat / update Presence status |
 | `Ctrl+D` / `Ctrl+B` | Global | Toggle **Cozy / Compact** density / toggle left sidebar |
+| `Ctrl+T` / `T` | Global | **Live-Preview Theme Picker** (14 built-in + custom `.toml` themes, `/` filter, `Esc` revert) |
 | `Ctrl+,` / `?` / `Ctrl+Q` | Global | **Settings** / full help overlay / safe quit |
+
+### Themes & Customization
+
+Press `Ctrl+T` or `T` inside the TUI to browse **14 built-in themes** with live preview (`default` Terminal Inherit, `midnight-dark`, `obsidian-dark`, `daylight-light`, `warm-paper`, `catppuccin-mocha`, `catppuccin-latte`, `tokyo-night`, `gruvbox-dark`, `gruvbox-light`, `nord`, `dracula`, `everforest-dark`, `rose-pine`), plus `ANSI 256/16` and `NO_COLOR`.
+
+```bash
+# Override theme for a single session
+teams --theme catppuccin-mocha
+teams --theme default   # inherit terminal background & foreground
+```
+
+Drop custom `.toml` theme files into `~/.config/teams-cli/themes/*.toml` (or `~/.config/bitefoundry/themes/*.toml` to share across all BiteFoundry apps) — they appear automatically in the Theme Picker with a `[User]` badge.
 
 ---
 

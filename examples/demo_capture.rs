@@ -69,6 +69,36 @@ fn preview_dir() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("target").join("demo-previews").join("teams"))
 }
 
+fn is_light_mode() -> bool {
+    std::env::var("DEMO_THEME_MODE")
+        .map(|v| v.trim().eq_ignore_ascii_case("light"))
+        .unwrap_or(false)
+}
+
+fn theme_rgb(c: Color, fallback: [u8; 3]) -> [u8; 3] {
+    match c {
+        Color::Rgb(r, g, b) => [r, g, b],
+        Color::Indexed(idx) => {
+            let (r, g, b) = indexed_to_rgb(idx);
+            [r, g, b]
+        }
+        _ => fallback,
+    }
+}
+
+fn build_theme_picker_at(active_id: &str, preview_id: &str) -> bitefoundry_theme::ThemePickerState {
+    let catalog = bitefoundry_theme::discover_themes(&[]);
+    let mut picker = bitefoundry_theme::ThemePickerState::new(catalog, active_id);
+    if let Some(pos) = picker
+        .filtered
+        .iter()
+        .position(|&idx| picker.entries[idx].id == preview_id)
+    {
+        picker.selected = pos;
+    }
+    picker
+}
+
 fn color_to_json(c: Color) -> Value {
     match c {
         Color::Reset => Value::Null,
@@ -248,7 +278,28 @@ fn render_and_capture(
             let _ = ui::draw(f, app, ui);
         })
         .expect("ratatui draw failed");
-    capture_buffer(terminal.backend().buffer(), duration_ms, caption, key_badge)
+    let mut frame = capture_buffer(terminal.backend().buffer(), duration_ms, caption, key_badge);
+    let default_bg = if ui.theme.is_light {
+        [248, 250, 252]
+    } else {
+        [22, 25, 37]
+    };
+    let default_fg = if ui.theme.is_light {
+        [30, 36, 51]
+    } else {
+        [226, 230, 243]
+    };
+    if let Some(obj) = frame.as_object_mut() {
+        obj.insert(
+            "bg".into(),
+            json!(theme_rgb(ui.theme.bg_canvas, default_bg)),
+        );
+        obj.insert(
+            "fg".into(),
+            json!(theme_rgb(ui.theme.fg_primary, default_fg)),
+        );
+    }
+    frame
 }
 
 fn make_presence(user_id: &str, availability: &str, activity: &str) -> PresenceStatus {
@@ -545,8 +596,25 @@ async fn main() {
     // Isolate config dir so real local drafts/config paths never leak into the demo GIF.
     std::env::set_var("TEAMS_CONFIG_DIR", "~/.config/teams-cli");
 
+    let light_mode = is_light_mode();
+    let base_theme_id = if light_mode {
+        "daylight-light"
+    } else {
+        "midnight-dark"
+    };
+    let base_tokens = if light_mode {
+        bitefoundry_theme::daylight_light()
+    } else {
+        bitefoundry_theme::midnight_dark()
+    };
+
     let cfg = AppConfig {
-        theme: ThemePreset::Dark,
+        theme: if light_mode {
+            ThemePreset::Light
+        } else {
+            ThemePreset::Dark
+        },
+        theme_name: Some(base_theme_id.to_string()),
         density: DensityMode::Cozy,
         show_nav_rail: true,
         auto_thread_pane: true,
@@ -847,8 +915,12 @@ async fn main() {
     let thread = build_thread(&chan_key, channel_msgs[0].clone(), &today_str);
 
     let mut ui = UiState::from_config(&cfg);
-    ui.theme = Theme::midnight_dark();
-    ui.theme_preset = ThemePreset::Dark;
+    ui.theme = Theme::from_tokens(&base_tokens);
+    ui.theme_preset = if light_mode {
+        ThemePreset::Light
+    } else {
+        ThemePreset::Dark
+    };
     ui.density = DensityMode::Cozy;
     ui.show_nav_rail = true;
     ui.active_nav_tab = 0;
@@ -1022,23 +1094,84 @@ async fn main() {
     frames.push(render_and_capture(
         &mut app,
         &mut ui,
-        2200,
-        "Settings · themes (Midnight Dark / Daylight Light), density & image previews",
+        1800,
+        "Settings · 14 built-in themes, custom .toml themes, density & image previews",
         "Ctrl+,",
     ));
     ui.close_top_overlay();
+
+    // Frames 9–11: Live-Preview Theme Picker (`Ctrl+T` / `T`) cycling across themes live
+    let theme_steps: &[(&str, &str, &str)] = if light_mode {
+        &[
+            (
+                "daylight-light",
+                "Daylight Light",
+                "Ctrl+T · Daylight Light",
+            ),
+            (
+                "catppuccin-latte",
+                "Catppuccin Latte",
+                "↓ · Catppuccin Latte",
+            ),
+            ("gruvbox-light", "Gruvbox Light", "↓ · Gruvbox Light"),
+        ]
+    } else {
+        &[
+            (
+                "catppuccin-mocha",
+                "Catppuccin Mocha",
+                "Ctrl+T · Catppuccin Mocha",
+            ),
+            ("tokyo-night", "Tokyo Night", "↓ · Tokyo Night"),
+            ("gruvbox-dark", "Gruvbox Dark", "↓ · Gruvbox Dark"),
+        ]
+    };
+
+    for (theme_id, label, badge) in theme_steps {
+        let tokens = bitefoundry_theme::builtin_theme(theme_id).expect("builtin theme");
+        ui.theme = Theme::from_tokens(&tokens);
+        let picker = build_theme_picker_at(base_theme_id, theme_id);
+        ui.push_overlay(Overlay::ThemePicker(Box::new(picker)));
+        frames.push(render_and_capture(
+            &mut app,
+            &mut ui,
+            1000,
+            &format!("Live-Preview Theme Picker (Ctrl+T) · {label} (14 built-in + custom .toml)"),
+            badge,
+        ));
+        ui.close_top_overlay();
+    }
 
     app.sync_ctrl.request(SyncCommand::Shutdown);
 
     let spec = json!({
         "title": "teams — Acme Engineering",
-        "badge": "@bitefoundry/teams v0.1.0",
+        "badge": format!("@bitefoundry/teams v{}", env!("CARGO_PKG_VERSION")),
+        "mode": if light_mode { "light" } else { "dark" },
         "width": WIDTH,
         "height": HEIGHT,
-        "bg": [20, 22, 32],
-        "fg": [226, 230, 243],
+        "bg": theme_rgb(base_tokens.bg_canvas, if light_mode { [248, 250, 252] } else { [22, 25, 37] }),
+        "fg": theme_rgb(base_tokens.fg_primary, if light_mode { [30, 36, 51] } else { [226, 230, 243] }),
         "frames": frames,
     });
+
+    if let Some(out_json) = env_path("DEMO_FRAMES_OUT") {
+        if let Some(parent) = out_json.parent() {
+            std::fs::create_dir_all(parent).expect("create frames output dir");
+        }
+        std::fs::write(
+            &out_json,
+            serde_json::to_string(&spec).expect("serialize spec"),
+        )
+        .expect("write frames json");
+        println!(
+            "Wrote {} frames ({}) to {}",
+            frames.len(),
+            if light_mode { "light" } else { "dark" },
+            out_json.display()
+        );
+        return;
+    }
 
     let tmp_json = std::env::temp_dir().join("teams_demo_frames.json");
     std::fs::write(
