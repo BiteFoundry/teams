@@ -34,8 +34,11 @@
 ## Quick Start
 
 ```bash
-# 1. Install the native CLI via npm
-npm i -g @bitefoundry/teams
+# 1. Install the native binary (choose one — no Node.js required for brew/curl/PowerShell)
+brew install bitefoundry/tap/teams                          # macOS & Linux (Homebrew)
+curl -fsSL https://bitefoundry.dev/i | sh -s teams          # macOS & Linux (SHA256-verified)
+npm i -g @bitefoundry/teams                                 # Windows / macOS / Linux (npm)
+# Windows PowerShell (no Node): & ([scriptblock]::Create((irm https://bitefoundry.dev/w))) teams
 
 # 2. Sign in with the desktop application registered by your organization
 teams login --client-id YOUR_CLIENT_ID --tenant-id YOUR_TENANT_ID
@@ -43,6 +46,8 @@ teams login --client-id YOUR_CLIENT_ID --tenant-id YOUR_TENANT_ID
 # 3. Launch the interactive TUI
 teams
 ```
+
+Docs & MCP guide: [bitefoundry.dev/teams](https://bitefoundry.dev/teams)
 
 ```sh
 teams read "Release Room" --json
