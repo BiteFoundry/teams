@@ -3575,17 +3575,16 @@ mod tests {
         let mut cache = HashMap::new();
         cache.insert(
             cache_key,
-            RenderedTerminalImage {
-                width_px: 100,
-                height_px: 80,
-                cols: 20,
-                rows: 2,
-                format_label: "PNG".into(),
-                lines: vec![Line::from("▀▄▀▄"), Line::from("▄▀▄▀")],
-                protocol: img_preview::TerminalImageProtocol::Halfblock,
-                pixel_payload: None,
-                scroll_backing: None,
-            },
+            crate::ui::app::tests::make_test_rendered_image(
+                100,
+                80,
+                20,
+                2,
+                "PNG".into(),
+                vec![Line::from("▀▄▀▄"), Line::from("▄▀▄▀")],
+                img_preview::TerminalImageProtocol::Halfblock,
+                None,
+            ),
         );
 
         let view = ChatRender {

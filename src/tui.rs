@@ -857,7 +857,7 @@ fn draw_frame(
                             return None;
                         }
                         if crop.is_some() || rendered.cols > fit_w || rendered.rows > fit_h {
-                            if rendered.scroll_backing.is_some()
+                            if rendered.has_scroll_backing()
                                 || (rendered.cols <= fit_w
                                     && rendered.rows <= fit_h
                                     && rendered.pixel_payload.is_some())

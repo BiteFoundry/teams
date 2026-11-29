@@ -206,24 +206,54 @@ async fn optimistic_message_send_with_rollback() {
     app.sync_ctrl.request(SyncCommand::Shutdown);
 }
 
+#[allow(clippy::too_many_arguments)]
+pub(in crate::ui) fn make_test_rendered_image(
+    width_px: u32,
+    height_px: u32,
+    cols: u16,
+    rows: u16,
+    format_label: String,
+    lines: Vec<ratatui::text::Line<'static>>,
+    protocol: img_preview::TerminalImageProtocol,
+    pixel_payload: Option<String>,
+) -> RenderedTerminalImage {
+    let mut png = Vec::new();
+    image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(
+        1,
+        1,
+        image::Rgba([0, 0, 0, 255]),
+    ))
+    .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+    .expect("encode 1x1 test png");
+    let mut rendered = img_preview::render_halfblocks(&png, 1, 1).expect("render 1x1 test png");
+    rendered.width_px = width_px;
+    rendered.height_px = height_px;
+    rendered.cols = cols;
+    rendered.rows = rows;
+    rendered.format_label = format_label;
+    rendered.lines = lines;
+    rendered.protocol = protocol;
+    rendered.pixel_payload = pixel_payload;
+    rendered
+}
+
 fn make_sized_test_image(label_bytes: usize) -> RenderedTerminalImage {
-    RenderedTerminalImage {
-        width_px: 10,
-        height_px: 10,
-        cols: 20,
-        rows: 10,
-        format_label: "X".repeat(label_bytes),
-        lines: vec![],
-        protocol: img_preview::TerminalImageProtocol::Halfblock,
-        pixel_payload: None,
-        scroll_backing: None,
-    }
+    make_test_rendered_image(
+        10,
+        10,
+        20,
+        10,
+        "X".repeat(label_bytes),
+        vec![],
+        img_preview::TerminalImageProtocol::Halfblock,
+        None,
+    )
 }
 
 #[tokio::test]
 async fn image_cache_byte_budget_evicts_and_clear_resets_bytes() {
     let (mut app, _ui) = make_test_app();
-    let two_mib = 2 * 1024 * 1024 - 128;
+    let two_mib = 2 * 1024 * 1024 - std::mem::size_of::<RenderedTerminalImage>() - 128;
 
     for i in 0..5 {
         app.insert_image_cache(format!("msg:{i}:20x10"), make_sized_test_image(two_mib));

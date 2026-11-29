@@ -3072,7 +3072,7 @@ mod tests {
 
     #[tokio::test]
     async fn image_preview_cycle_protocol_dispatch_and_ui_draw_integration() {
-        use crate::img_preview::{RenderedTerminalImage, TerminalImageProtocol};
+        use crate::img_preview::TerminalImageProtocol;
         use ratatui::{backend::TestBackend, Terminal};
 
         let (mut app, mut ui) = test_app_and_ui();
@@ -3133,17 +3133,16 @@ mod tests {
         );
         app.insert_image_cache(
             key.clone(),
-            RenderedTerminalImage {
-                width_px: 100,
-                height_px: 80,
-                cols: 20,
-                rows: 8,
-                format_label: "PNG".to_string(),
-                lines: Vec::new(),
-                protocol: expected_next,
-                pixel_payload: Some("PIXEL_PAYLOAD".to_string()),
-                scroll_backing: None,
-            },
+            crate::ui::app::tests::make_test_rendered_image(
+                100,
+                80,
+                20,
+                8,
+                "PNG".to_string(),
+                Vec::new(),
+                expected_next,
+                Some("PIXEL_PAYLOAD".to_string()),
+            ),
         );
         let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
         terminal

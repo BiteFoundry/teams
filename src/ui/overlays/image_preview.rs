@@ -715,17 +715,16 @@ mod tests {
         );
         app.insert_image_cache(
             cache_key.clone(),
-            img_preview::RenderedTerminalImage {
-                width_px: 320,
-                height_px: 200,
-                cols: 40,
-                rows: 12,
-                format_label: "PNG".to_string(),
-                lines: Vec::new(),
-                protocol: proto,
-                pixel_payload: Some("\x1bPq#0;2;100;0;0#0!\x1b\\".to_string()),
-                scroll_backing: None,
-            },
+            crate::ui::app::tests::make_test_rendered_image(
+                320,
+                200,
+                40,
+                12,
+                "PNG".to_string(),
+                Vec::new(),
+                proto,
+                Some("\x1bPq#0;2;100;0;0#0!\x1b\\".to_string()),
+            ),
         );
 
         let mut terminal = Terminal::new(TestBackend::new(area.width, area.height)).unwrap();

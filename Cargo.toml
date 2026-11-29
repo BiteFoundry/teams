@@ -28,7 +28,7 @@ path = "src/main.rs"
 [features]
 default = ["html-js", "svg-graphics", "desktop-notify"]
 html-js = ["bitefoundry-html/js"]
-svg-graphics = ["bitefoundry-html/graphics"]
+svg-graphics = ["bitefoundry-html/graphics", "bitefoundry-media/svg-graphics"]
 desktop-notify = ["dep:notify-rust"]
 
 [dependencies]
@@ -37,6 +37,7 @@ arboard = { version = "3", features = ["image-data"] }
 axum = "0.8"
 base64 = "0.22"
 bitefoundry-html = { git = "https://github.com/BiteFoundry/bitefoundry-html", rev = "72273560cd5b689e66d37c81fc957e422855842d", default-features = false, features = ["serve"] }
+bitefoundry-media = { git = "https://github.com/BiteFoundry/bitefoundry-media", rev = "c76a11156aa0ea961c3b003aa27f08527b9a9cd0", default-features = false, features = ["serde"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
 clap = { version = "4", features = ["derive"] }
 crossterm = "0.28"
