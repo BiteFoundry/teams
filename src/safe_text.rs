@@ -65,6 +65,35 @@ pub fn sanitize_terminal_inline(input: &str) -> Cow<'_, str> {
     sanitize_impl(input, true)
 }
 
+/// True for the only link kinds the TUI will hand to the OS: `http`, `https` and `mailto`
+/// with a non-empty target. Shared by the link extractor and the `OpenUrl` sink.
+pub(crate) fn is_openable_url(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    // The literal prefix is checked as well as the parsed scheme: URL parsing drops
+    // embedded tabs/newlines, and the raw string is what the OS opener receives.
+    let Some(scheme) = ["https", "http", "mailto"]
+        .into_iter()
+        .find(|s| lower.strip_prefix(s).is_some_and(|rest| rest.starts_with(':')))
+    else {
+        return false;
+    };
+    if trimmed.chars().any(char::is_control) {
+        return false;
+    }
+    let Ok(parsed) = url::Url::parse(trimmed) else {
+        return false;
+    };
+    if parsed.scheme() != scheme {
+        return false;
+    }
+    match scheme {
+        "mailto" => !parsed.path().trim().is_empty(),
+        _ => lower[scheme.len()..].starts_with("://")
+            && parsed.host_str().is_some_and(|h| !h.is_empty()),
+    }
+}
+
 fn sanitize_impl(input: &str, inline: bool) -> Cow<'_, str> {
     if !input.chars().any(|ch| needs_sanitization(ch, inline)) {
         return Cow::Borrowed(input);

@@ -14,8 +14,9 @@ use scraper::{Html, Selector};
 use crate::{
     models::{MessageItem, RichBlock},
     parser,
+    safe_text::is_openable_url,
     ui::{
-        action::{is_openable_url, Action},
+        action::Action,
         app::UiState,
         hitmap::{HitMap, HitTarget},
         overlays::{centered_rect, OverlayOutcome},

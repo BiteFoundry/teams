@@ -1,6 +1,6 @@
 //! Center main conversation view & shared rich message renderer.
 //!
-//! Pure line builders (`ChatRender`, `build_lines_with_hyperlinks`, `render_message_item`)
+//! Pure line builders (`ChatRender`, `build_lines_with_hyperlinks`, `render_message_item_with_ctx`)
 //! are decoupled from `GraphClient` / `Storage` so they can be unit tested directly.
 
 use std::cell::RefCell;
@@ -1164,67 +1164,6 @@ pub(crate) struct MessageRenderCtx<'a> {
 }
 
 /// Renders a single `MessageItem` into `RenderedLine`s. Shared by `chat_view` and `thread_view`.
-#[allow(clippy::too_many_arguments)]
-pub fn render_message_item(
-    out: &mut Vec<RenderedLine>,
-    msg: &MessageItem,
-    msg_index: usize,
-    scope: MessageScope,
-    is_channel: bool,
-    selected: bool,
-    theme: &Theme,
-    width: usize,
-    hyperlinks: bool,
-) {
-    render_message_item_with_thumbs(
-        out,
-        msg,
-        msg_index,
-        scope,
-        is_channel,
-        selected,
-        theme,
-        width,
-        hyperlinks,
-        None,
-        (0, 0),
-    );
-}
-
-#[allow(clippy::too_many_arguments)]
-pub fn render_message_item_with_thumbs(
-    out: &mut Vec<RenderedLine>,
-    msg: &MessageItem,
-    msg_index: usize,
-    scope: MessageScope,
-    is_channel: bool,
-    selected: bool,
-    theme: &Theme,
-    width: usize,
-    _hyperlinks: bool,
-    image_cache: Option<&HashMap<String, RenderedTerminalImage>>,
-    thumb_dims: (u16, u16),
-) {
-    let ctx = MessageRenderCtx {
-        scope,
-        is_channel,
-        density: DensityMode::Cozy,
-        is_grouped: false,
-        selected,
-        theme,
-        width,
-        my_user_id: "",
-        my_display_name: None,
-        presences: None,
-        my_presence: None,
-        image_cache,
-        thumb_dims,
-        cell_px: img_preview::TerminalGraphicsCaps::default().cell_px,
-        show_hrefs: false,
-    };
-    render_message_item_with_ctx(out, msg, msg_index, &ctx);
-}
-
 pub(crate) fn render_message_item_with_ctx(
     out: &mut Vec<RenderedLine>,
     msg: &MessageItem,

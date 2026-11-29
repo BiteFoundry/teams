@@ -296,30 +296,6 @@ impl AppState {
         self.thread_gen = self.thread_gen.wrapping_add(1);
     }
 
-    pub fn message_at_mut(
-        &mut self,
-        scope: MessageScope,
-        msg_index: usize,
-    ) -> Option<&mut MessageItem> {
-        match scope {
-            MessageScope::Chat => {
-                self.bump_messages_gen();
-                self.messages.get_mut(msg_index)
-            }
-            MessageScope::ThreadRoot => {
-                self.bump_thread_gen();
-                self.active_thread.as_mut().map(|t| &mut t.root)
-            }
-            MessageScope::ThreadReply => {
-                self.bump_thread_gen();
-                self.active_thread
-                    .as_mut()
-                    .and_then(|t| t.replies.get_mut(msg_index))
-            }
-        }
-    }
-
-
     pub fn unread_chat_count(&self) -> i32 {
         self.conversations
             .iter()

@@ -12,7 +12,7 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use tokio::io::AsyncWriteExt;
 
 use super::GraphClient;
-use crate::models::{AttachmentInfo, MentionInfo, MessageItem, ReactionSummary};
+use crate::models::{AttachmentInfo, MentionInfo, MessageItem, ReactionSummary, UserProfile};
 
 const MAX_BATCH_SIZE: usize = 20;
 const MAX_THROTTLE_RETRIES: usize = 3;
@@ -191,6 +191,16 @@ impl GraphClient {
         self.resolve_my_user_id_inner().await
     }
 
+    pub async fn get_me(&self) -> Result<UserProfile> {
+        let user: GraphUser = self
+            .get_json("/me?$select=id,displayName,mail,userPrincipalName")
+            .await?;
+        if !user.id.trim().is_empty() {
+            let _ = self.cached_my_user_id.set(user.id.clone());
+        }
+        Ok(user.into())
+    }
+
     pub async fn get_json<T: DeserializeOwned>(&self, path_or_url: &str) -> Result<T> {
         let url = self.resolve_url(path_or_url);
         let resp = self
@@ -284,18 +294,6 @@ impl GraphClient {
         Ok(())
     }
 
-    pub async fn delete_req(&self, path_or_url: &str) -> Result<()> {
-        let url = self.resolve_url(path_or_url);
-        self.execute_with_retry(
-            Method::DELETE,
-            &url,
-            RequestBody::Empty,
-            ExecuteOptions::standard(RetryClass::Idempotent),
-        )
-        .await?;
-        Ok(())
-    }
-
     pub async fn put_bytes<T: DeserializeOwned>(
         &self,
         path_or_url: &str,
@@ -357,20 +355,6 @@ impl GraphClient {
             serde_json::from_str(&text).unwrap_or(serde_json::Value::Null)
         };
         Ok((status, val))
-    }
-
-    pub async fn get_bytes(&self, path_or_url: &str) -> Result<Vec<u8>> {
-        let url = self.resolve_url(path_or_url);
-        let resp = self
-            .execute_with_retry(
-                Method::GET,
-                &url,
-                RequestBody::Empty,
-                ExecuteOptions::media(true),
-            )
-            .await?;
-        let bytes = resp.bytes().await.context("Failed to read Graph binary response")?;
-        Ok(bytes.to_vec())
     }
 
     pub(crate) async fn get_bytes_with_limit(
@@ -458,62 +442,6 @@ impl GraphClient {
         Ok(total_written)
     }
 
-    pub async fn get_text(&self, path_or_url: &str) -> Result<String> {
-        let url = self.resolve_url(path_or_url);
-        let resp = self
-            .execute_with_retry(
-                Method::GET,
-                &url,
-                RequestBody::Empty,
-                ExecuteOptions::standard(RetryClass::Idempotent),
-            )
-            .await?;
-        resp.text().await.context("Failed to read Graph text response")
-    }
-
-    pub async fn post_bytes_json<T: DeserializeOwned>(
-        &self,
-        path_or_url: &str,
-        bytes: Vec<u8>,
-        content_type: &str,
-    ) -> Result<T> {
-        let url = self.resolve_url(path_or_url);
-        let resp = self
-            .execute_with_retry(
-                Method::POST,
-                &url,
-                RequestBody::Bytes {
-                    data: Arc::from(bytes),
-                    content_type: Some(content_type.to_string()),
-                },
-                ExecuteOptions::standard(RetryClass::NonIdempotent),
-            )
-            .await?;
-        let resp_bytes = resp.bytes().await.context("Failed to read Graph POST response body")?;
-        serde_json::from_slice(&resp_bytes)
-            .with_context(|| format!("Failed to deserialize Graph POST JSON ({url})"))
-    }
-
-    pub async fn patch_bytes_empty(
-        &self,
-        path_or_url: &str,
-        bytes: Vec<u8>,
-        content_type: &str,
-    ) -> Result<()> {
-        let url = self.resolve_url(path_or_url);
-        self.execute_with_retry(
-            Method::PATCH,
-            &url,
-            RequestBody::Bytes {
-                data: Arc::from(bytes),
-                content_type: Some(content_type.to_string()),
-            },
-            ExecuteOptions::standard(RetryClass::Idempotent),
-        )
-        .await?;
-        Ok(())
-    }
-
     /// Executes `POST /$batch` in chunks of up to 20 sub-requests.
     pub async fn batch(&self, requests: &[BatchSubRequest]) -> Result<Vec<BatchSubResponse>> {
         if requests.is_empty() {
@@ -585,7 +513,7 @@ impl GraphClient {
         // One central origin check for every helper, including `@odata.nextLink` values
         // taken from responses or from the SQLite cursor table: the Graph token only ever
         // goes to the configured Graph host (or the hosts `should_send_bearer` allows).
-        if use_bearer && !super::media::should_send_bearer(&self.config.graph_base_url, url) {
+        if use_bearer && !should_send_bearer(&self.config.graph_base_url, url) {
             let host = url::Url::parse(url)
                 .ok()
                 .and_then(|u| u.host_str().map(str::to_string))
@@ -716,9 +644,79 @@ fn format_graph_error(status: StatusCode, body: &str) -> String {
     }
 }
 
+pub(crate) fn should_send_bearer(graph_base_url: &str, target_url: &str) -> bool {
+    let trimmed = target_url.trim();
+    if trimmed.starts_with('/') && !trimmed.starts_with("//") {
+        return true;
+    }
+    if !trimmed.starts_with("http://") && !trimmed.starts_with("https://") {
+        return !trimmed.starts_with("//") && !trimmed.contains("://") && !trimmed.is_empty();
+    }
+    let Ok(target) = url::Url::parse(trimmed) else {
+        return false;
+    };
+    let Some(target_host) = target.host_str() else {
+        return false;
+    };
+    if let Ok(base) = url::Url::parse(graph_base_url.trim()) {
+        if let Some(base_host) = base.host_str() {
+            if target.scheme() == base.scheme()
+                && target.port_or_known_default() == base.port_or_known_default()
+            {
+                if target_host.eq_ignore_ascii_case(base_host) {
+                    return true;
+                }
+                let is_loopback = |h: &str| {
+                    h.eq_ignore_ascii_case("127.0.0.1") || h.eq_ignore_ascii_case("localhost")
+                };
+                if is_loopback(base_host) && is_loopback(target_host) {
+                    return true;
+                }
+            }
+        }
+    }
+    if target.scheme() == "https" {
+        let lower = target_host.to_ascii_lowercase();
+        if lower == "microsoft.com" || lower.ends_with(".microsoft.com") {
+            return true;
+        }
+    }
+    false
+}
+
 // ---------------------------------------------------------------------------
 // Shared Graph Wire DTOs & Message Normalization
 // ---------------------------------------------------------------------------
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct GraphUser {
+    pub id: String,
+    #[serde(rename = "displayName", default)]
+    pub display_name: Option<String>,
+    #[serde(default)]
+    pub mail: Option<String>,
+    #[serde(rename = "userPrincipalName", default)]
+    pub user_principal_name: Option<String>,
+}
+
+impl From<GraphUser> for UserProfile {
+    fn from(u: GraphUser) -> Self {
+        let fallback_name = u
+            .user_principal_name
+            .clone()
+            .or_else(|| u.mail.clone())
+            .unwrap_or_else(|| u.id.clone());
+        Self {
+            id: u.id,
+            display_name: u
+                .display_name
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or(fallback_name),
+            mail: u.mail,
+            user_principal_name: u.user_principal_name,
+        }
+    }
+}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 pub(crate) struct GraphIdentity {
@@ -1757,5 +1755,45 @@ mod tests {
         let expected: Vec<String> = (0..25).map(|i| i.to_string()).collect();
         assert_eq!(ids, expected, "chunk response ordering must be preserved");
         server.abort();
+    }
+
+    #[test]
+    fn test_should_send_bearer_origin_guard() {
+        let base = "https://graph.microsoft.com/v1.0";
+        assert!(should_send_bearer(base, "/me/drive/items/1/content"));
+        assert!(should_send_bearer(
+            base,
+            "/chats/c1/messages/m1/hostedContents/1/$value"
+        ));
+        assert!(should_send_bearer(
+            base,
+            "https://graph.microsoft.com/v1.0/shares/123"
+        ));
+        assert!(should_send_bearer(base, "https://cdn.microsoft.com/file.bin"));
+        assert!(!should_send_bearer(base, "https://evil.example.com/steal"));
+        assert!(!should_send_bearer(base, "https://evil.example.com/x.png"));
+        assert!(!should_send_bearer(base, "//evil.example.com/x.png"));
+        assert!(!should_send_bearer(
+            base,
+            "https://contoso.sharepoint.com/sites/a/doc.pdf"
+        ));
+        assert!(!should_send_bearer(
+            base,
+            "http://graph.microsoft.com/v1.0/me"
+        ));
+
+        let mock_base = "http://127.0.0.1:4567/v1.0";
+        assert!(should_send_bearer(
+            mock_base,
+            "http://127.0.0.1:4567/files/a.bin"
+        ));
+        assert!(should_send_bearer(
+            mock_base,
+            "http://localhost:4567/files/a.bin"
+        ));
+        assert!(!should_send_bearer(
+            mock_base,
+            "http://127.0.0.1:9999/files/a.bin"
+        ));
     }
 }

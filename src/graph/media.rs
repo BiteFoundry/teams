@@ -9,7 +9,7 @@ use serde::Deserialize;
 use tokio::io::AsyncReadExt;
 use uuid::Uuid;
 
-use super::GraphClient;
+use super::{client::should_send_bearer, GraphClient};
 use crate::models::{
     AttachmentInfo, ConversationTarget, DownloadedFile, MessageItem, OutgoingMessage,
     UploadedReferenceAttachment,
@@ -527,46 +527,6 @@ pub(crate) fn channel_upload_content_path(
     )
 }
 
-pub(crate) fn should_send_bearer(graph_base_url: &str, target_url: &str) -> bool {
-    let trimmed = target_url.trim();
-    if trimmed.starts_with('/') && !trimmed.starts_with("//") {
-        return true;
-    }
-    if !trimmed.starts_with("http://") && !trimmed.starts_with("https://") {
-        return !trimmed.starts_with("//") && !trimmed.contains("://") && !trimmed.is_empty();
-    }
-    let Ok(target) = url::Url::parse(trimmed) else {
-        return false;
-    };
-    let Some(target_host) = target.host_str() else {
-        return false;
-    };
-    if let Ok(base) = url::Url::parse(graph_base_url.trim()) {
-        if let Some(base_host) = base.host_str() {
-            if target.scheme() == base.scheme()
-                && target.port_or_known_default() == base.port_or_known_default()
-            {
-                if target_host.eq_ignore_ascii_case(base_host) {
-                    return true;
-                }
-                let is_loopback = |h: &str| {
-                    h.eq_ignore_ascii_case("127.0.0.1") || h.eq_ignore_ascii_case("localhost")
-                };
-                if is_loopback(base_host) && is_loopback(target_host) {
-                    return true;
-                }
-            }
-        }
-    }
-    if target.scheme() == "https" {
-        let lower = target_host.to_ascii_lowercase();
-        if lower == "microsoft.com" || lower.ends_with(".microsoft.com") {
-            return true;
-        }
-    }
-    false
-}
-
 fn is_auth_or_forbidden_error(err: &anyhow::Error) -> bool {
     let msg = err.to_string();
     let detail = msg
@@ -884,28 +844,6 @@ mod tests {
             chat_upload_content_path("a b.txt"),
             "/me/drive/root:/Microsoft%20Teams%20Chat%20Files/a%20b.txt:/content?@microsoft.graph.conflictBehavior=rename"
         );
-    }
-
-    #[test]
-    fn test_should_send_bearer_origin_guard() {
-        let base = "https://graph.microsoft.com/v1.0";
-        assert!(should_send_bearer(base, "/me/drive/items/1/content"));
-        assert!(should_send_bearer(
-            base,
-            "/chats/c1/messages/m1/hostedContents/1/$value"
-        ));
-        assert!(should_send_bearer(base, "https://graph.microsoft.com/v1.0/shares/123"));
-        assert!(should_send_bearer(base, "https://cdn.microsoft.com/file.bin"));
-        assert!(!should_send_bearer(base, "https://evil.example.com/steal"));
-        assert!(!should_send_bearer(base, "https://evil.example.com/x.png"));
-        assert!(!should_send_bearer(base, "//evil.example.com/x.png"));
-        assert!(!should_send_bearer(base, "https://contoso.sharepoint.com/sites/a/doc.pdf"));
-        assert!(!should_send_bearer(base, "http://graph.microsoft.com/v1.0/me"));
-
-        let mock_base = "http://127.0.0.1:4567/v1.0";
-        assert!(should_send_bearer(mock_base, "http://127.0.0.1:4567/files/a.bin"));
-        assert!(should_send_bearer(mock_base, "http://localhost:4567/files/a.bin"));
-        assert!(!should_send_bearer(mock_base, "http://127.0.0.1:9999/files/a.bin"));
     }
 
     #[tokio::test]
