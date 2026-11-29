@@ -2,7 +2,24 @@
 //!
 //! Rebuilt every frame; later registrations (drawn on top) win on overlap.
 
+use bitefoundry_tui_mouse::ScrollbarGeom;
 use ratatui::layout::{Position, Rect};
+
+/// Vertical pane divider identifiers for drag-to-resize.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DividerId {
+    Nav,
+    Thread,
+}
+
+/// Scrollbar track identifiers for click / thumb-drag scrolling.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScrollId {
+    Nav,
+    Chat,
+    Thread,
+    ImagePreview,
+}
 
 /// Toolbar & header button identifiers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -23,6 +40,12 @@ pub enum ButtonId {
     NarrowChat,
     NarrowThread,
     ImagePreview,
+    ImagePrev,
+    ImageNext,
+    ImageZoomOut,
+    ImageZoomIn,
+    ImageFit,
+    ImageProtocol,
     HtmlPreview,
     HtmlToggleRaw,
     HtmlOpenBrowser,
@@ -94,12 +117,20 @@ pub enum HitTarget {
     Composer,
     /// Thread-anchored composer body area (in Wide layout when thread drawer is open).
     ThreadComposer,
+    /// Full-frame backdrop behind the topmost overlay (consumes clicks outside modal; zero bleed-through).
+    OverlayBackdrop,
     /// Modal / overlay outer frame (prevents clicks inside modal padding from closing the modal).
     OverlayBody,
+    /// Filter input bar inside the Theme Picker modal.
+    ThemePickerFilter,
     /// Item inside the top overlay.
     OverlayItem { index: usize },
     /// Candidate row inside the `@mention` autocomplete popup.
     MentionCandidate(usize),
+    /// Draggable vertical pane divider (`│`).
+    PaneDivider(DividerId),
+    /// Clickable / draggable vertical scrollbar track.
+    Scrollbar { id: ScrollId, geom: ScrollbarGeom },
 }
 
 #[derive(Debug, Clone, Default)]

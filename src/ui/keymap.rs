@@ -383,6 +383,8 @@ impl Keymap {
             Action::OpenOverlay(OverlayKind::ThemePicker),
         );
         map.bind(any, Char('b'), M::CONTROL, Action::ToggleNavRail);
+        map.bind(any, Char('m'), M::ALT, Action::ToggleMouseCapture);
+        map.bind(any, Char('M'), M::ALT, Action::ToggleMouseCapture);
         map.bind(any, Char('s'), M::CONTROL, Action::ToggleSubject);
         map.bind(any, Up, M::CONTROL, Action::ScrollUp);
         map.bind(any, Down, M::CONTROL, Action::ScrollDown);

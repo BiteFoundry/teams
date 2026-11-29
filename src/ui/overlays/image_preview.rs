@@ -3,6 +3,7 @@
 //! tall-image viewport scrolling (`j`/`k`/`↑`/`↓`/`PgUp`/`PgDn`/wheel + `Scrollbar`),
 //! zoom (`+`/`-`/`0`), protocol cycle (`p`), download (`d`), and close (`Esc`/`q`/`v`/`[✕ Esc]`).
 
+use bitefoundry_tui_mouse::ScrollbarGeom;
 use ratatui::{
     layout::Rect,
     style::Style,
@@ -21,7 +22,7 @@ use crate::{
     ui::{
         action::Action,
         app::{AppState, PendingPixelGraphic, UiState},
-        hitmap::{ButtonId, HitMap, HitTarget},
+        hitmap::{ButtonId, HitMap, HitTarget, ScrollId},
         overlays::{centered_rect, OverlayOutcome},
     },
 };
@@ -482,6 +483,17 @@ impl ImagePreviewOverlay {
                     .thumb_style(Style::default().fg(theme.accent))
                     .track_style(theme.muted_style());
                 frame.render_stateful_widget(scrollbar, sb_area, &mut sb_state);
+                let geom =
+                    ScrollbarGeom::new(sb_area, total_rows as usize, avail_h as usize, sy as usize);
+                if geom.is_scrollable() {
+                    hitmap.add(
+                        sb_area,
+                        HitTarget::Scrollbar {
+                            id: ScrollId::ImagePreview,
+                            geom,
+                        },
+                    );
+                }
             }
         } else if let Some(err) = err_opt {
             frame.render_widget(
@@ -498,16 +510,57 @@ impl ImagePreviewOverlay {
             );
         }
 
-        let footer =
-            " ↑↓/j/k/Wheel: Scroll   [/]: Prev/Next   +/- (0): Zoom   p: Protocol   d: Save   Esc/q/v: Close ";
-        frame.render_widget(
-            Paragraph::new(Span::styled(
-                crate::ui::chrome::truncate_width(footer, footer_area.width as usize),
-                theme.muted_style(),
-            )),
-            footer_area,
-        );
+        draw_image_toolbar(frame, footer_area, ui, hitmap);
     }
+}
+
+fn draw_image_toolbar(frame: &mut Frame, area: Rect, ui: &UiState, hitmap: &mut HitMap) {
+    if area.width == 0 || area.height == 0 {
+        return;
+    }
+    let theme = &ui.theme;
+    let pills: [(&str, ButtonId); 6] = [
+        ("[←]", ButtonId::ImagePrev),
+        ("[→]", ButtonId::ImageNext),
+        ("[-]", ButtonId::ImageZoomOut),
+        ("[+]", ButtonId::ImageZoomIn),
+        ("[Fit]", ButtonId::ImageFit),
+        ("[Protocol]", ButtonId::ImageProtocol),
+    ];
+    let pill_style = if theme.no_color {
+        Style::default()
+    } else {
+        Style::default().fg(theme.accent).bg(theme.bg_elevated)
+    };
+    let mut spans: Vec<Span<'static>> = Vec::new();
+    let mut x = area.x;
+    if area.width >= 1 {
+        spans.push(Span::raw(" "));
+        x = x.saturating_add(1);
+    }
+    for (idx, (label, btn_id)) in pills.iter().enumerate() {
+        let gap: u16 = if idx == 0 { 0 } else { 1 };
+        let w = label.width() as u16;
+        if x.saturating_add(gap).saturating_add(w) > area.right() {
+            break;
+        }
+        if gap > 0 {
+            spans.push(Span::raw(" "));
+            x = x.saturating_add(gap);
+        }
+        spans.push(Span::styled((*label).to_string(), pill_style));
+        hitmap.add_line(x, area.y, w, HitTarget::Button(*btn_id));
+        x = x.saturating_add(w);
+    }
+    let rem = area.right().saturating_sub(x) as usize;
+    if rem > 4 {
+        let hint = "  ↑↓/Wheel: Scroll · d: Save · Esc/q/v: Close ";
+        spans.push(Span::styled(
+            crate::ui::chrome::truncate_width(hint, rem),
+            theme.muted_style(),
+        ));
+    }
+    frame.render_widget(Paragraph::new(Line::from(spans)), area);
 }
 
 #[cfg(test)]

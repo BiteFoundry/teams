@@ -220,6 +220,36 @@ pub(super) fn copy_to_clipboard(text: &str, ui: &mut UiState) {
     }
 }
 
+/// Copies drag-selected text to both the system clipboard (`arboard`) and OSC 52
+/// (via `bitefoundry_tui_mouse::encode_osc52` / `encode_osc52_tmux`), then shows
+/// a `"Copied selection (N chars)"` toast.
+pub(super) fn copy_selection_to_clipboard(text: &str, ui: &mut UiState) {
+    if text.is_empty() {
+        return;
+    }
+    let _ = with_clipboard(|cb| cb.set_text(text.to_string()));
+    #[cfg(target_os = "linux")]
+    {
+        let _ = linux_cli_copy_clipboard(text);
+    }
+    let seq = if has_nonempty_env("TMUX") {
+        bitefoundry_tui_mouse::encode_osc52_tmux(text)
+    } else {
+        bitefoundry_tui_mouse::encode_osc52(text)
+    };
+    #[cfg(not(test))]
+    {
+        use std::io::Write;
+        let mut stdout = std::io::stdout().lock();
+        let _ = stdout.write_all(seq.as_bytes());
+        let _ = stdout.flush();
+    }
+    #[cfg(test)]
+    let _ = seq;
+    let chars = text.chars().count();
+    ui.info(format!("Copied selection ({chars} chars)"));
+}
+
 fn paste_text_into_ui(text: String, app: &mut AppState, ui: &mut UiState) {
     if !ui.overlays.is_empty() {
         dispatch(Action::Paste(text), app, ui);

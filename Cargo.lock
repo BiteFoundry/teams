@@ -414,13 +414,22 @@ dependencies = [
 
 [[package]]
 name = "bitefoundry-theme"
-version = "0.2.0"
-source = "git+https://github.com/BiteFoundry/bitefoundry-theme?rev=e59701ae0b17162823a1a45757f5460a56ac796d#e59701ae0b17162823a1a45757f5460a56ac796d"
+version = "0.2.1"
+source = "git+https://github.com/BiteFoundry/bitefoundry-theme?rev=347e244d2fa1267166b473b1e7a1024ef822d3f1#347e244d2fa1267166b473b1e7a1024ef822d3f1"
 dependencies = [
  "dirs",
  "ratatui",
  "serde",
  "toml",
+]
+
+[[package]]
+name = "bitefoundry-tui-mouse"
+version = "0.1.0"
+source = "git+https://github.com/BiteFoundry/bitefoundry-tui-mouse?rev=3e3f6f013028dfebc5976e28022dc35e521cd0e4#3e3f6f013028dfebc5976e28022dc35e521cd0e4"
+dependencies = [
+ "ratatui",
+ "unicode-width 0.2.0",
 ]
 
 [[package]]
@@ -3529,6 +3538,7 @@ dependencies = [
  "bitefoundry-media",
  "bitefoundry-runtime",
  "bitefoundry-theme",
+ "bitefoundry-tui-mouse",
  "chrono",
  "clap",
  "crossterm",

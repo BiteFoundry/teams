@@ -1,5 +1,6 @@
 //! Top-level 3-tier responsive layout and frame rendering pipeline.
 
+use bitefoundry_tui_mouse::{divider_hit_rect, render_selection_highlight, ScrollbarGeom};
 use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
     style::{Modifier, Style},
@@ -14,7 +15,7 @@ use super::{
     chat_view,
     chrome::truncate_width,
     composer,
-    hitmap::{ButtonId, HitMap, HitTarget},
+    hitmap::{ButtonId, DividerId, HitMap, HitTarget, ScrollId},
     nav_pane, overlays, thread_view,
     toast::ToastKind,
 };
@@ -78,11 +79,38 @@ pub fn compute_layout_with_options(
     area: Rect,
     show_nav_rail: bool,
     thread_open: bool,
+    auto_thread_pane: bool,
+    narrow_pane: NarrowPane,
+    composer_height: u16,
+    show_composer: bool,
+    show_top_bar: bool,
+) -> LayoutPlan {
+    compute_layout_with_widths(
+        area,
+        show_nav_rail,
+        thread_open,
+        auto_thread_pane,
+        narrow_pane,
+        composer_height,
+        show_composer,
+        show_top_bar,
+        None,
+        None,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn compute_layout_with_widths(
+    area: Rect,
+    show_nav_rail: bool,
+    thread_open: bool,
     _auto_thread_pane: bool,
     narrow_pane: NarrowPane,
     composer_height: u16,
     show_composer: bool,
     _show_top_bar: bool,
+    nav_width_override: Option<u16>,
+    thread_width_override: Option<u16>,
 ) -> LayoutPlan {
     let mode = layout_mode(area.width);
     let rows = Layout::default()
@@ -100,11 +128,22 @@ pub fn compute_layout_with_options(
 
     match mode {
         LayoutMode::Wide => {
-            let nav_w = if show_nav_rail { 28u16 } else { 0 };
+            let nav_w = if show_nav_rail {
+                match nav_width_override {
+                    Some(w) => w.clamp(16, (body.width / 2).max(16)),
+                    None => 28u16,
+                }
+            } else {
+                0
+            };
             let nav_sep_w = if nav_w > 0 { 1u16 } else { 0 };
             let avail_after_nav = body.width.saturating_sub(nav_w + nav_sep_w);
             let thread_w = if thread_open {
-                (avail_after_nav * 40 / 100).clamp(38, 52)
+                let default_w = (avail_after_nav * 40 / 100).clamp(38, 52);
+                match thread_width_override {
+                    Some(w) => w.clamp(24, avail_after_nav.saturating_sub(24).max(24)),
+                    None => default_w,
+                }
             } else {
                 0
             };
@@ -145,10 +184,10 @@ pub fn compute_layout_with_options(
         }
         LayoutMode::Medium => {
             let nav_w = if show_nav_rail {
-                if area.width >= 100 {
-                    26u16
-                } else {
-                    24u16
+                let default_w = if area.width >= 100 { 26u16 } else { 24u16 };
+                match nav_width_override {
+                    Some(w) => w.clamp(16, (body.width / 2).max(16)),
+                    None => default_w,
                 }
             } else {
                 0
@@ -288,7 +327,7 @@ pub fn draw(frame: &mut Frame, app: &mut AppState, ui: &mut UiState) -> Option<(
         && app.active_target.as_ref().is_some_and(|t| t.is_channel())
         && !(thread_open && ui.composer_target_thread);
     let comp_h = ui.composer.desired_height(show_subject, ui.inline_images);
-    let plan = compute_layout_with_options(
+    let plan = compute_layout_with_widths(
         area,
         ui.show_nav_rail,
         thread_open,
@@ -297,6 +336,8 @@ pub fn draw(frame: &mut Frame, app: &mut AppState, ui: &mut UiState) -> Option<(
         comp_h,
         true,
         false,
+        ui.nav_width_override,
+        ui.thread_width_override,
     );
 
     let mut hitmap = std::mem::take(&mut ui.hitmap);
@@ -382,11 +423,12 @@ pub fn draw(frame: &mut Frame, app: &mut AppState, ui: &mut UiState) -> Option<(
         }
     }
 
-    // 1-cell vertical hairline separators between adjacent panes
+    // 1-cell vertical hairline separators between adjacent panes (with 3-cell drag hit targets)
     if let Some(nav_r) = plan.nav {
         if let Some(right_r) = plan.chat.or(plan.thread) {
             let sep_x = nav_r.right();
             if sep_x < right_r.x && sep_x < area.right() {
+                let hit = divider_hit_rect(sep_x, nav_r.y, nav_r.height, 1);
                 let sep_focused = match ui.focus() {
                     Focus::Nav => true,
                     Focus::Chat => plan.chat.is_some(),
@@ -394,12 +436,16 @@ pub fn draw(frame: &mut Frame, app: &mut AppState, ui: &mut UiState) -> Option<(
                     Focus::Composer => !thread_anchored_composer,
                     Focus::Overlay => false,
                 };
-                let sep_style = if sep_focused {
+                let sep_active = sep_focused
+                    || ui.divider_drag.active_id() == Some(DividerId::Nav)
+                    || ui.hover.is_hovered(hit);
+                let sep_style = if sep_active {
                     ui.theme.accent_style()
                 } else {
                     ui.theme.subtle_style()
                 };
                 draw_vertical_hairline(frame, sep_x, nav_r.y, nav_r.height, sep_style);
+                hitmap.add(hit, HitTarget::PaneDivider(DividerId::Nav));
             }
         }
     }
@@ -407,21 +453,78 @@ pub fn draw(frame: &mut Frame, app: &mut AppState, ui: &mut UiState) -> Option<(
     if let (Some(chat_r), Some(thread_r)) = (plan.chat, plan.thread) {
         let sep_x = chat_r.right();
         if sep_x < thread_r.x && sep_x < area.right() {
+            let hit = divider_hit_rect(sep_x, thread_r.y, thread_r.height, 1);
             let sep_focused = matches!(ui.focus(), Focus::Chat | Focus::Thread | Focus::Composer);
-            let sep_style = if sep_focused {
+            let sep_active = sep_focused
+                || ui.divider_drag.active_id() == Some(DividerId::Thread)
+                || ui.hover.is_hovered(hit);
+            let sep_style = if sep_active {
                 ui.theme.accent_style()
             } else {
                 ui.theme.subtle_style()
             };
             draw_vertical_hairline(frame, sep_x, thread_r.y, thread_r.height, sep_style);
+            hitmap.add(hit, HitTarget::PaneDivider(DividerId::Thread));
         }
+    }
+
+    // Register clickable/draggable scrollbars after PaneDividers so a scrollable pane's
+    // rightmost 1-column track always wins over an adjacent divider's left pad cell.
+    if ui.nav_area.width > 1 && ui.nav_area.height > 0 && row_count > ui.nav_area.height as usize {
+        let nav_h = ui.nav_area.height as usize;
+        let nav_off = nav_pane::selection_offset(ui.nav_selected, nav_h, row_count);
+        register_and_draw_hover_scrollbar(
+            frame,
+            ui.nav_area,
+            row_count,
+            nav_h,
+            nav_off,
+            ScrollId::Nav,
+            ui,
+            &mut hitmap,
+        );
+    }
+    if ui.chat_scroll.area.width > 1 && ui.chat_scroll.area.height > 0 {
+        register_and_draw_hover_scrollbar(
+            frame,
+            ui.chat_scroll.area,
+            ui.chat_scroll.total_lines,
+            ui.chat_scroll.area.height as usize,
+            ui.chat_scroll.offset,
+            ScrollId::Chat,
+            ui,
+            &mut hitmap,
+        );
+    }
+    if ui.thread_scroll.area.width > 1 && ui.thread_scroll.area.height > 0 {
+        register_and_draw_hover_scrollbar(
+            frame,
+            ui.thread_scroll.area,
+            ui.thread_scroll.total_lines,
+            ui.thread_scroll.area.height as usize,
+            ui.thread_scroll.offset,
+            ScrollId::Thread,
+            ui,
+            &mut hitmap,
+        );
     }
 
     draw_status_bar(frame, plan.status, app, ui, &mut hitmap);
     draw_toasts(frame, area, ui);
 
     let mut overlays = std::mem::take(&mut ui.overlays);
-    for overlay in &mut overlays {
+    let top_overlay_idx = overlays.len().checked_sub(1);
+    let top_is_theme_picker = matches!(overlays.last(), Some(overlays::Overlay::ThemePicker(_)));
+    if !top_is_theme_picker {
+        ui.theme_picker_hover = None;
+        ui.theme_picker_layout = bitefoundry_theme::ThemePickerLayout::default();
+    }
+    for (idx, overlay) in overlays.iter_mut().enumerate() {
+        // M0-4: Isolate the topmost modal's hitmap from lower overlays and workspace panes.
+        if Some(idx) == top_overlay_idx {
+            hitmap.clear();
+            hitmap.add(area, HitTarget::OverlayBackdrop);
+        }
         match overlay {
             overlays::Overlay::ImagePreview(preview) => {
                 ui.pending_pixel_graphics.clear();
@@ -431,6 +534,28 @@ pub fn draw(frame: &mut Frame, app: &mut AppState, ui: &mut UiState) -> Option<(
                 ui.pending_pixel_graphics.clear();
                 preview.draw(frame, area, ui, &mut hitmap);
             }
+            overlays::Overlay::ThemePicker(picker) => {
+                ui.pending_pixel_graphics.clear();
+                let tokens = ui.theme.to_tokens();
+                let layout = bitefoundry_theme::draw_theme_picker_layout(
+                    frame,
+                    area,
+                    picker,
+                    &tokens,
+                    ui.theme_picker_hover,
+                );
+                hitmap.add(layout.modal_area, HitTarget::OverlayBody);
+                hitmap.add(layout.filter_area, HitTarget::ThemePickerFilter);
+                for &(filtered_idx, row_rect) in &layout.row_rects {
+                    hitmap.add(
+                        row_rect,
+                        HitTarget::OverlayItem {
+                            index: filtered_idx,
+                        },
+                    );
+                }
+                ui.theme_picker_layout = layout;
+            }
             other => {
                 ui.pending_pixel_graphics.clear();
                 other.draw(frame, area, app, ui, &mut hitmap);
@@ -439,8 +564,52 @@ pub fn draw(frame: &mut Frame, app: &mut AppState, ui: &mut UiState) -> Option<(
     }
     ui.overlays = overlays;
 
+    if let Some((pane, anchor, cursor)) = ui.drag_selection.active_range() {
+        render_selection_highlight(frame.buffer_mut(), pane, anchor, cursor, Style::default());
+    }
+
     ui.hitmap = hitmap;
     cursor_pos
+}
+
+/// Registers a clickable/draggable rightmost 1-column scrollbar track in `hitmap` whenever
+/// `content_len > viewport_len`, and renders a crisp scrollbar indicator on hover or active drag.
+/// In non-hovered steady state, zero cells are overwritten so baseline snapshots remain unchanged.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn register_and_draw_hover_scrollbar(
+    frame: &mut Frame,
+    pane: Rect,
+    content_len: usize,
+    viewport_len: usize,
+    scroll_offset: usize,
+    id: ScrollId,
+    ui: &UiState,
+    hitmap: &mut HitMap,
+) {
+    if pane.width < 2 || pane.height == 0 || content_len <= viewport_len {
+        return;
+    }
+    let track = Rect::new(pane.right().saturating_sub(1), pane.y, 1, pane.height);
+    let geom = ScrollbarGeom::new(track, content_len, viewport_len, scroll_offset);
+    if !geom.is_scrollable() {
+        return;
+    }
+    hitmap.add(track, HitTarget::Scrollbar { id, geom });
+    if ui.hover.is_hovered(track) || ui.scrollbar_drag.active_id() == Some(id) {
+        let track_style = ui.theme.subtle_style();
+        let thumb_style = ui.theme.accent_style();
+        let thumb_end = geom.thumb_top.saturating_add(geom.thumb_len);
+        let buf = frame.buffer_mut();
+        for y in track.top()..track.bottom() {
+            if let Some(cell) = buf.cell_mut((track.x, y)) {
+                if y >= geom.thumb_top && y < thumb_end {
+                    cell.set_symbol("┃").set_style(thumb_style);
+                } else {
+                    cell.set_symbol("│").set_style(track_style);
+                }
+            }
+        }
+    }
 }
 
 fn draw_vertical_hairline(frame: &mut Frame, x: u16, y: u16, height: u16, style: Style) {
@@ -627,11 +796,14 @@ fn draw_status_bar(
         Focus::Overlay => " [MODAL] ",
     };
 
-    let task_note = ui
+    let mut task_note = ui
         .tasks
         .first_running()
         .map(|t| format!(" · ⏳ {}", t.display()))
         .unwrap_or_default();
+    if !ui.hover.capture_enabled {
+        task_note.push_str(" · [Mouse: OFF]");
+    }
 
     let density_hint = format!("Ctrl+D {}", ui.density.label());
     let full_segments: Vec<(&str, Option<ButtonId>)> = match focus {

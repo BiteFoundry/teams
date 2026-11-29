@@ -3,7 +3,12 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use bitefoundry_theme::ThemePickerLayout;
+use bitefoundry_tui_mouse::{
+    ClickTracker, DragSelectionState, HoverState, PaneDividerDrag, ScrollbarDrag,
+};
 use crossterm::event::{KeyCode, KeyModifiers};
+use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 
 use crate::config::AppConfig;
@@ -16,7 +21,7 @@ use crate::models::{
 };
 
 use super::super::composer::ComposerState;
-use super::super::hitmap::HitMap;
+use super::super::hitmap::{DividerId, HitMap, HitTarget, ScrollId};
 use super::super::keymap::Keymap;
 use super::super::overlays::{Overlay, OverlayKind};
 use super::super::theme::Theme;
@@ -124,6 +129,28 @@ impl ScrollState {
             max_off
         } else {
             max_off.saturating_sub(self.scroll_up as usize)
+        }
+    }
+
+    /// Sets the top-down scroll offset (used by scrollbar track click & thumb drag).
+    pub fn set_offset(&mut self, offset: usize) {
+        let height = self.area.height as usize;
+        if height == 0 || self.total_lines <= height {
+            self.scroll_up = 0;
+            self.follow_tail = true;
+            self.offset = 0;
+            return;
+        }
+        let max_off = self.total_lines - height;
+        let clamped = offset.min(max_off);
+        let up = max_off.saturating_sub(clamped);
+        self.offset = clamped;
+        if up == 0 {
+            self.scroll_up = 0;
+            self.follow_tail = true;
+        } else {
+            self.follow_tail = false;
+            self.scroll_up = up.min(u16::MAX as usize) as u16;
         }
     }
 
@@ -374,12 +401,18 @@ pub struct UiState {
     pub conv_history: Vec<String>,
     pub conv_history_pos: usize,
     pub last_conv_key: Option<String>,
-    pub last_click: Option<(
-        std::time::Instant,
-        u16,
-        u16,
-        super::super::hitmap::HitTarget,
-    )>,
+    pub clicks: ClickTracker,
+    pub last_click_target: Option<HitTarget>,
+    pub drag_selection: DragSelectionState,
+    pub divider_drag: PaneDividerDrag<DividerId>,
+    pub scrollbar_drag: ScrollbarDrag<ScrollId>,
+    pub hover: HoverState,
+    pub last_frame_buf: Option<Buffer>,
+    pub theme_picker_layout: ThemePickerLayout,
+    pub theme_picker_hover: Option<usize>,
+    pub nav_width_override: Option<u16>,
+    pub thread_width_override: Option<u16>,
+    pub pending_mouse_capture_sync: Option<bool>,
     pub thread_composer_area: Rect,
     pub poll_retrying: bool,
     pub spinner_tick: u8,
@@ -453,7 +486,18 @@ impl UiState {
             conv_history: Vec::new(),
             conv_history_pos: 0,
             last_conv_key: None,
-            last_click: None,
+            clicks: ClickTracker::new(),
+            last_click_target: None,
+            drag_selection: DragSelectionState::default(),
+            divider_drag: PaneDividerDrag::new(),
+            scrollbar_drag: ScrollbarDrag::new(),
+            hover: HoverState::new(),
+            last_frame_buf: None,
+            theme_picker_layout: ThemePickerLayout::default(),
+            theme_picker_hover: None,
+            nav_width_override: None,
+            thread_width_override: None,
+            pending_mouse_capture_sync: None,
             thread_composer_area: Rect::default(),
             poll_retrying: false,
             spinner_tick: 0,
@@ -525,11 +569,20 @@ impl UiState {
     }
 
     pub fn close_top_overlay(&mut self) -> Option<Overlay> {
-        self.overlays.pop()
+        let closed = self.overlays.pop();
+        if matches!(closed, Some(Overlay::ThemePicker(_))) {
+            self.theme_picker_hover = None;
+            self.theme_picker_layout = ThemePickerLayout::default();
+        }
+        closed
     }
 
     pub fn close_overlays_of(&mut self, kind: OverlayKind) {
         self.overlays.retain(|o| o.kind() != kind);
+        if kind == OverlayKind::ThemePicker {
+            self.theme_picker_hover = None;
+            self.theme_picker_layout = ThemePickerLayout::default();
+        }
     }
 
     pub fn set_focus(&mut self, focus: Focus) {

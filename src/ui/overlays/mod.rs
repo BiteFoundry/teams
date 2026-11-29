@@ -311,13 +311,23 @@ impl Overlay {
             Overlay::HtmlPreview(preview) => preview.draw_readonly(frame, area, ui, hitmap),
             Overlay::ThemePicker(picker) => {
                 let tokens = ui.theme.to_tokens();
-                bitefoundry_theme::draw_theme_picker(frame, area, picker, &tokens);
-                let modal_w = area.width.saturating_sub(4).clamp(36.min(area.width), 66);
-                let modal_h = area.height.saturating_sub(2).clamp(10.min(area.height), 22);
-                hitmap.add(
-                    centered_rect(area, modal_w, modal_h),
-                    HitTarget::OverlayBody,
+                let layout = bitefoundry_theme::draw_theme_picker_layout(
+                    frame,
+                    area,
+                    picker,
+                    &tokens,
+                    ui.theme_picker_hover,
                 );
+                hitmap.add(layout.modal_area, HitTarget::OverlayBody);
+                hitmap.add(layout.filter_area, HitTarget::ThemePickerFilter);
+                for &(filtered_idx, row_rect) in &layout.row_rects {
+                    hitmap.add(
+                        row_rect,
+                        HitTarget::OverlayItem {
+                            index: filtered_idx,
+                        },
+                    );
+                }
             }
             Overlay::Help(_) => draw_help(frame, area, ui, hitmap),
             Overlay::Confirm(dialog) => dialog.draw(frame, area, ui, hitmap),

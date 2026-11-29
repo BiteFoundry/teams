@@ -1628,3 +1628,628 @@ async fn theme_picker_live_previews_reverts_on_esc_and_saves_on_enter() {
 
     app.sync_ctrl.request(SyncCommand::Shutdown);
 }
+
+#[tokio::test]
+async fn stacked_modal_hitmap_isolates_top_overlay_with_backdrop() {
+    use ratatui::{backend::TestBackend, Terminal};
+
+    let (mut app, mut ui) = test_app_and_ui();
+    let mut term = Terminal::new(TestBackend::new(120, 36)).unwrap();
+
+    // Stack a large Help overlay underneath a smaller Confirm dialog on top.
+    ui.push_overlay(Overlay::help());
+    ui.push_overlay(Overlay::confirm("Discard draft?", Some(Action::Quit)));
+
+    term.draw(|f| {
+        crate::ui::draw(f, &mut app, &mut ui);
+    })
+    .unwrap();
+
+    // Top Confirm modal's buttons and body are hit-testable.
+    let ok_rect = ui
+        .hitmap
+        .region_of(HitTarget::Button(ButtonId::ConfirmOk))
+        .expect("ConfirmOk must be registered");
+    let cancel_rect = ui
+        .hitmap
+        .region_of(HitTarget::Button(ButtonId::ConfirmCancel))
+        .expect("ConfirmCancel must be registered");
+    let confirm_body = ui
+        .hitmap
+        .region_of(HitTarget::OverlayBody)
+        .expect("Confirm OverlayBody must be registered");
+    assert_eq!(
+        ui.hitmap.hit(ok_rect.y, ok_rect.x),
+        Some(HitTarget::Button(ButtonId::ConfirmOk))
+    );
+    assert_eq!(
+        ui.hitmap.hit(cancel_rect.y, cancel_rect.x),
+        Some(HitTarget::Button(ButtonId::ConfirmCancel))
+    );
+
+    // Every workspace target and lower-overlay target outside the top Confirm modal
+    // must resolve strictly to HitTarget::OverlayBackdrop (zero bleed-through!).
+    assert!(
+        ui.hitmap.region_of(HitTarget::NavTab(0)).is_none(),
+        "workspace NavTab must be cleared when top modal renders"
+    );
+    assert!(
+        ui.hitmap.region_of(HitTarget::Composer).is_none(),
+        "workspace Composer must be cleared when top modal renders"
+    );
+    // Point (15, 8) lies inside the lower Help modal (96x24 centered) but outside the smaller Confirm modal.
+    assert!(!confirm_body.contains(ratatui::layout::Position::new(15, 8)));
+    assert_eq!(
+        ui.hitmap.hit(8, 15),
+        Some(HitTarget::OverlayBackdrop),
+        "lower Help modal region must resolve to OverlayBackdrop, not OverlayBody"
+    );
+    // Corner (0, 0) (workspace nav tab area) also resolves to OverlayBackdrop.
+    assert_eq!(ui.hitmap.hit(0, 0), Some(HitTarget::OverlayBackdrop));
+
+    // Clicking the backdrop closes ONLY the top Confirm dialog and never leaks through.
+    dispatch(Action::Click { column: 15, row: 8 }, &mut app, &mut ui);
+    assert_eq!(ui.overlays.len(), 1);
+    assert_eq!(
+        ui.overlays.last().map(Overlay::kind),
+        Some(OverlayKind::Help)
+    );
+
+    app.sync_ctrl.request(SyncCommand::Shutdown);
+}
+
+#[tokio::test]
+async fn theme_picker_mouse_hover_filter_preview_confirm_and_backdrop_cancel() {
+    use ratatui::{backend::TestBackend, Terminal};
+
+    let (mut app, mut ui) = test_app_and_ui();
+    let orig_accent = ui.theme.accent;
+    let mut term = Terminal::new(TestBackend::new(120, 36)).unwrap();
+
+    ui.theme_preview_backup = Some(ui.theme.clone());
+    let catalog = bitefoundry_theme::discover_themes(&[]);
+    ui.push_overlay(Overlay::theme_picker(
+        bitefoundry_theme::ThemePickerState::new(catalog, "midnight-dark"),
+    ));
+
+    term.draw(|f| {
+        crate::ui::draw(f, &mut app, &mut ui);
+    })
+    .unwrap();
+
+    let layout = ui.theme_picker_layout.clone();
+    assert!(layout.modal_area.width > 0);
+    assert!(layout.row_rects.len() >= 4);
+
+    // 1) Hovering row 2 updates theme_picker_hover and requests redraw.
+    let (target_idx, target_rect) = layout.row_rects[2];
+    assert!(handle_mouse_move(target_rect.x + 2, target_rect.y, &mut ui));
+    assert_eq!(ui.theme_picker_hover, Some(target_idx));
+    // Redundant move on same cell coalesces (returns false).
+    assert!(!handle_mouse_move(
+        target_rect.x + 2,
+        target_rect.y,
+        &mut ui
+    ));
+
+    // 2) Clicking filter bar activates filter_active.
+    let fx = layout.filter_area.x + 1;
+    let fy = layout.filter_area.y;
+    dispatch(
+        Action::Click {
+            column: fx,
+            row: fy,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(matches!(
+        ui.overlays.last(),
+        Some(Overlay::ThemePicker(p)) if p.filter_active
+    ));
+
+    // 3) Single-click on an unselected row selects & live-previews without closing.
+    let (preview_idx, preview_rect) = layout.row_rects[3];
+    dispatch(
+        Action::Click {
+            column: preview_rect.x + 2,
+            row: preview_rect.y,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert_eq!(ui.overlays.len(), 1);
+    assert!(matches!(
+        ui.overlays.last(),
+        Some(Overlay::ThemePicker(p)) if p.selected == preview_idx
+    ));
+
+    // 4) Clicking outside modal (OverlayBackdrop) closes and reverts theme preview.
+    dispatch(Action::Click { column: 0, row: 0 }, &mut app, &mut ui);
+    assert!(ui.overlays.is_empty());
+    assert_eq!(ui.theme.accent, orig_accent);
+    assert_eq!(ui.theme_picker_hover, None);
+
+    // 5) Re-open, single-click row 2 to live-preview, then click it again to confirm & save.
+    ui.theme_preview_backup = Some(ui.theme.clone());
+    let catalog = bitefoundry_theme::discover_themes(&[]);
+    let expected_id = catalog.entries[2].id.clone();
+    ui.push_overlay(Overlay::theme_picker(
+        bitefoundry_theme::ThemePickerState::new(catalog, "midnight-dark"),
+    ));
+    term.draw(|f| {
+        crate::ui::draw(f, &mut app, &mut ui);
+    })
+    .unwrap();
+    let (_, row2_rect) = ui.theme_picker_layout.row_rects[2];
+    dispatch(
+        Action::Click {
+            column: row2_rect.x + 2,
+            row: row2_rect.y,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert_eq!(ui.overlays.len(), 1);
+    dispatch(
+        Action::Click {
+            column: row2_rect.x + 2,
+            row: row2_rect.y,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(ui.overlays.is_empty());
+    assert_eq!(ui.theme_name.as_deref(), Some(expected_id.as_str()));
+
+    app.sync_ctrl.request(SyncCommand::Shutdown);
+}
+
+#[tokio::test]
+async fn image_preview_toolbar_pills_navigate_zoom_fit_and_cycle_protocol() {
+    use ratatui::{backend::TestBackend, Terminal};
+
+    let (mut app, mut ui) = test_app_and_ui();
+    let msg = crate::models::MessageItem {
+        msg_key: "chat:c1|m-img".into(),
+        conv_key: "chat:c1".into(),
+        msg_id: "m-img".into(),
+        parent_msg_id: None,
+        reply_to_id: None,
+        reply_to_author: None,
+        reply_to_preview: None,
+        subject: None,
+        author_id: None,
+        author_name: "Alice".into(),
+        is_me: false,
+        created_at: "2026-11-19T10:00:00Z".into(),
+        last_modified_at: None,
+        deleted: false,
+        importance: "normal".into(),
+        message_type: "message".into(),
+        body_html: String::new(),
+        body_plain: String::new(),
+        attachments: vec![
+            crate::models::AttachmentInfo {
+                id: "img1".into(),
+                content_type: "image/png".into(),
+                content_url: None,
+                name: Some("a.png".into()),
+                content_json: None,
+                thumbnail_url: None,
+            },
+            crate::models::AttachmentInfo {
+                id: "img2".into(),
+                content_type: "image/png".into(),
+                content_url: None,
+                name: Some("b.png".into()),
+                content_json: None,
+                thumbnail_url: None,
+            },
+        ],
+        mentions: vec![],
+        reactions: vec![],
+        reply_count: 0,
+        web_url: None,
+    };
+    let preview = ImagePreviewOverlay::from_teams_message(&msg, Some(0)).unwrap();
+    ui.push_overlay(Overlay::ImagePreview(preview));
+
+    let mut term = Terminal::new(TestBackend::new(120, 36)).unwrap();
+    term.draw(|f| {
+        crate::ui::draw(f, &mut app, &mut ui);
+    })
+    .unwrap();
+
+    let click_btn = |btn: ButtonId, app: &mut AppState, ui: &mut UiState| {
+        let r = ui
+            .hitmap
+            .region_of(HitTarget::Button(btn))
+            .unwrap_or_else(|| panic!("expected ImagePreview toolbar pill {btn:?}"));
+        dispatch(
+            Action::Click {
+                column: r.x,
+                row: r.y,
+            },
+            app,
+            ui,
+        );
+    };
+
+    // [→] next, [←] prev
+    click_btn(ButtonId::ImageNext, &mut app, &mut ui);
+    assert!(matches!(
+        ui.overlays.last(),
+        Some(Overlay::ImagePreview(p)) if p.index == 1
+    ));
+    click_btn(ButtonId::ImagePrev, &mut app, &mut ui);
+    assert!(matches!(
+        ui.overlays.last(),
+        Some(Overlay::ImagePreview(p)) if p.index == 0
+    ));
+
+    // [+], [-], [+], [Fit]
+    click_btn(ButtonId::ImageZoomIn, &mut app, &mut ui);
+    assert!(matches!(
+        ui.overlays.last(),
+        Some(Overlay::ImagePreview(p)) if p.zoom_pct == 125
+    ));
+    click_btn(ButtonId::ImageZoomOut, &mut app, &mut ui);
+    assert!(matches!(
+        ui.overlays.last(),
+        Some(Overlay::ImagePreview(p)) if p.zoom_pct == 100
+    ));
+    click_btn(ButtonId::ImageZoomIn, &mut app, &mut ui);
+    click_btn(ButtonId::ImageFit, &mut app, &mut ui);
+    assert!(matches!(
+        ui.overlays.last(),
+        Some(Overlay::ImagePreview(p)) if p.zoom_pct == 100
+    ));
+
+    // [Protocol]
+    let proto_before = ui.graphics_caps.protocol;
+    click_btn(ButtonId::ImageProtocol, &mut app, &mut ui);
+    assert_ne!(ui.graphics_caps.protocol, proto_before);
+
+    app.sync_ctrl.request(SyncCommand::Shutdown);
+}
+
+#[tokio::test]
+async fn drag_selection_extracts_buffer_text_highlights_and_emits_toast() {
+    use ratatui::{backend::TestBackend, style::Modifier, Terminal};
+
+    let (mut app, mut ui) = test_app_and_ui();
+    app.active_conv_key = Some("chat:c1".into());
+    app.active_target = Some(ConversationTarget::Chat {
+        chat_id: "c1".into(),
+    });
+    app.messages = vec![crate::models::MessageItem {
+        msg_key: "chat:c1|m1".into(),
+        conv_key: "chat:c1".into(),
+        msg_id: "m1".into(),
+        parent_msg_id: None,
+        reply_to_id: None,
+        reply_to_author: None,
+        reply_to_preview: None,
+        subject: None,
+        author_id: Some("u2".into()),
+        author_name: "Alice".into(),
+        is_me: false,
+        created_at: "2026-11-19T09:00:00".into(),
+        last_modified_at: None,
+        deleted: false,
+        importance: "normal".into(),
+        message_type: "message".into(),
+        body_html: "<p>Hello universal drag copy!</p>".into(),
+        body_plain: "Hello universal drag copy!".into(),
+        attachments: vec![],
+        mentions: vec![],
+        reactions: vec![],
+        reply_count: 0,
+        web_url: None,
+    }];
+
+    let mut term = Terminal::new(TestBackend::new(120, 36)).unwrap();
+    term.draw(|f| {
+        crate::ui::draw(f, &mut app, &mut ui);
+    })
+    .unwrap();
+    ui.last_frame_buf = Some(term.backend().buffer().clone());
+
+    let chat_rect = ui.chat_scroll.area;
+    assert!(chat_rect.width > 20 && chat_rect.height > 4);
+
+    // Find the row containing "Hello universal drag copy!" in the buffer.
+    let buf = term.backend().buffer();
+    let (start_x, target_y) = (chat_rect.top()..chat_rect.bottom())
+        .find_map(|y| {
+            let row_text: String = (chat_rect.left()..chat_rect.right())
+                .map(|x| buf[(x, y)].symbol())
+                .collect();
+            row_text
+                .find("Hello")
+                .map(|off| (chat_rect.left() + off as u16, y))
+        })
+        .expect("message text must be rendered inside chat pane");
+
+    // 1) Press inside chat pane -> Pending (0-1 cell jitter does NOT activate).
+    dispatch(
+        Action::Click {
+            column: start_x,
+            row: target_y,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(ui.drag_selection.is_pending());
+    assert!(!handle_mouse_drag(start_x + 1, target_y, &mut app, &mut ui));
+    assert!(!ui.drag_selection.is_active());
+
+    // 2) Drag >= 2 cells -> Active selection & highlight renders REVERSED modifier.
+    let end_x = start_x + 14;
+    assert!(handle_mouse_drag(end_x, target_y, &mut app, &mut ui));
+    assert!(ui.drag_selection.is_active());
+    term.draw(|f| {
+        crate::ui::draw(f, &mut app, &mut ui);
+    })
+    .unwrap();
+    assert!(term.backend().buffer()[(start_x, target_y)]
+        .modifier
+        .contains(Modifier::REVERSED));
+
+    // 3) Release -> copies selection and emits "Copied selection (N chars)" toast.
+    ui.toasts.clear();
+    dispatch(
+        Action::MouseUp {
+            column: end_x,
+            row: target_y,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(!ui.drag_selection.is_active());
+    let toast = ui
+        .toasts
+        .current()
+        .expect("drag selection copy must emit toast");
+    assert!(
+        toast.message.starts_with("Copied selection (") && toast.message.ends_with(" chars)"),
+        "unexpected selection toast: {}",
+        toast.message
+    );
+
+    app.sync_ctrl.request(SyncCommand::Shutdown);
+}
+
+#[tokio::test]
+async fn pane_divider_drag_scrollbar_and_alt_m_toggle() {
+    use crate::ui::hitmap::{DividerId, ScrollId};
+    use ratatui::{backend::TestBackend, Terminal};
+
+    let (mut app, mut ui) = test_app_and_ui();
+    let conv = "chan:t1:ch1";
+    app.active_conv_key = Some(conv.into());
+    app.active_target = Some(ConversationTarget::Channel {
+        team_id: "t1".into(),
+        channel_id: "ch1".into(),
+    });
+    // Seed enough messages to make the chat pane scrollable.
+    app.messages = (0..30)
+        .map(|i| crate::models::MessageItem {
+            msg_key: format!("{conv}|m{i}"),
+            conv_key: conv.into(),
+            msg_id: format!("m{i}"),
+            parent_msg_id: None,
+            reply_to_id: None,
+            reply_to_author: None,
+            reply_to_preview: None,
+            subject: None,
+            author_id: Some("u2".into()),
+            author_name: format!("User{i}"),
+            is_me: false,
+            created_at: format!("2026-11-19T09:{:02}:00", i % 60),
+            last_modified_at: None,
+            deleted: false,
+            importance: "normal".into(),
+            message_type: "message".into(),
+            body_html: format!("<p>Scrollable line number {i}</p>"),
+            body_plain: format!("Scrollable line number {i}"),
+            attachments: vec![],
+            mentions: vec![],
+            reactions: vec![],
+            reply_count: 0,
+            web_url: None,
+        })
+        .collect();
+    app.active_thread = Some(crate::models::ThreadView {
+        conv_key: conv.into(),
+        root: app.messages[0].clone(),
+        replies: vec![],
+    });
+    ui.thread_drawer_open = true;
+
+    let mut term = Terminal::new(TestBackend::new(140, 24)).unwrap();
+    term.draw(|f| {
+        crate::ui::draw(f, &mut app, &mut ui);
+    })
+    .unwrap();
+
+    // 1) PaneDivider(Nav) drag right resizes nav_width_override and clamps cleanly.
+    let nav_div = ui
+        .hitmap
+        .region_of(HitTarget::PaneDivider(DividerId::Nav))
+        .expect("Nav PaneDivider must be registered");
+    assert_eq!(nav_div.width, 3);
+    let div_x = nav_div.x + 1;
+    let initial_nav_w = ui.nav_area.width;
+    dispatch(
+        Action::Click {
+            column: div_x,
+            row: nav_div.y + 2,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert_eq!(ui.divider_drag.active_id(), Some(DividerId::Nav));
+    assert!(handle_mouse_drag(
+        div_x + 6,
+        nav_div.y + 2,
+        &mut app,
+        &mut ui
+    ));
+    assert_eq!(ui.nav_width_override, Some(initial_nav_w + 6));
+    // Drag past left edge clamps to min 16.
+    assert!(handle_mouse_drag(0, nav_div.y + 2, &mut app, &mut ui));
+    assert_eq!(ui.nav_width_override, Some(16));
+    dispatch(
+        Action::MouseUp {
+            column: 0,
+            row: nav_div.y + 2,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(!ui.divider_drag.is_dragging());
+
+    // 2) PaneDivider(Thread) drag left widens thread_width_override (reversed).
+    let thread_div = ui
+        .hitmap
+        .region_of(HitTarget::PaneDivider(DividerId::Thread))
+        .expect("Thread PaneDivider must be registered");
+    let t_x = thread_div.x + 1;
+    let initial_thread_w = ui.thread_scroll.area.width;
+    dispatch(
+        Action::Click {
+            column: t_x,
+            row: thread_div.y + 2,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert_eq!(ui.divider_drag.active_id(), Some(DividerId::Thread));
+    assert!(handle_mouse_drag(
+        t_x - 5,
+        thread_div.y + 2,
+        &mut app,
+        &mut ui
+    ));
+    assert_eq!(ui.thread_width_override, Some(initial_thread_w + 5));
+    dispatch(
+        Action::MouseUp {
+            column: t_x - 5,
+            row: thread_div.y + 2,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(!ui.divider_drag.is_dragging());
+
+    // 3) Chat Scrollbar track click (PageUp) and thumb drag.
+    let (sb_rect, sb_geom) = ui
+        .hitmap
+        .regions()
+        .find_map(|(r, t)| match *t {
+            HitTarget::Scrollbar {
+                id: ScrollId::Chat,
+                geom,
+            } => Some((*r, geom)),
+            _ => None,
+        })
+        .expect("Scrollable Chat must register HitTarget::Scrollbar");
+    assert!(sb_geom.is_scrollable());
+    // At tail (bottom), clicking top of track triggers PageUp.
+    dispatch(
+        Action::Click {
+            column: sb_rect.x,
+            row: sb_rect.y,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(ui.chat_scroll.scroll_up > 0);
+    // Grab thumb and drag all the way to top (offset 0).
+    term.draw(|f| {
+        crate::ui::draw(f, &mut app, &mut ui);
+    })
+    .unwrap();
+    let cur_geom = ui
+        .hitmap
+        .regions()
+        .find_map(|(_, t)| match *t {
+            HitTarget::Scrollbar {
+                id: ScrollId::Chat,
+                geom,
+            } => Some(geom),
+            _ => None,
+        })
+        .unwrap();
+    dispatch(
+        Action::Click {
+            column: cur_geom.track.x,
+            row: cur_geom.thumb_top,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert_eq!(ui.scrollbar_drag.active_id(), Some(ScrollId::Chat));
+    assert!(handle_mouse_drag(
+        cur_geom.track.x,
+        cur_geom.track.y,
+        &mut app,
+        &mut ui
+    ));
+    assert_eq!(ui.chat_scroll.offset, 0);
+    dispatch(
+        Action::MouseUp {
+            column: cur_geom.track.x,
+            row: cur_geom.track.y,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(!ui.scrollbar_drag.is_dragging());
+
+    // 4) Alt+M toggles mouse capture & queues sync.
+    assert!(ui.hover.capture_enabled);
+    assert_eq!(
+        ui.keymap.resolve(
+            Focus::Chat,
+            crossterm::event::KeyEvent::new(
+                crossterm::event::KeyCode::Char('m'),
+                crossterm::event::KeyModifiers::ALT,
+            ),
+        ),
+        Some(Action::ToggleMouseCapture)
+    );
+    dispatch(Action::ToggleMouseCapture, &mut app, &mut ui);
+    assert!(!ui.hover.capture_enabled);
+    assert_eq!(ui.pending_mouse_capture_sync, Some(false));
+    dispatch(Action::ToggleMouseCapture, &mut app, &mut ui);
+    assert!(ui.hover.capture_enabled);
+    assert_eq!(ui.pending_mouse_capture_sync, Some(true));
+
+    app.sync_ctrl.request(SyncCommand::Shutdown);
+}
+
+#[test]
+fn click_tracker_enforces_450ms_window_and_jitter() {
+    use bitefoundry_tui_mouse::{ClickKind, ClickTracker};
+    use ratatui::layout::Position;
+    use std::time::{Duration, Instant};
+
+    let mut tracker = ClickTracker::new();
+    let t0 = Instant::now();
+    assert_eq!(
+        tracker.record_at(Position::new(10, 5), t0),
+        ClickKind::Single
+    );
+    assert_eq!(
+        tracker.record_at(Position::new(11, 5), t0 + Duration::from_millis(450)),
+        ClickKind::Double
+    );
+    // Beyond 450ms resets to Single.
+    assert_eq!(
+        tracker.record_at(Position::new(11, 5), t0 + Duration::from_millis(901)),
+        ClickKind::Single
+    );
+}

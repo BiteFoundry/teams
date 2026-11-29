@@ -41,25 +41,14 @@ use crate::ui::{
 
 static KITTY_USED_GLOBAL: AtomicBool = AtomicBool::new(false);
 
-/// VT DECSET sequences for X10 + button-motion + SGR mouse reporting.
-/// `crossterm 0.28` skips ANSI mouse codes on Windows, so writing these explicitly
-/// ensures ConPTY / Windows Terminal / xterm.js report mouse wheel events cleanly.
-#[cfg_attr(not(windows), allow(dead_code))]
-pub(crate) const VT_ENABLE_MOUSE: &str = "\x1b[?1000h\x1b[?1002h\x1b[?1006h";
-#[cfg_attr(not(windows), allow(dead_code))]
-pub(crate) const VT_DISABLE_MOUSE: &str = "\x1b[?1006l\x1b[?1002l\x1b[?1000l";
-
-#[cfg_attr(not(windows), allow(dead_code))]
-pub(crate) fn write_vt_mouse_enable(w: &mut impl io::Write) -> io::Result<()> {
-    w.write_all(VT_ENABLE_MOUSE.as_bytes())?;
-    w.flush()
-}
-
-#[cfg_attr(not(windows), allow(dead_code))]
-pub(crate) fn write_vt_mouse_disable(w: &mut impl io::Write) -> io::Result<()> {
-    w.write_all(VT_DISABLE_MOUSE.as_bytes())?;
-    w.flush()
-}
+/// VT DECSET sequences for X10 + button-motion + any-event hover (`?1003h`) + SGR mouse reporting.
+/// Provided by `bitefoundry-tui-mouse` so Windows ConPTY / Windows Terminal / xterm.js and Unix
+/// terminals consistently emit hover, drag, wheel, and SGR click events.
+pub(crate) use bitefoundry_tui_mouse::{
+    write_disable_mouse as write_vt_mouse_disable, write_enable_mouse_any as write_vt_mouse_enable,
+};
+#[cfg(test)]
+use bitefoundry_tui_mouse::{VT_DISABLE_MOUSE, VT_ENABLE_MOUSE_ANY};
 
 #[cfg(windows)]
 mod win_console {
@@ -75,6 +64,7 @@ mod win_console {
 
     const ENABLE_WINDOW_INPUT: u32 = 0x0008;
     const ENABLE_MOUSE_INPUT: u32 = 0x0010;
+    pub const ENABLE_QUICK_EDIT_MODE: u32 = 0x0040;
     pub const ENABLE_EXTENDED_FLAGS: u32 = 0x0080;
 
     /// Raw-mode + ConPTY mouse capture console input mode (`0x0098`):
@@ -83,6 +73,13 @@ mod win_console {
     /// `ENABLE_LINE_INPUT`, `ENABLE_ECHO_INPUT`, and `ENABLE_PROCESSED_INPUT`.
     pub const TUI_MOUSE_CAPTURE_MODE: u32 =
         ENABLE_WINDOW_INPUT | ENABLE_MOUSE_INPUT | ENABLE_EXTENDED_FLAGS;
+
+    /// Raw-mode console input mode when mouse capture is toggled OFF (`Alt+M`):
+    /// keeps raw keyboard + window resize events active while restoring QuickEdit selection.
+    pub fn mouse_released_mode(orig_mode: Option<u32>) -> u32 {
+        let quick_edit = orig_mode.map_or(ENABLE_QUICK_EDIT_MODE, |m| m & ENABLE_QUICK_EDIT_MODE);
+        ENABLE_WINDOW_INPUT | ENABLE_EXTENDED_FLAGS | quick_edit
+    }
 
     #[link(name = "kernel32")]
     extern "system" {
@@ -152,6 +149,16 @@ mod win_console {
         let _ = with_conin_handle(|h| {
             unsafe {
                 SetConsoleMode(h, TUI_MOUSE_CAPTURE_MODE);
+            }
+            Some(())
+        });
+    }
+
+    pub fn release_windows_mouse_capture(orig_mode: Option<u32>) {
+        let mode = mouse_released_mode(orig_mode);
+        let _ = with_conin_handle(|h| {
+            unsafe {
+                SetConsoleMode(h, mode);
             }
             Some(())
         });
@@ -308,13 +315,16 @@ impl TerminalGuard {
 
         let mut stdout = io::stdout();
         #[cfg(not(windows))]
-        execute!(
-            stdout,
-            EnterAlternateScreen,
-            EnableMouseCapture,
-            EnableBracketedPaste,
-            EnableFocusChange
-        )?;
+        {
+            execute!(
+                stdout,
+                EnterAlternateScreen,
+                EnableMouseCapture,
+                EnableBracketedPaste,
+                EnableFocusChange
+            )?;
+            write_vt_mouse_enable(&mut stdout)?;
+        }
         #[cfg(windows)]
         {
             execute!(
@@ -363,6 +373,21 @@ impl TerminalGuard {
         ))
     }
 
+    fn set_mouse_capture(&self, enabled: bool) {
+        let mut stdout = io::stdout();
+        if enabled {
+            let _ = execute!(stdout, EnableMouseCapture);
+            #[cfg(windows)]
+            win_console::enforce_windows_mouse_capture();
+            let _ = write_vt_mouse_enable(&mut stdout);
+        } else {
+            let _ = write_vt_mouse_disable(&mut stdout);
+            let _ = execute!(stdout, DisableMouseCapture);
+            #[cfg(windows)]
+            win_console::release_windows_mouse_capture(self.orig_conin_mode);
+        }
+    }
+
     fn restore(&self) {
         use std::io::Write;
         let mut stdout = io::stdout();
@@ -375,6 +400,7 @@ impl TerminalGuard {
         if self.keyboard_enhanced {
             let _ = execute!(stdout, PopKeyboardEnhancementFlags);
         }
+        let _ = write_vt_mouse_disable(&mut stdout);
         #[cfg(not(windows))]
         let _ = execute!(
             stdout,
@@ -385,7 +411,6 @@ impl TerminalGuard {
         );
         #[cfg(windows)]
         {
-            let _ = write_vt_mouse_disable(&mut stdout);
             let _ = execute!(
                 stdout,
                 DisableFocusChange,
@@ -421,6 +446,7 @@ fn install_panic_hook(keyboard_enhanced: bool, orig_conin_mode: Option<u32>) {
         if keyboard_enhanced {
             let _ = execute!(stdout, PopKeyboardEnhancementFlags);
         }
+        let _ = write_vt_mouse_disable(&mut stdout);
         #[cfg(not(windows))]
         let _ = execute!(
             stdout,
@@ -431,7 +457,6 @@ fn install_panic_hook(keyboard_enhanced: bool, orig_conin_mode: Option<u32>) {
         );
         #[cfg(windows)]
         {
-            let _ = write_vt_mouse_disable(&mut stdout);
             let _ = execute!(
                 stdout,
                 DisableFocusChange,
@@ -624,6 +649,8 @@ struct LayoutSnapshot {
     show_subject: bool,
     mention_active: bool,
     active_conv_key: Option<String>,
+    nav_width_override: Option<u16>,
+    thread_width_override: Option<u16>,
     term_size: (u16, u16),
 }
 
@@ -640,6 +667,8 @@ impl LayoutSnapshot {
             show_subject: ui.show_subject,
             mention_active: ui.composer.mention_active(),
             active_conv_key: app.active_conv_key.clone(),
+            nav_width_override: ui.nav_width_override,
+            thread_width_override: ui.thread_width_override,
             term_size: (ui.term_width, ui.term_height),
         }
     }
@@ -919,6 +948,13 @@ fn draw_frame(
             })?;
         }
 
+        if ui.drag_selection.is_pending()
+            || ui.drag_selection.is_active()
+            || ui.last_frame_buf.is_none()
+        {
+            ui.last_frame_buf = Some(terminal.current_buffer_mut().clone());
+        }
+
         let committed = if plan.emit_desired {
             // Materialize viewport-cropped / full pixel payloads ONLY when actually emitting.
             let mut materialized: Vec<(ActivePixelGraphic, String)> =
@@ -1053,12 +1089,22 @@ fn handle_terminal_event(
             }
         }
         CrosstermEvent::Mouse(mouse) => match mouse.kind {
-            MouseEventKind::ScrollUp => {
+            MouseEventKind::Moved => {
+                if action::handle_mouse_move(mouse.column, mouse.row, ui) {
+                    *dirty = true;
+                }
+            }
+            MouseEventKind::Drag(crossterm::event::MouseButton::Left) => {
+                if action::handle_mouse_drag(mouse.column, mouse.row, app, ui) {
+                    notify_activity_throttled(app, last_activity_sent);
+                    *dirty = true;
+                }
+            }
+            MouseEventKind::Up(crossterm::event::MouseButton::Left) => {
                 notify_activity_throttled(app, last_activity_sent);
                 *dirty = true;
                 if action::dispatch(
-                    Action::MouseScroll {
-                        delta: -3,
+                    Action::MouseUp {
                         column: mouse.column,
                         row: mouse.row,
                     },
@@ -1068,18 +1114,39 @@ fn handle_terminal_event(
                     return LoopStep::Quit;
                 }
             }
+            MouseEventKind::ScrollUp => {
+                notify_activity_throttled(app, last_activity_sent);
+                *dirty = true;
+                let act = if mouse.modifiers.contains(KeyModifiers::CONTROL)
+                    && matches!(ui.overlays.last(), Some(Overlay::ImagePreview(_)))
+                {
+                    Action::Input('+')
+                } else {
+                    Action::MouseScroll {
+                        delta: -3,
+                        column: mouse.column,
+                        row: mouse.row,
+                    }
+                };
+                if action::dispatch(act, app, ui) {
+                    return LoopStep::Quit;
+                }
+            }
             MouseEventKind::ScrollDown => {
                 notify_activity_throttled(app, last_activity_sent);
                 *dirty = true;
-                if action::dispatch(
+                let act = if mouse.modifiers.contains(KeyModifiers::CONTROL)
+                    && matches!(ui.overlays.last(), Some(Overlay::ImagePreview(_)))
+                {
+                    Action::Input('-')
+                } else {
                     Action::MouseScroll {
                         delta: 3,
                         column: mouse.column,
                         row: mouse.row,
-                    },
-                    app,
-                    ui,
-                ) {
+                    }
+                };
+                if action::dispatch(act, app, ui) {
                     return LoopStep::Quit;
                 }
             }
@@ -1349,9 +1416,7 @@ async fn run_with_persona_and_theme(
             {
                 events.pause();
                 let _ = img_preview::refresh_cell_pixel_size(&mut ui.graphics_caps);
-                win_console::enforce_windows_mouse_capture();
-                let mut stdout = io::stdout();
-                let _ = write_vt_mouse_enable(&mut stdout);
+                guard.set_mouse_capture(ui.hover.capture_enabled);
                 events.resume();
             }
             #[cfg(not(windows))]
@@ -1409,20 +1474,11 @@ async fn run_with_persona_and_theme(
             execute!(
                 stdout,
                 EnterAlternateScreen,
-                EnableMouseCapture,
                 EnableBracketedPaste,
                 EnableFocusChange
             )?;
             #[cfg(windows)]
-            {
-                execute!(
-                    stdout,
-                    EnterAlternateScreen,
-                    EnableMouseCapture,
-                    EnableFocusChange
-                )?;
-                write_vt_mouse_enable(&mut stdout)?;
-            }
+            execute!(stdout, EnterAlternateScreen, EnableFocusChange)?;
             if guard.keyboard_enhanced {
                 let _ = execute!(
                     stdout,
@@ -1432,11 +1488,7 @@ async fn run_with_persona_and_theme(
                     )
                 );
             }
-            #[cfg(windows)]
-            {
-                win_console::enforce_windows_mouse_capture();
-                let _ = write_vt_mouse_enable(&mut stdout);
-            }
+            guard.set_mouse_capture(ui.hover.capture_enabled);
             terminal.clear()?;
             events.resume();
             loop_state.dirty = true;
@@ -1450,6 +1502,10 @@ async fn run_with_persona_and_theme(
                     ui.error(format!("External editor error: {err}"));
                 }
             }
+        }
+
+        if let Some(enabled) = ui.pending_mouse_capture_sync.take() {
+            guard.set_mouse_capture(enabled);
         }
 
         if loop_state.dirty {
@@ -1763,23 +1819,25 @@ mod tests {
         assert_eq!(win_console::TUI_MOUSE_CAPTURE_MODE, 0x0098);
         assert_eq!(win_console::TUI_MOUSE_CAPTURE_MODE & 0x0040, 0); // QuickEdit cleared
         assert_eq!(win_console::TUI_MOUSE_CAPTURE_MODE & 0x0200, 0); // VTInput cleared
+
+        // Mouse released mode (Alt+M OFF) clears ENABLE_MOUSE_INPUT and restores QuickEdit while keeping raw keyboard.
+        let released = win_console::mouse_released_mode(Some(0x00F7));
+        assert_eq!(released & 0x0010, 0); // ENABLE_MOUSE_INPUT cleared
+        assert_ne!(released & win_console::ENABLE_QUICK_EDIT_MODE, 0); // QuickEdit restored
+        assert_eq!(released & 0x0002, 0); // ENABLE_LINE_INPUT stays cleared so Alt+M works immediately
     }
 
     #[test]
     fn test_vt_mouse_enable_and_disable_ansi_sequences() {
         let mut enable_buf = Vec::new();
         write_vt_mouse_enable(&mut enable_buf).unwrap();
-        assert_eq!(
-            String::from_utf8(enable_buf).unwrap(),
-            "\x1b[?1000h\x1b[?1002h\x1b[?1006h"
-        );
+        assert_eq!(String::from_utf8(enable_buf).unwrap(), VT_ENABLE_MOUSE_ANY);
+        assert!(VT_ENABLE_MOUSE_ANY.contains("\x1b[?1003h"));
 
         let mut disable_buf = Vec::new();
         write_vt_mouse_disable(&mut disable_buf).unwrap();
-        assert_eq!(
-            String::from_utf8(disable_buf).unwrap(),
-            "\x1b[?1006l\x1b[?1002l\x1b[?1000l"
-        );
+        assert_eq!(String::from_utf8(disable_buf).unwrap(), VT_DISABLE_MOUSE);
+        assert!(VT_DISABLE_MOUSE.contains("\x1b[?1003l"));
     }
 
     #[test]

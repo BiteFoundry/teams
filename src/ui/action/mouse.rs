@@ -1,20 +1,183 @@
-//! Mouse hit-testing, click/double-click routing, wheel scrolling, attachment clicks, and context menu targeting.
+//! Mouse hit-testing, click/double-click routing, drag selection, pane divider resize,
+//! scrollbar click/drag, hover tracking, wheel scrolling, attachment clicks, and context menus.
 
-use std::time::{Duration, Instant};
-
+use bitefoundry_tui_mouse::{extract_selection_text, ScrollbarAction};
 use ratatui::layout::Position;
 
 use crate::parser::effective_attachments;
 
 use super::super::app::{AppState, Focus, NarrowPane, UiState};
-use super::super::hitmap::{ButtonId, HitTarget, InlineActionKind, MessageScope};
+use super::super::hitmap::{
+    ButtonId, DividerId, HitTarget, InlineActionKind, MessageScope, ScrollId,
+};
 use super::super::nav_pane;
 use super::super::overlays::context_menu::ContextTarget;
 use super::super::overlays::file_picker::PickerMode;
 use super::super::overlays::html_preview::{adaptive_card_to_html, HtmlPreviewOverlay};
 use super::super::overlays::image_preview::ImagePreviewOverlay;
 use super::super::overlays::{Overlay, OverlayKind, OverlayOutcome};
-use super::{dispatch, navigation, overlays, Action};
+use super::{composer, dispatch, navigation, overlays, Action};
+
+pub(super) fn toggle_mouse_capture(ui: &mut UiState) {
+    let enabled = ui.hover.toggle_capture();
+    ui.pending_mouse_capture_sync = Some(enabled);
+    if !enabled {
+        ui.drag_selection.clear();
+        ui.divider_drag.cancel();
+        ui.scrollbar_drag.cancel();
+        ui.theme_picker_hover = None;
+    }
+    ui.info(if enabled {
+        "Mouse capture: ON (Alt+M to toggle)"
+    } else {
+        "Mouse capture: OFF — native terminal selection (Alt+M to re-enable)"
+    });
+}
+
+/// Updates pointer hover position; returns `true` only when a hover-reactive visual changed.
+pub fn handle_move(column: u16, row: u16, ui: &mut UiState) -> bool {
+    if !ui.hover.capture_enabled {
+        return false;
+    }
+    let prev_pos = ui.hover.pos;
+    if !ui.hover.set_coords(column, row) {
+        return false;
+    }
+    if matches!(ui.overlays.last(), Some(Overlay::ThemePicker(_))) {
+        let next_hover = ui.theme_picker_layout.row_at(column, row);
+        if next_hover != ui.theme_picker_hover {
+            ui.theme_picker_hover = next_hover;
+            return true;
+        }
+        return false;
+    }
+    let is_hover_reactive =
+        |t: HitTarget| matches!(t, HitTarget::PaneDivider(_) | HitTarget::Scrollbar { .. });
+    let prev_reactive = prev_pos
+        .and_then(|p| ui.hitmap.hit(p.y, p.x))
+        .is_some_and(is_hover_reactive);
+    let cur_reactive = ui.hitmap.hit(row, column).is_some_and(is_hover_reactive);
+    prev_reactive || cur_reactive
+}
+
+/// Handles `Drag(Left)` in strict gesture priority order:
+/// 1. Active `PaneDividerDrag`
+/// 2. Active `ScrollbarDrag`
+/// 3. Active/Pending `DragSelectionState`
+pub fn handle_drag(column: u16, row: u16, app: &mut AppState, ui: &mut UiState) -> bool {
+    if let Some(div_id) = ui.divider_drag.active_id() {
+        match div_id {
+            DividerId::Nav => {
+                let max_w = (ui.term_width / 2).max(16);
+                if let Some(new_w) = ui.divider_drag.update(column, 16, max_w) {
+                    ui.nav_width_override = Some(new_w);
+                    return true;
+                }
+            }
+            DividerId::Thread => {
+                let nav_used = if ui.show_nav_rail {
+                    ui.nav_area.width.saturating_add(1)
+                } else {
+                    0
+                };
+                let avail = ui.term_width.saturating_sub(nav_used);
+                let max_w = avail.saturating_sub(24).max(24);
+                if let Some(new_w) = ui.divider_drag.update_reversed(column, 24, max_w) {
+                    ui.thread_width_override = Some(new_w);
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    if let Some(scroll_id) = ui.scrollbar_drag.active_id() {
+        if let Some(new_offset) = ui.scrollbar_drag.update(row) {
+            apply_scrollbar_offset(scroll_id, new_offset, app, ui);
+            return true;
+        }
+        return false;
+    }
+
+    ui.drag_selection.on_drag(Position::new(column, row))
+}
+
+/// Handles `Up(Left)` in strict gesture priority order:
+/// 1. Active `PaneDividerDrag`
+/// 2. Active `ScrollbarDrag`
+/// 3. Active `DragSelectionState` -> extracts text from `last_frame_buf`, copies via arboard + OSC 52
+pub(super) fn handle_up(column: u16, row: u16, _app: &mut AppState, ui: &mut UiState) -> bool {
+    if let Some(div_id) = ui.divider_drag.active_id() {
+        if let Some(final_w) = ui.divider_drag.end() {
+            match div_id {
+                DividerId::Nav => ui.nav_width_override = Some(final_w),
+                DividerId::Thread => ui.thread_width_override = Some(final_w),
+            }
+            return true;
+        }
+    }
+
+    if ui.scrollbar_drag.end().is_some() {
+        return true;
+    }
+
+    if let Some((pane, anchor, cursor)) = ui.drag_selection.on_up(Position::new(column, row)) {
+        if let Some(ref buf) = ui.last_frame_buf {
+            let text = extract_selection_text(buf, pane, anchor, cursor);
+            if !text.is_empty() {
+                composer::copy_selection_to_clipboard(&text, ui);
+            }
+        }
+        return true;
+    }
+
+    false
+}
+
+pub(super) fn apply_scrollbar_offset(
+    id: ScrollId,
+    offset: usize,
+    app: &AppState,
+    ui: &mut UiState,
+) {
+    match id {
+        ScrollId::Chat => ui.chat_scroll.set_offset(offset),
+        ScrollId::Thread => ui.thread_scroll.set_offset(offset),
+        ScrollId::Nav => {
+            let rows = nav_pane::nav_rows_cached(app, ui);
+            if rows.is_empty() {
+                return;
+            }
+            let height = ui.nav_area.height as usize;
+            let raw_idx = if offset == 0 {
+                0
+            } else {
+                offset
+                    .saturating_add(height.saturating_sub(1))
+                    .min(rows.len() - 1)
+            };
+            let target_idx = if rows
+                .get(raw_idx)
+                .is_some_and(nav_pane::NavRow::is_selectable)
+            {
+                raw_idx
+            } else if let Some(next) = (raw_idx + 1..rows.len()).find(|&i| rows[i].is_selectable())
+            {
+                next
+            } else if let Some(prev) = (0..raw_idx).rev().find(|&i| rows[i].is_selectable()) {
+                prev
+            } else {
+                raw_idx
+            };
+            ui.nav_selected = target_idx;
+        }
+        ScrollId::ImagePreview => {
+            if let Some(Overlay::ImagePreview(preview)) = ui.overlays.last_mut() {
+                preview.scroll_y = offset.min(u16::MAX as usize) as u16;
+            }
+        }
+    }
+}
 
 pub(super) fn handle_mouse_scroll(
     app: &mut AppState,
@@ -42,13 +205,49 @@ pub(super) fn handle_mouse_scroll(
 }
 
 pub(super) fn handle_click(column: u16, row: u16, app: &mut AppState, ui: &mut UiState) -> bool {
+    let pos = Position::new(column, row);
     let target = ui.hitmap.hit(row, column);
 
     if !ui.overlays.is_empty() {
         match target {
+            Some(HitTarget::Scrollbar { id, geom }) => {
+                ui.clicks.reset();
+                ui.last_click_target = None;
+                ui.drag_selection.clear();
+                handle_scrollbar_click(id, geom, row, app, ui);
+                return false;
+            }
+            Some(HitTarget::ThemePickerFilter) => {
+                ui.clicks.reset();
+                ui.last_click_target = None;
+                ui.drag_selection.clear();
+                if let Some(Overlay::ThemePicker(picker)) = ui.overlays.last_mut() {
+                    picker.filter_active = true;
+                }
+                return false;
+            }
             Some(HitTarget::OverlayItem { index }) => {
+                ui.drag_selection.clear();
                 let clicked_target = HitTarget::OverlayItem { index };
-                let now = Instant::now();
+                let prev_target = ui.last_click_target;
+                let click_kind = ui.clicks.record(pos);
+                let is_double_same = click_kind.is_double() && prev_target == Some(clicked_target);
+
+                if let Some(Overlay::ThemePicker(picker)) = ui.overlays.last_mut() {
+                    if picker.selected == index || is_double_same {
+                        ui.clicks.reset();
+                        ui.last_click_target = None;
+                        ui.theme_picker_hover = None;
+                        return dispatch(Action::Activate, app, ui);
+                    }
+                    ui.last_click_target = Some(clicked_target);
+                    if let Some(entry) = picker.select_filtered(index) {
+                        let tokens = Box::new(entry.tokens.clone());
+                        return dispatch(Action::PreviewTheme(tokens), app, ui);
+                    }
+                    return false;
+                }
+
                 let should_activate = match ui.overlays.last() {
                     Some(Overlay::FilePicker(picker)) => match picker.mode {
                         PickerMode::ZoxideJump => true,
@@ -60,11 +259,7 @@ pub(super) fn handle_click(column: u16, row: u16, app: &mut AppState, ui: &mut U
                             if is_dir {
                                 true
                             } else {
-                                let was_selected = picker.selected == index;
-                                let is_repeat_click = ui
-                                    .last_click
-                                    .is_some_and(|(_, _, _, prev_hit)| prev_hit == clicked_target);
-                                was_selected && is_repeat_click
+                                picker.selected == index && is_double_same
                             }
                         }
                     },
@@ -73,20 +268,75 @@ pub(super) fn handle_click(column: u16, row: u16, app: &mut AppState, ui: &mut U
                 };
                 dispatch(Action::OverlaySelect(index), app, ui);
                 if should_activate {
-                    ui.last_click = None;
+                    ui.clicks.reset();
+                    ui.last_click_target = None;
                     return dispatch(Action::Activate, app, ui);
                 }
-                ui.last_click = Some((now, column, row, clicked_target));
+                ui.last_click_target = Some(clicked_target);
                 return false;
             }
             Some(HitTarget::Button(ButtonId::ConfirmOk)) => {
-                ui.last_click = None;
+                ui.clicks.reset();
+                ui.last_click_target = None;
+                ui.drag_selection.clear();
                 return dispatch(Action::Activate, app, ui);
             }
             Some(HitTarget::Button(ButtonId::ConfirmCancel)) => {
-                ui.last_click = None;
+                ui.clicks.reset();
+                ui.last_click_target = None;
+                ui.drag_selection.clear();
                 ui.close_top_overlay();
                 return false;
+            }
+            Some(HitTarget::Button(ButtonId::ImagePrev)) => {
+                ui.clicks.reset();
+                ui.last_click_target = None;
+                if let Some(Overlay::ImagePreview(preview)) = ui.overlays.last_mut() {
+                    preview.prev_image();
+                    return dispatch(Action::LoadPreviewImage, app, ui);
+                }
+                return false;
+            }
+            Some(HitTarget::Button(ButtonId::ImageNext)) => {
+                ui.clicks.reset();
+                ui.last_click_target = None;
+                if let Some(Overlay::ImagePreview(preview)) = ui.overlays.last_mut() {
+                    preview.next_image();
+                    return dispatch(Action::LoadPreviewImage, app, ui);
+                }
+                return false;
+            }
+            Some(HitTarget::Button(ButtonId::ImageZoomOut)) => {
+                ui.clicks.reset();
+                ui.last_click_target = None;
+                if let Some(Overlay::ImagePreview(preview)) = ui.overlays.last_mut() {
+                    preview.zoom_out();
+                    return dispatch(Action::LoadPreviewImage, app, ui);
+                }
+                return false;
+            }
+            Some(HitTarget::Button(ButtonId::ImageZoomIn)) => {
+                ui.clicks.reset();
+                ui.last_click_target = None;
+                if let Some(Overlay::ImagePreview(preview)) = ui.overlays.last_mut() {
+                    preview.zoom_in();
+                    return dispatch(Action::LoadPreviewImage, app, ui);
+                }
+                return false;
+            }
+            Some(HitTarget::Button(ButtonId::ImageFit)) => {
+                ui.clicks.reset();
+                ui.last_click_target = None;
+                if let Some(Overlay::ImagePreview(preview)) = ui.overlays.last_mut() {
+                    preview.reset_zoom();
+                    return dispatch(Action::LoadPreviewImage, app, ui);
+                }
+                return false;
+            }
+            Some(HitTarget::Button(ButtonId::ImageProtocol)) => {
+                ui.clicks.reset();
+                ui.last_click_target = None;
+                return dispatch(Action::CycleImageProtocol, app, ui);
             }
             Some(HitTarget::Button(ButtonId::HtmlToggleRaw)) => {
                 if let Some(Overlay::HtmlPreview(preview)) = ui.overlays.last_mut() {
@@ -98,6 +348,9 @@ pub(super) fn handle_click(column: u16, row: u16, app: &mut AppState, ui: &mut U
                 return dispatch(Action::ServeHtmlPreview, app, ui);
             }
             Some(HitTarget::OverlayBody) => {
+                if let Some(body_rect) = ui.hitmap.region_of(HitTarget::OverlayBody) {
+                    ui.drag_selection.on_down(body_rect, pos);
+                }
                 if let Some(Overlay::HtmlPreview(preview)) = ui.overlays.last_mut() {
                     let outcome = preview.handle_screen_click(column, row);
                     if let OverlayOutcome::Dispatch(next) = outcome {
@@ -106,9 +359,11 @@ pub(super) fn handle_click(column: u16, row: u16, app: &mut AppState, ui: &mut U
                 }
                 return false;
             }
-            // Clicking outside the modal (either empty background or an underlying pane target) closes the top overlay.
+            // Clicking HitTarget::OverlayBackdrop (or anything outside the topmost modal) closes the top overlay.
             _ => {
-                ui.last_click = None;
+                ui.clicks.reset();
+                ui.last_click_target = None;
+                ui.drag_selection.clear();
                 let was_theme_picker = matches!(ui.overlays.last(), Some(Overlay::ThemePicker(_)));
                 ui.close_top_overlay();
                 if was_theme_picker {
@@ -119,19 +374,67 @@ pub(super) fn handle_click(column: u16, row: u16, app: &mut AppState, ui: &mut U
         }
     }
 
+    // Priority 1: Drag-exclusive workspace targets (PaneDivider, Scrollbar).
+    match target {
+        Some(HitTarget::PaneDivider(div_id)) => {
+            ui.clicks.reset();
+            ui.last_click_target = None;
+            ui.drag_selection.clear();
+            let initial_width = match div_id {
+                DividerId::Nav => {
+                    if ui.nav_area.width > 0 {
+                        ui.nav_area.width
+                    } else {
+                        ui.nav_width_override.unwrap_or(28)
+                    }
+                }
+                DividerId::Thread => {
+                    if ui.thread_scroll.area.width > 0 {
+                        ui.thread_scroll.area.width
+                    } else {
+                        ui.thread_width_override.unwrap_or(42)
+                    }
+                }
+            };
+            ui.divider_drag.start(div_id, column, initial_width);
+            return false;
+        }
+        Some(HitTarget::Scrollbar { id, geom }) => {
+            ui.clicks.reset();
+            ui.last_click_target = None;
+            ui.drag_selection.clear();
+            handle_scrollbar_click(id, geom, row, app, ui);
+            return false;
+        }
+        _ => {}
+    }
+
+    // Arm universal drag text selection on readable content panes (0-1 cell jitter stays Pending).
+    if ui.thread_drawer_open && ui.thread_scroll.area.contains(pos) {
+        ui.drag_selection.on_down(ui.thread_scroll.area, pos);
+    } else if ui.chat_scroll.area.contains(pos) {
+        ui.drag_selection.on_down(ui.chat_scroll.area, pos);
+    } else if ui.nav_area.contains(pos) {
+        ui.drag_selection.on_down(ui.nav_area, pos);
+    } else {
+        ui.drag_selection.clear();
+    }
+
     if let Some(hit) = target {
-        let now = Instant::now();
+        let prev_target = ui.last_click_target;
+        let click_kind = ui.clicks.record(pos);
         let is_double_click = matches!(hit, HitTarget::Message { .. })
-            && ui.last_click.is_some_and(|(t, _, _, prev_hit)| {
-                prev_hit == hit && now.duration_since(t) <= Duration::from_millis(400)
-            });
+            && click_kind.is_double()
+            && prev_target == Some(hit);
         if is_double_click {
-            ui.last_click = None;
+            ui.clicks.reset();
+            ui.last_click_target = None;
+            ui.drag_selection.clear();
             if let HitTarget::Message { scope, msg_index } = hit {
                 return dispatch(Action::ReplyTo { scope, msg_index }, app, ui);
             }
         }
-        ui.last_click = Some((now, column, row, hit));
+        ui.last_click_target = Some(hit);
 
         if hit == HitTarget::ThreadComposer {
             if !ui.composer_target_thread {
@@ -166,8 +469,8 @@ pub(super) fn handle_click(column: u16, row: u16, app: &mut AppState, ui: &mut U
         return dispatch(act, app, ui);
     }
 
-    ui.last_click = None;
-    let pos = Position { x: column, y: row };
+    ui.clicks.reset();
+    ui.last_click_target = None;
     if ui.thread_drawer_open && ui.thread_scroll.area.contains(pos) {
         ui.set_focus(Focus::Thread);
     } else if ui.chat_scroll.area.contains(pos) {
@@ -176,6 +479,34 @@ pub(super) fn handle_click(column: u16, row: u16, app: &mut AppState, ui: &mut U
         ui.set_focus(Focus::Nav);
     }
     false
+}
+
+fn handle_scrollbar_click(
+    id: ScrollId,
+    geom: bitefoundry_tui_mouse::ScrollbarGeom,
+    row: u16,
+    app: &AppState,
+    ui: &mut UiState,
+) {
+    match geom.click_action(row) {
+        ScrollbarAction::ThumbGrab { grab_offset } => {
+            ui.scrollbar_drag.start(id, geom, grab_offset);
+        }
+        ScrollbarAction::PageUp => {
+            let next = geom.scroll_offset.saturating_sub(geom.page_step());
+            apply_scrollbar_offset(id, next, app, ui);
+        }
+        ScrollbarAction::PageDown => {
+            let next = geom
+                .scroll_offset
+                .saturating_add(geom.page_step())
+                .min(geom.max_scroll());
+            apply_scrollbar_offset(id, next, app, ui);
+        }
+        ScrollbarAction::JumpTo(offset) => {
+            apply_scrollbar_offset(id, offset, app, ui);
+        }
+    }
 }
 
 pub(super) fn click_attachment(
@@ -278,6 +609,12 @@ fn action_for_target(target: HitTarget) -> Action {
             ButtonId::NarrowChat => Action::SelectNarrowPane(NarrowPane::Chat),
             ButtonId::NarrowThread => Action::SelectNarrowPane(NarrowPane::Thread),
             ButtonId::ImagePreview => Action::OpenImagePreview,
+            ButtonId::ImagePrev => Action::Input('['),
+            ButtonId::ImageNext => Action::Input(']'),
+            ButtonId::ImageZoomOut => Action::Input('-'),
+            ButtonId::ImageZoomIn => Action::Input('+'),
+            ButtonId::ImageFit => Action::Input('0'),
+            ButtonId::ImageProtocol => Action::CycleImageProtocol,
             ButtonId::HtmlPreview => Action::OpenHtmlPreview,
             ButtonId::HtmlToggleRaw => Action::Input('m'),
             ButtonId::HtmlOpenBrowser => Action::ServeHtmlPreview,
@@ -302,9 +639,12 @@ fn action_for_target(target: HitTarget) -> Action {
         HitTarget::SubjectInput => Action::FocusSubject,
         HitTarget::Composer => Action::OpenComposer,
         HitTarget::ThreadComposer => Action::OpenComposer,
+        HitTarget::OverlayBackdrop => Action::CloseOverlay,
         HitTarget::OverlayBody => Action::Noop,
+        HitTarget::ThemePickerFilter => Action::Noop,
         HitTarget::OverlayItem { index } => Action::OverlaySelect(index),
         HitTarget::MentionCandidate(index) => Action::SelectMention(index),
+        HitTarget::PaneDivider(_) | HitTarget::Scrollbar { .. } => Action::Noop,
     }
 }
 

@@ -244,6 +244,19 @@ pub enum Action {
         column: u16,
         row: u16,
     },
+    MouseDrag {
+        column: u16,
+        row: u16,
+    },
+    MouseUp {
+        column: u16,
+        row: u16,
+    },
+    MouseMove {
+        column: u16,
+        row: u16,
+    },
+    ToggleMouseCapture,
     ShowToast(String),
 
     // Inline Images, Interactive HTML Preview & Updater
@@ -262,6 +275,8 @@ pub enum Action {
     ApplySelfUpdate,
 }
 
+pub use mouse::{handle_drag as handle_mouse_drag, handle_move as handle_mouse_move};
+
 /// Dispatches an `Action`, mutating `app` and `ui`.
 /// Returns `true` when the application should exit.
 pub fn dispatch(action: Action, app: &mut AppState, ui: &mut UiState) -> bool {
@@ -270,8 +285,28 @@ pub fn dispatch(action: Action, app: &mut AppState, ui: &mut UiState) -> bool {
         return true;
     }
 
+    if matches!(action, Action::ToggleMouseCapture) {
+        mouse::toggle_mouse_capture(ui);
+        return false;
+    }
+
     if let Action::Click { column, row } = action {
         return mouse::handle_click(column, row, app, ui);
+    }
+
+    if let Action::MouseDrag { column, row } = action {
+        let _ = mouse::handle_drag(column, row, app, ui);
+        return false;
+    }
+
+    if let Action::MouseUp { column, row } = action {
+        let _ = mouse::handle_up(column, row, app, ui);
+        return false;
+    }
+
+    if let Action::MouseMove { column, row } = action {
+        let _ = mouse::handle_move(column, row, ui);
+        return false;
     }
 
     if let Action::OpenContextMenuAt { column, row } = action {
@@ -302,6 +337,10 @@ pub fn dispatch(action: Action, app: &mut AppState, ui: &mut UiState) -> bool {
                 return false;
             }
             OverlayOutcome::Close => {
+                if matches!(top, Overlay::ThemePicker(_)) {
+                    ui.theme_picker_hover = None;
+                    ui.theme_picker_layout = bitefoundry_theme::ThemePickerLayout::default();
+                }
                 return false;
             }
             OverlayOutcome::Dispatch(next) => {
@@ -309,6 +348,10 @@ pub fn dispatch(action: Action, app: &mut AppState, ui: &mut UiState) -> bool {
                 return dispatch_without_overlay(next, app, ui);
             }
             OverlayOutcome::CloseAndDispatch(next) => {
+                if matches!(top, Overlay::ThemePicker(_)) {
+                    ui.theme_picker_hover = None;
+                    ui.theme_picker_layout = bitefoundry_theme::ThemePickerLayout::default();
+                }
                 return dispatch(next, app, ui);
             }
             OverlayOutcome::NotHandled => {
@@ -330,8 +373,28 @@ pub(super) fn dispatch_without_overlay(
         return true;
     }
 
+    if matches!(action, Action::ToggleMouseCapture) {
+        mouse::toggle_mouse_capture(ui);
+        return false;
+    }
+
     if let Action::Click { column, row } = action {
         return mouse::handle_click(column, row, app, ui);
+    }
+
+    if let Action::MouseDrag { column, row } = action {
+        let _ = mouse::handle_drag(column, row, app, ui);
+        return false;
+    }
+
+    if let Action::MouseUp { column, row } = action {
+        let _ = mouse::handle_up(column, row, app, ui);
+        return false;
+    }
+
+    if let Action::MouseMove { column, row } = action {
+        let _ = mouse::handle_move(column, row, ui);
+        return false;
     }
 
     if let Action::OpenContextMenuAt { column, row } = action {
