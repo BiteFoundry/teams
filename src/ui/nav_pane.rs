@@ -812,7 +812,7 @@ fn render_nav_row(
     };
 
     match row {
-        NavRow::SectionHeader { .. } => unreachable!(),
+        NavRow::SectionHeader { .. } => Line::default(),
         NavRow::Chat {
             title,
             kind,

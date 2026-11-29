@@ -399,7 +399,7 @@ pub async fn resolve_post_target(
                 ),
                 (Some(ce), None) => format!("the chats lookup failed: {ce:#}"),
                 (None, Some(te)) => format!("the teams/channels lookup failed: {te:#}"),
-                (None, None) => unreachable!(),
+                (None, None) => "the remote lookup failed".to_string(),
             };
             let closest = format_candidates(&[&found]);
             let message = format!(

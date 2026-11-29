@@ -407,7 +407,9 @@ fn render_inline(input: &str, mentions: &mut MentionTracker) -> String {
         }
 
         // Escape next character literally and safely
-        let ch = rest.chars().next().unwrap();
+        let Some(ch) = rest.chars().next() else {
+            break;
+        };
         push_escaped_char(&mut out, ch);
         i += ch.len_utf8();
     }

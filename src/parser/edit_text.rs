@@ -85,7 +85,10 @@ pub(crate) fn replace_html_text(html: &str, find: &str, replacement: &str) -> Re
     while let Some(index) = source_text[offset..].find(find) {
         let start = offset + index;
         let end = start + find.len();
-        offset = start + source_text[start..].chars().next().unwrap().len_utf8();
+        let Some(first) = source_text[start..].chars().next() else {
+            break;
+        };
+        offset = start + first.len_utf8();
         if let (Some(start), Some(end)) = (source_offsets[start], source_offsets[end]) {
             if html[start..end].match_indices('<').any(|(pos, _)| {
                 html.as_bytes().get(start + pos + 1).is_some_and(|next| {
@@ -119,9 +122,8 @@ fn decode_source(html: &str) -> (String, Vec<Option<usize>>) {
     let mut text = String::with_capacity(html.len());
     let mut offsets = vec![Some(0)];
     let mut source = 0;
-    while source < html.len() {
+    while let Some(first) = html[source..].chars().next() {
         let rest = &html[source..];
-        let first = rest.chars().next().unwrap();
         if let Some((len, ch, extra)) = rest.strip_prefix('&').and_then(character_reference) {
             source += len + 1;
             text.push(ch);
@@ -157,7 +159,8 @@ fn character_reference(input: &str) -> Option<(usize, char, Option<char>)> {
         let ch = match value {
             0 => '\u{fffd}',
             0x80..=0x9f => C1_REPLACEMENTS[value as usize - 0x80]
-                .unwrap_or_else(|| char::from_u32(value).unwrap()),
+                .or_else(|| char::from_u32(value))
+                .unwrap_or('\u{fffd}'),
             _ => char::from_u32(value).unwrap_or('\u{fffd}'),
         };
         return Some((input.len() - digits.len() + len + semicolon, ch, None));
