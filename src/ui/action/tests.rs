@@ -86,7 +86,20 @@ fn format_osc52_sequence_caps_oversized_utf8_cleanly() {
 
 fn test_app_and_ui() -> (AppState, UiState) {
     let cfg = crate::config::AppConfig::default();
-    let auth = crate::auth::AuthManager::new(cfg.clone()).unwrap();
+    let auth = crate::auth::AuthManager::from_tokens(
+        cfg.clone(),
+        crate::auth::StoredTokens {
+            access_token: "test-token".into(),
+            refresh_token: None,
+            expires_at: 9_999_999_999,
+            client_id: "test-client".into(),
+            tenant_id: "test-tenant".into(),
+            user_id: Some("u-test".into()),
+            user_display_name: Some("Test User".into()),
+            user_email: Some("test@example.com".into()),
+            auth_mode: "access_token".into(),
+        },
+    );
     let graph = crate::graph::GraphClient::new(cfg.clone(), auth.clone()).unwrap();
     let storage = crate::storage::Storage::open_in_memory().unwrap();
     let (event_tx, _event_rx) = tokio::sync::mpsc::unbounded_channel();
@@ -817,7 +830,20 @@ async fn html_preview_entry_points_onclick_raw_toggle_and_native_axum_serving() 
     use tokio::net::TcpStream;
 
     let cfg = crate::config::AppConfig::default();
-    let auth = crate::auth::AuthManager::new(cfg.clone()).unwrap();
+    let auth = crate::auth::AuthManager::from_tokens(
+        cfg.clone(),
+        crate::auth::StoredTokens {
+            access_token: "test-token".into(),
+            refresh_token: None,
+            expires_at: 9_999_999_999,
+            client_id: "test-client".into(),
+            tenant_id: "test-tenant".into(),
+            user_id: Some("u-test".into()),
+            user_display_name: Some("Test User".into()),
+            user_email: Some("test@example.com".into()),
+            auth_mode: "access_token".into(),
+        },
+    );
     let graph = crate::graph::GraphClient::new(cfg.clone(), auth.clone()).unwrap();
     let storage = crate::storage::Storage::open_in_memory().unwrap();
     let (event_tx, _event_rx) = tokio::sync::mpsc::unbounded_channel();
@@ -1038,7 +1064,20 @@ async fn image_preview_sniffs_html_bytes_and_auto_routes_to_html_preview() {
         graph_base_url: format!("http://127.0.0.1:{}", addr.port()),
         ..Default::default()
     };
-    let auth = crate::auth::AuthManager::new(cfg.clone()).unwrap();
+    let auth = crate::auth::AuthManager::from_tokens(
+        cfg.clone(),
+        crate::auth::StoredTokens {
+            access_token: "test-token".into(),
+            refresh_token: None,
+            expires_at: 9_999_999_999,
+            client_id: "test-client".into(),
+            tenant_id: "test-tenant".into(),
+            user_id: Some("u-test".into()),
+            user_display_name: Some("Test User".into()),
+            user_email: Some("test@example.com".into()),
+            auth_mode: "access_token".into(),
+        },
+    );
     let graph = crate::graph::GraphClient::new(cfg.clone(), auth.clone()).unwrap();
     let storage = crate::storage::Storage::open_in_memory().unwrap();
     let (event_tx, _event_rx) = tokio::sync::mpsc::unbounded_channel();
