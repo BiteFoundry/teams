@@ -119,9 +119,66 @@ async fn dispatch_command(
     no_nerd_fonts: bool,
     command: Option<Command>,
 ) -> Result<()> {
+    let Some(command) = command else {
+        return Box::pin(cmd_tui(cfg, persona, theme_override, no_nerd_fonts)).await;
+    };
     match command {
-        None => Box::pin(cmd_tui(cfg, persona, theme_override, no_nerd_fonts)).await,
-        Some(Command::Login {
+        cmd @ (Command::Login { .. }
+        | Command::Logout { .. }
+        | Command::Whoami { .. }
+        | Command::Doctor { .. }
+        | Command::Update { .. }
+        | Command::Tui
+        | Command::Serve { .. }
+        | Command::Mcp
+        | Command::Daemon { .. }) => {
+            Box::pin(dispatch_auth_and_app_command(
+                cfg,
+                persona,
+                theme_override,
+                no_nerd_fonts,
+                cmd,
+            ))
+            .await
+        }
+        cmd @ (Command::Chats { .. }
+        | Command::NewChat { .. }
+        | Command::UpdateChat { .. }
+        | Command::Teams { .. }
+        | Command::Channels { .. }
+        | Command::Members { .. }
+        | Command::Users { .. }
+        | Command::Search { .. }
+        | Command::Presence { .. }) => Box::pin(dispatch_conversation_command(cfg, cmd)).await,
+        cmd @ (Command::Read { .. }
+        | Command::Thread { .. }
+        | Command::Send { .. }
+        | Command::Reply { .. }
+        | Command::SendFile { .. }) => {
+            Box::pin(dispatch_read_and_send_command(cfg, theme_override, cmd)).await
+        }
+        cmd @ (Command::Download { .. }
+        | Command::React { .. }
+        | Command::Edit { .. }
+        | Command::Delete { .. }) => Box::pin(dispatch_message_action_command(cfg, cmd)).await,
+        cmd @ (Command::Sync { .. }
+        | Command::Export { .. }
+        | Command::Preview { .. }
+        | Command::PreviewFile { .. }) => {
+            Box::pin(dispatch_sync_and_preview_command(cfg, cmd)).await
+        }
+    }
+}
+
+async fn dispatch_auth_and_app_command(
+    cfg: &mut AppConfig,
+    persona: Persona,
+    theme_override: Option<&str>,
+    no_nerd_fonts: bool,
+    command: Command,
+) -> Result<()> {
+    match command {
+        Command::Login {
             client_id,
             tenant_id,
             device_code,
@@ -129,7 +186,7 @@ async fn dispatch_command(
             token,
             port,
             json,
-        }) => {
+        } => {
             Box::pin(cmd_login(
                 cfg,
                 LoginOptions {
@@ -144,35 +201,73 @@ async fn dispatch_command(
             ))
             .await
         }
-        Some(Command::Logout { json }) => Box::pin(cmd_logout(cfg, json)).await,
-        Some(Command::Whoami { json }) => Box::pin(cmd_whoami(cfg, persona, json)).await,
-        Some(Command::Doctor { probe, json }) => {
-            Box::pin(cmd_doctor(cfg, persona, probe, json)).await
+        Command::Logout { json } => Box::pin(cmd_logout(cfg, json)).await,
+        Command::Whoami { json } => Box::pin(cmd_whoami(cfg, persona, json)).await,
+        Command::Doctor { probe, json } => Box::pin(cmd_doctor(cfg, persona, probe, json)).await,
+        Command::Update {
+            check,
+            force,
+            repo,
+            json,
+        } => Box::pin(cmd_update(cfg, check, force, repo.as_deref(), json)).await,
+        Command::Tui => Box::pin(cmd_tui(cfg, persona, theme_override, no_nerd_fonts)).await,
+        Command::Serve {
+            bind,
+            port,
+            token,
+            allow_keyless,
+            cors_origin,
+        } => {
+            let (_auth, graph, storage) = Box::pin(open_runtime(cfg, false)).await?;
+            Box::pin(serve::run(
+                cfg.clone(),
+                graph,
+                storage,
+                ServeOptions {
+                    bind,
+                    port,
+                    token,
+                    allow_keyless,
+                    cors_origins: cors_origin,
+                },
+            ))
+            .await
         }
-        Some(Command::Chats {
+        Command::Mcp => {
+            let (_auth, graph, storage) = Box::pin(open_runtime(cfg, false)).await?;
+            Box::pin(crate::mcp::run(cfg.clone(), graph, storage)).await
+        }
+        Command::Daemon { command } => Box::pin(dispatch_daemon_command(cfg, command)).await,
+        _ => unreachable!(),
+    }
+}
+
+async fn dispatch_conversation_command(cfg: &AppConfig, command: Command) -> Result<()> {
+    match command {
+        Command::Chats {
             limit,
             refresh,
             cached,
             json,
-        }) => Box::pin(cmd_chats(cfg, limit, refresh, cached, json)).await,
-        Some(Command::NewChat {
+        } => Box::pin(cmd_chats(cfg, limit, refresh, cached, json)).await,
+        Command::NewChat {
             to,
             topic,
             message,
             json,
-        }) => Box::pin(cmd_new_chat(cfg, to, topic, message, json)).await,
-        Some(Command::UpdateChat {
+        } => Box::pin(cmd_new_chat(cfg, to, topic, message, json)).await,
+        Command::UpdateChat {
             target,
             topic,
             json,
-        }) => Box::pin(cmd_update_chat(cfg, &target, &topic, json)).await,
-        Some(Command::Teams {
+        } => Box::pin(cmd_update_chat(cfg, &target, &topic, json)).await,
+        Command::Teams {
             limit,
             cursor,
             refresh,
             cached,
             json,
-        }) => {
+        } => {
             Box::pin(cmd_teams(
                 cfg,
                 limit,
@@ -183,14 +278,14 @@ async fn dispatch_command(
             ))
             .await
         }
-        Some(Command::Channels {
+        Command::Channels {
             team_query,
             limit,
             cursor,
             refresh,
             cached,
             json,
-        }) => {
+        } => {
             Box::pin(cmd_channels(
                 cfg,
                 &team_query,
@@ -202,7 +297,58 @@ async fn dispatch_command(
             ))
             .await
         }
-        Some(Command::Read {
+        Command::Members {
+            target,
+            limit,
+            cursor,
+            offline,
+            json,
+        } => {
+            Box::pin(cmd_members(
+                cfg,
+                &target,
+                limit,
+                cursor.as_deref(),
+                offline,
+                json,
+            ))
+            .await
+        }
+        Command::Users { query, limit, json } => {
+            Box::pin(cmd_users(cfg, &query, limit, json)).await
+        }
+        Command::Search {
+            query,
+            target,
+            limit,
+            json,
+        } => Box::pin(cmd_search(cfg, &query, target.as_deref(), limit, json)).await,
+        Command::Presence {
+            set,
+            activity,
+            expiration_mins,
+            json,
+        } => {
+            Box::pin(cmd_presence(
+                cfg,
+                set.as_deref(),
+                activity.as_deref(),
+                expiration_mins,
+                json,
+            ))
+            .await
+        }
+        _ => unreachable!(),
+    }
+}
+
+async fn dispatch_read_and_send_command(
+    cfg: &AppConfig,
+    theme_override: Option<&str>,
+    command: Command,
+) -> Result<()> {
+    match command {
+        Command::Read {
             target,
             limit,
             before,
@@ -214,7 +360,7 @@ async fn dispatch_command(
             full,
             print,
             pager,
-        }) => {
+        } => {
             let full_args = format_full_args(limit, before.as_deref(), offline);
             Box::pin(cmd_read(
                 cfg,
@@ -235,7 +381,7 @@ async fn dispatch_command(
             ))
             .await
         }
-        Some(Command::Thread {
+        Command::Thread {
             channel_target,
             root_msg_id,
             limit,
@@ -245,7 +391,7 @@ async fn dispatch_command(
             full,
             print,
             pager,
-        }) => {
+        } => {
             let full_args = format_full_args(limit, None, offline);
             Box::pin(cmd_thread_with_cache(
                 cfg,
@@ -265,7 +411,7 @@ async fn dispatch_command(
             ))
             .await
         }
-        Some(Command::Send {
+        Command::Send {
             target,
             markdown,
             subject,
@@ -273,7 +419,7 @@ async fn dispatch_command(
             important,
             json,
             full,
-        }) => {
+        } => {
             Box::pin(cmd_send(
                 cfg,
                 &target,
@@ -285,7 +431,7 @@ async fn dispatch_command(
             ))
             .await
         }
-        Some(Command::Reply {
+        Command::Reply {
             target,
             msg_id,
             markdown,
@@ -293,7 +439,7 @@ async fn dispatch_command(
             important,
             json,
             full,
-        }) => {
+        } => {
             Box::pin(cmd_reply(
                 cfg,
                 &target,
@@ -305,7 +451,7 @@ async fn dispatch_command(
             ))
             .await
         }
-        Some(Command::SendFile {
+        Command::SendFile {
             target,
             path,
             caption,
@@ -313,7 +459,7 @@ async fn dispatch_command(
             inline,
             json,
             full,
-        }) => {
+        } => {
             Box::pin(cmd_send_file(
                 cfg,
                 &target,
@@ -325,14 +471,20 @@ async fn dispatch_command(
             ))
             .await
         }
-        Some(Command::Download {
+        _ => unreachable!(),
+    }
+}
+
+async fn dispatch_message_action_command(cfg: &AppConfig, command: Command) -> Result<()> {
+    match command {
+        Command::Download {
             target,
             msg_id,
             index,
             thread,
             out,
             json,
-        }) => {
+        } => {
             Box::pin(cmd_download(
                 cfg,
                 &target,
@@ -344,14 +496,14 @@ async fn dispatch_command(
             ))
             .await
         }
-        Some(Command::React {
+        Command::React {
             target,
             msg_id,
             reaction,
             off,
             thread,
             json,
-        }) => {
+        } => {
             Box::pin(cmd_react(
                 cfg,
                 &target,
@@ -363,7 +515,7 @@ async fn dispatch_command(
             ))
             .await
         }
-        Some(Command::Edit {
+        Command::Edit {
             target,
             msg_id,
             new_markdown,
@@ -372,7 +524,7 @@ async fn dispatch_command(
             subject,
             thread,
             json,
-        }) => {
+        } => {
             let edit = MessageEdit::from_args(
                 new_markdown.as_deref(),
                 find.as_deref(),
@@ -389,13 +541,13 @@ async fn dispatch_command(
             ))
             .await
         }
-        Some(Command::Delete {
+        Command::Delete {
             target,
             msg_id,
             thread,
             yes,
             json,
-        }) => {
+        } => {
             Box::pin(cmd_delete(
                 cfg,
                 &target,
@@ -406,46 +558,26 @@ async fn dispatch_command(
             ))
             .await
         }
-        Some(Command::Members {
-            target,
-            limit,
-            cursor,
-            offline,
-            json,
-        }) => {
-            Box::pin(cmd_members(
-                cfg,
-                &target,
-                limit,
-                cursor.as_deref(),
-                offline,
-                json,
-            ))
-            .await
-        }
-        Some(Command::Users { query, limit, json }) => {
-            Box::pin(cmd_users(cfg, &query, limit, json)).await
-        }
-        Some(Command::Search {
-            query,
-            target,
-            limit,
-            json,
-        }) => Box::pin(cmd_search(cfg, &query, target.as_deref(), limit, json)).await,
-        Some(Command::Sync {
+        _ => unreachable!(),
+    }
+}
+
+async fn dispatch_sync_and_preview_command(cfg: &AppConfig, command: Command) -> Result<()> {
+    match command {
+        Command::Sync {
             target,
             chats,
             depth,
             json,
-        }) => Box::pin(cmd_sync(cfg, target.as_deref(), chats, depth, json)).await,
-        Some(Command::Export {
+        } => Box::pin(cmd_sync(cfg, target.as_deref(), chats, depth, json)).await,
+        Command::Export {
             target,
             format,
             include_threads,
             limit,
             offline,
             out,
-        }) => {
+        } => {
             Box::pin(cmd_export(
                 cfg,
                 &target,
@@ -457,22 +589,7 @@ async fn dispatch_command(
             ))
             .await
         }
-        Some(Command::Presence {
-            set,
-            activity,
-            expiration_mins,
-            json,
-        }) => {
-            Box::pin(cmd_presence(
-                cfg,
-                set.as_deref(),
-                activity.as_deref(),
-                expiration_mins,
-                json,
-            ))
-            .await
-        }
-        Some(Command::Preview {
+        Command::Preview {
             target,
             msg_id,
             attachment,
@@ -481,7 +598,7 @@ async fn dispatch_command(
             cols,
             rows,
             protocol,
-        }) => {
+        } => {
             Box::pin(cmd_preview_teams(
                 cfg,
                 target.as_deref(),
@@ -495,45 +612,12 @@ async fn dispatch_command(
             ))
             .await
         }
-        Some(Command::PreviewFile {
+        Command::PreviewFile {
             path,
             cols,
             rows,
             protocol,
-        }) => cmd_preview_local_file(cfg, &path, cols, rows, protocol.as_deref()),
-        Some(Command::Update {
-            check,
-            force,
-            repo,
-            json,
-        }) => Box::pin(cmd_update(cfg, check, force, repo.as_deref(), json)).await,
-        Some(Command::Tui) => Box::pin(cmd_tui(cfg, persona, theme_override, no_nerd_fonts)).await,
-        Some(Command::Serve {
-            bind,
-            port,
-            token,
-            allow_keyless,
-            cors_origin,
-        }) => {
-            let (_auth, graph, storage) = Box::pin(open_runtime(cfg, false)).await?;
-            Box::pin(serve::run(
-                cfg.clone(),
-                graph,
-                storage,
-                ServeOptions {
-                    bind,
-                    port,
-                    token,
-                    allow_keyless,
-                    cors_origins: cors_origin,
-                },
-            ))
-            .await
-        }
-        Some(Command::Mcp) => {
-            let (_auth, graph, storage) = Box::pin(open_runtime(cfg, false)).await?;
-            Box::pin(crate::mcp::run(cfg.clone(), graph, storage)).await
-        }
-        Some(Command::Daemon { command }) => Box::pin(dispatch_daemon_command(cfg, command)).await,
+        } => cmd_preview_local_file(cfg, &path, cols, rows, protocol.as_deref()),
+        _ => unreachable!(),
     }
 }

@@ -26,54 +26,62 @@ pub fn normalize_timestamp_sort_key(raw: &str) -> String {
     }
 }
 
-/// Initializes SQLite PRAGMAs, tables, indexes, and FTS5 virtual table.
-/// Returns `true` if `messages_fts` uses the `trigram` tokenizer, `false` if using `unicode61`.
-pub fn init_connection(conn: &Connection, is_memory: bool) -> Result<bool> {
-    apply_writer_pragmas(conn, &SqlitePoolConfig::default())
-        .context("Failed to configure SQLite PRAGMAs")?;
-    let mut prev_user_version: i64 = 0;
-    if !is_memory {
-        let ver = user_version(conn).unwrap_or(0);
-        prev_user_version = ver;
-        if ver == SCHEMA_USER_VERSION_TRIGRAM || ver == SCHEMA_USER_VERSION_UNICODE61 {
-            let intact: bool = conn
-                .query_row(
-                    "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='messages_fts')
-                     AND EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='thread_reply_windows')
-                     AND EXISTS(SELECT 1 FROM pragma_table_info('messages') WHERE name='created_at_sort')
-                     AND EXISTS(SELECT 1 FROM sqlite_master WHERE type='index' AND name='idx_messages_conv_root_created_id')
-                     AND EXISTS(SELECT 1 FROM sqlite_master WHERE type='index' AND name='idx_messages_has_mentions')
-                     AND EXISTS(SELECT 1 FROM sqlite_master WHERE type='index' AND name='idx_conversations_sort_v2')",
-                    [],
-                    |row| row.get(0),
-                )
-                .unwrap_or(false);
-            if intact {
-                return Ok(ver == SCHEMA_USER_VERSION_TRIGRAM);
-            }
-        }
-        if ver < FIRST_PURE_TEAMS_SCHEMA_VERSION {
-            conn.execute_batch(
-                "
-                DROP TABLE IF EXISTS mail_fts;
-                DROP TABLE IF EXISTS mail_messages;
-                DROP TABLE IF EXISTS mail_folders;
-                DROP TABLE IF EXISTS calendar_events;
-                DROP TABLE IF EXISTS contacts;
-                DROP TABLE IF EXISTS todo_tasks;
-                DROP TABLE IF EXISTS todo_lists;
-                DROP TABLE IF EXISTS onenote_fts;
-                DROP TABLE IF EXISTS onenote_page_details;
-                DROP TABLE IF EXISTS onenote_pages;
-                DROP TABLE IF EXISTS onenote_sections;
-                DROP TABLE IF EXISTS onenote_section_groups;
-                DROP TABLE IF EXISTS onenote_notebooks;
-                ",
+const CREATE_SORT_INDEXES_SQL: &str = "
+    CREATE INDEX IF NOT EXISTS idx_messages_conv_root_created_id
+        ON messages(conv_key, parent_msg_id, created_at_sort DESC, msg_id DESC);
+    CREATE INDEX IF NOT EXISTS idx_messages_created
+        ON messages(created_at_sort DESC);
+    CREATE INDEX IF NOT EXISTS idx_messages_has_mentions
+        ON messages(created_at_sort DESC, msg_id DESC)
+        WHERE deleted = 0 AND has_mentions = 1;
+";
+
+/// Checks whether an existing on-disk schema matches the current `user_version` and
+/// has all required tables, columns, and indexes intact.
+fn check_fast_path_version(conn: &Connection) -> (i64, Option<bool>) {
+    let ver = user_version(conn).unwrap_or(0);
+    if ver == SCHEMA_USER_VERSION_TRIGRAM || ver == SCHEMA_USER_VERSION_UNICODE61 {
+        let intact: bool = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='messages_fts')
+                 AND EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='thread_reply_windows')
+                 AND EXISTS(SELECT 1 FROM pragma_table_info('messages') WHERE name='created_at_sort')
+                 AND EXISTS(SELECT 1 FROM sqlite_master WHERE type='index' AND name='idx_messages_conv_root_created_id')
+                 AND EXISTS(SELECT 1 FROM sqlite_master WHERE type='index' AND name='idx_messages_has_mentions')
+                 AND EXISTS(SELECT 1 FROM sqlite_master WHERE type='index' AND name='idx_conversations_sort_v2')",
+                [],
+                |row| row.get(0),
             )
-            .context("Failed to drop legacy Outlook/OneNote tables")?;
+            .unwrap_or(false);
+        if intact {
+            return (ver, Some(ver == SCHEMA_USER_VERSION_TRIGRAM));
         }
     }
+    (ver, None)
+}
 
+fn drop_legacy_outlook_onenote_tables(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        "
+        DROP TABLE IF EXISTS mail_fts;
+        DROP TABLE IF EXISTS mail_messages;
+        DROP TABLE IF EXISTS mail_folders;
+        DROP TABLE IF EXISTS calendar_events;
+        DROP TABLE IF EXISTS contacts;
+        DROP TABLE IF EXISTS todo_tasks;
+        DROP TABLE IF EXISTS todo_lists;
+        DROP TABLE IF EXISTS onenote_fts;
+        DROP TABLE IF EXISTS onenote_page_details;
+        DROP TABLE IF EXISTS onenote_pages;
+        DROP TABLE IF EXISTS onenote_sections;
+        DROP TABLE IF EXISTS onenote_section_groups;
+        DROP TABLE IF EXISTS onenote_notebooks;
+        ",
+    )
+    .context("Failed to drop legacy Outlook/OneNote tables")
+}
+
+fn create_base_schema(conn: &Connection) -> Result<()> {
     conn.execute_batch(
         "
         CREATE TABLE IF NOT EXISTS conversations (
@@ -173,8 +181,10 @@ pub fn init_connection(conn: &Connection, is_memory: bool) -> Result<bool> {
         );
         ",
     )
-    .context("Failed to create base SQLite schema")?;
+    .context("Failed to create base SQLite schema")
+}
 
+fn migrate_has_mentions_column(conn: &Connection) -> Result<()> {
     let has_mentions_col = column_exists(conn, "messages", "has_mentions").unwrap_or(false);
     if !has_mentions_col {
         conn.execute_batch(
@@ -185,7 +195,10 @@ pub fn init_connection(conn: &Connection, is_memory: bool) -> Result<bool> {
         )
         .context("Failed to migrate messages.has_mentions column")?;
     }
+    Ok(())
+}
 
+fn migrate_created_at_sort_and_indexes(conn: &Connection) -> Result<()> {
     let has_created_at_sort_col =
         column_exists(conn, "messages", "created_at_sort").unwrap_or(false);
     let root_idx_uses_sort: bool = conn
@@ -242,35 +255,18 @@ pub fn init_connection(conn: &Connection, is_memory: bool) -> Result<bool> {
             )
             .context("Failed to drop legacy created_at indexes")?;
         }
-        tx.execute_batch(
-            "
-            CREATE INDEX IF NOT EXISTS idx_messages_conv_root_created_id
-                ON messages(conv_key, parent_msg_id, created_at_sort DESC, msg_id DESC);
-            CREATE INDEX IF NOT EXISTS idx_messages_created
-                ON messages(created_at_sort DESC);
-            CREATE INDEX IF NOT EXISTS idx_messages_has_mentions
-                ON messages(created_at_sort DESC, msg_id DESC)
-                WHERE deleted = 0 AND has_mentions = 1;
-            ",
-        )
-        .context("Failed to create created_at_sort indexes")?;
+        tx.execute_batch(CREATE_SORT_INDEXES_SQL)
+            .context("Failed to create created_at_sort indexes")?;
         tx.commit()
             .context("Failed to commit messages.created_at_sort migration transaction")?;
     } else {
-        conn.execute_batch(
-            "
-            CREATE INDEX IF NOT EXISTS idx_messages_conv_root_created_id
-                ON messages(conv_key, parent_msg_id, created_at_sort DESC, msg_id DESC);
-            CREATE INDEX IF NOT EXISTS idx_messages_created
-                ON messages(created_at_sort DESC);
-            CREATE INDEX IF NOT EXISTS idx_messages_has_mentions
-                ON messages(created_at_sort DESC, msg_id DESC)
-                WHERE deleted = 0 AND has_mentions = 1;
-            ",
-        )
-        .context("Failed to ensure created_at_sort indexes")?;
+        conn.execute_batch(CREATE_SORT_INDEXES_SQL)
+            .context("Failed to ensure created_at_sort indexes")?;
     }
+    Ok(())
+}
 
+fn ensure_messages_fts(conn: &Connection, is_memory: bool, prev_user_version: i64) -> Result<bool> {
     let tokenizer = ensure_fts5_table(
         conn,
         "messages_fts",
@@ -305,6 +301,32 @@ pub fn init_connection(conn: &Connection, is_memory: bool) -> Result<bool> {
             .context("Failed to commit messages_fts rowid alignment migration")?;
     }
 
+    Ok(messages_trigram)
+}
+
+/// Initializes SQLite PRAGMAs, tables, indexes, and FTS5 virtual table.
+/// Returns `true` if `messages_fts` uses the `trigram` tokenizer, `false` if using `unicode61`.
+pub fn init_connection(conn: &Connection, is_memory: bool) -> Result<bool> {
+    apply_writer_pragmas(conn, &SqlitePoolConfig::default())
+        .context("Failed to configure SQLite PRAGMAs")?;
+
+    let mut prev_user_version: i64 = 0;
+    if !is_memory {
+        let (ver, fast_path) = check_fast_path_version(conn);
+        prev_user_version = ver;
+        if let Some(trigram) = fast_path {
+            return Ok(trigram);
+        }
+        if ver < FIRST_PURE_TEAMS_SCHEMA_VERSION {
+            drop_legacy_outlook_onenote_tables(conn)?;
+        }
+    }
+
+    create_base_schema(conn)?;
+    migrate_has_mentions_column(conn)?;
+    migrate_created_at_sort_and_indexes(conn)?;
+
+    let messages_trigram = ensure_messages_fts(conn, is_memory, prev_user_version)?;
     if !is_memory {
         let version = if messages_trigram {
             SCHEMA_USER_VERSION_TRIGRAM

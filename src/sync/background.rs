@@ -45,327 +45,357 @@ pub(super) struct BackgroundLaneArgs {
     pub channel_ms: u64,
 }
 
-pub(super) fn spawn_background_lane(args: BackgroundLaneArgs) {
-    let BackgroundLaneArgs {
-        graph,
-        storage,
-        event_tx,
-        shared,
-        bg_focus_rx,
-        mut bg_rx,
-        shutdown_rx,
-        config_pinned,
-        chat_ms,
-        channel_ms,
-    } = args;
-    // Lane 2: Background Poll Lane (chat preview diff + $batch, rotating channel delta, presence polling, bulk refreshes)
-    let bg_shared = Arc::clone(&shared);
-    tokio::spawn(async move {
-        let mut chat_tick = time::interval(Duration::from_millis(chat_ms));
+#[derive(Clone, Copy)]
+enum PollBackoffLane {
+    Chat,
+    Channel,
+    Presence,
+}
+
+async fn load_current_pins() -> Option<HashSet<String>> {
+    tokio::task::spawn_blocking(|| {
+        AppConfig::load_from(&crate::config::config_file_path())
+            .ok()
+            .map(|cfg| cfg.pinned_convs.into_iter().collect::<HashSet<_>>())
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
+struct BackgroundLaneRunner {
+    graph: GraphClient,
+    storage: Storage,
+    event_tx: mpsc::UnboundedSender<CoreEvent>,
+    shared: Arc<SyncSharedState>,
+    bg_focus_rx: watch::Receiver<FocusTarget>,
+    bg_rx: mpsc::UnboundedReceiver<SyncCommand>,
+    shutdown_rx: watch::Receiver<bool>,
+    config_pinned: HashSet<String>,
+    chat_ms: u64,
+    channel_ms: u64,
+    chat_backoff: PeriodicBackoffTracker,
+    channel_backoff: PeriodicBackoffTracker,
+    was_idle: bool,
+    chat_cache: ChatPollCache,
+    chat_cache_seeded: bool,
+    chats_cursor_initialized: bool,
+    rolling_chat_cursor: usize,
+    channel_rotation: ChannelRotationState,
+    restricted_channels: HashSet<String>,
+    presence_cache: PresencePollCache,
+    presence_disabled_for_token: Option<String>,
+    chat_err_backoff: ErrorBackoffState,
+    channel_err_backoff: ErrorBackoffState,
+    presence_err_backoff: ErrorBackoffState,
+}
+
+impl BackgroundLaneRunner {
+    fn new(args: BackgroundLaneArgs) -> Self {
+        let chat_ms = args.chat_ms;
+        let channel_ms = args.channel_ms;
+        Self {
+            graph: args.graph,
+            storage: args.storage,
+            event_tx: args.event_tx,
+            shared: args.shared,
+            bg_focus_rx: args.bg_focus_rx,
+            bg_rx: args.bg_rx,
+            shutdown_rx: args.shutdown_rx,
+            config_pinned: args.config_pinned,
+            chat_ms,
+            channel_ms,
+            chat_backoff: PeriodicBackoffTracker::default(),
+            channel_backoff: PeriodicBackoffTracker::default(),
+            was_idle: false,
+            chat_cache: HashMap::new(),
+            chat_cache_seeded: false,
+            chats_cursor_initialized: false,
+            rolling_chat_cursor: 0,
+            channel_rotation: ChannelRotationState::default(),
+            restricted_channels: HashSet::new(),
+            presence_cache: HashMap::new(),
+            presence_disabled_for_token: None,
+            chat_err_backoff: ErrorBackoffState::new(chat_ms),
+            channel_err_backoff: ErrorBackoffState::new(channel_ms),
+            presence_err_backoff: ErrorBackoffState::new(channel_ms),
+        }
+    }
+
+    fn any_degraded(&self) -> bool {
+        self.chat_err_backoff.is_degraded()
+            || self.channel_err_backoff.is_degraded()
+            || self.presence_err_backoff.is_degraded()
+    }
+
+    fn backoff_mut(&mut self, lane: PollBackoffLane) -> &mut ErrorBackoffState {
+        match lane {
+            PollBackoffLane::Chat => &mut self.chat_err_backoff,
+            PollBackoffLane::Channel => &mut self.channel_err_backoff,
+            PollBackoffLane::Presence => &mut self.presence_err_backoff,
+        }
+    }
+
+    fn record_lane_success(&mut self, lane: PollBackoffLane) {
+        let was_degraded = self.any_degraded();
+        self.backoff_mut(lane).record_success();
+        if was_degraded && !self.any_degraded() {
+            let _ = self.event_tx.send(CoreEvent::SyncStateChanged {
+                busy: false,
+                summary: "Synced".to_string(),
+            });
+        }
+    }
+
+    fn record_lane_transient_failure(&mut self, lane: PollBackoffLane, now: Instant) {
+        let was_degraded = self.any_degraded();
+        self.backoff_mut(lane).record_transient_failure(now);
+        if !was_degraded && self.any_degraded() {
+            let _ = self.event_tx.send(CoreEvent::SyncStateChanged {
+                busy: false,
+                summary: POLL_RETRY_SUMMARY.to_string(),
+            });
+        }
+    }
+
+    async fn handle_refresh_conversations(&mut self) {
+        self.shared.clear_auth_pause();
+        self.presence_disabled_for_token = None;
+        self.restricted_channels.clear();
+        self.chat_err_backoff.reset_window();
+        self.channel_err_backoff.reset_window();
+        self.presence_err_backoff.reset_window();
+        let current_pins = load_current_pins().await;
+        let _ = self.event_tx.send(CoreEvent::SyncStateChanged {
+            busy: true,
+            summary: "Syncing conversations...".to_string(),
+        });
+        match refresh_all_conversations_with_cache(
+            &self.graph,
+            &self.storage,
+            &self.event_tx,
+            &mut self.chat_cache,
+            &mut self.chat_cache_seeded,
+            &mut self.chats_cursor_initialized,
+            &mut self.rolling_chat_cursor,
+            current_pins.as_ref().unwrap_or(&self.config_pinned),
+            Some(&self.bg_focus_rx),
+            None,
+            Some(&mut self.presence_cache),
+        )
+        .await
+        {
+            Ok(()) => {
+                self.chat_err_backoff.record_success();
+                self.channel_err_backoff.record_success();
+                self.presence_err_backoff.record_success();
+                let _ = self.event_tx.send(CoreEvent::SyncStateChanged {
+                    busy: false,
+                    summary: "Synced".to_string(),
+                });
+            }
+            Err(err) => {
+                let _ = self.event_tx.send(CoreEvent::SyncError(format!(
+                    "Failed to sync conversations: {err}"
+                )));
+                let _ = self.event_tx.send(CoreEvent::SyncStateChanged {
+                    busy: false,
+                    summary: POLL_RETRY_SUMMARY.to_string(),
+                });
+            }
+        }
+    }
+
+    async fn handle_chat_tick(&mut self) {
+        let now = Instant::now();
+        let (idle, seq) = self.shared.idle_snapshot(now);
+        maybe_shrink_on_idle_async(idle, &mut self.was_idle, &self.storage);
+        if !self.chat_backoff.on_tick(idle, seq)
+            || self.shared.is_auth_paused(now)
+            || self.chat_err_backoff.is_backed_off(now)
+        {
+            return;
+        }
+        match poll_chats_tier2_with_rolling_cache(
+            &self.graph,
+            &self.storage,
+            &self.event_tx,
+            &mut self.chat_cache,
+            &mut self.chat_cache_seeded,
+            &mut self.chats_cursor_initialized,
+            &mut self.rolling_chat_cursor,
+        )
+        .await
+        {
+            Ok(()) => self.record_lane_success(PollBackoffLane::Chat),
+            Err(err) => match classify_sync_error(&err) {
+                SyncErrorKind::Unauthorized401 => {
+                    self.shared
+                        .pause_auth(now, Duration::from_secs(AUTH_EXPIRY_PAUSE_SECS));
+                }
+                SyncErrorKind::Forbidden403 => {
+                    // Quietly back off on forbidden /me/chats without toast spam.
+                    self.chat_err_backoff.record_transient_failure(now);
+                }
+                SyncErrorKind::Transient | SyncErrorKind::NotFound404 => {
+                    self.record_lane_transient_failure(PollBackoffLane::Chat, now);
+                }
+            },
+        }
+    }
+
+    fn apply_channel_poll_result(&mut self, now: Instant, res: anyhow::Result<()>) {
+        match res {
+            Ok(()) => self.record_lane_success(PollBackoffLane::Channel),
+            Err(err) => match classify_sync_error(&err) {
+                SyncErrorKind::Unauthorized401 => {
+                    self.shared
+                        .pause_auth(now, Duration::from_secs(AUTH_EXPIRY_PAUSE_SECS));
+                }
+                SyncErrorKind::Forbidden403 => {}
+                SyncErrorKind::Transient | SyncErrorKind::NotFound404 => {
+                    self.record_lane_transient_failure(PollBackoffLane::Channel, now);
+                }
+            },
+        }
+    }
+
+    fn apply_presence_poll_result(
+        &mut self,
+        now: Instant,
+        token_fp: String,
+        res: anyhow::Result<()>,
+    ) {
+        self.presence_disabled_for_token = None;
+        match res {
+            Ok(()) => self.record_lane_success(PollBackoffLane::Presence),
+            Err(err) => match classify_sync_error(&err) {
+                SyncErrorKind::Forbidden403 => {
+                    self.presence_disabled_for_token = Some(token_fp);
+                }
+                SyncErrorKind::Unauthorized401 => {
+                    self.shared
+                        .pause_auth(now, Duration::from_secs(AUTH_EXPIRY_PAUSE_SECS));
+                }
+                SyncErrorKind::Transient | SyncErrorKind::NotFound404 => {
+                    self.record_lane_transient_failure(PollBackoffLane::Presence, now);
+                }
+            },
+        }
+    }
+
+    async fn handle_channel_tick(&mut self) {
+        let now = Instant::now();
+        let (idle, seq) = self.shared.idle_snapshot(now);
+        maybe_shrink_on_idle_async(idle, &mut self.was_idle, &self.storage);
+        if !self.channel_backoff.on_tick(idle, seq) || self.shared.is_auth_paused(now) {
+            return;
+        }
+
+        let run_channels = !self.channel_err_backoff.is_backed_off(now);
+        let run_presence = idle < Duration::from_secs(IDLE_THRESHOLD_SECS)
+            && !self.presence_err_backoff.is_backed_off(now);
+        let active_key = self
+            .bg_focus_rx
+            .borrow()
+            .target
+            .as_ref()
+            .map(ConversationTarget::conv_key);
+
+        let graph = &self.graph;
+        let storage = &self.storage;
+        let event_tx = &self.event_tx;
+        let bg_focus_rx = &self.bg_focus_rx;
+        let config_pinned = &self.config_pinned;
+        let channel_rotation = &mut self.channel_rotation;
+        let restricted_channels = &mut self.restricted_channels;
+        let presence_disabled_for_token = &self.presence_disabled_for_token;
+        let presence_cache = &mut self.presence_cache;
+
+        let channel_fut = async {
+            if !run_channels {
+                return None;
+            }
+            let current_pins = load_current_pins().await;
+            Some(
+                poll_channels_tier3_rotating(
+                    graph,
+                    storage,
+                    event_tx,
+                    Some(bg_focus_rx),
+                    current_pins.as_ref().unwrap_or(config_pinned),
+                    active_key.as_deref(),
+                    channel_rotation,
+                    restricted_channels,
+                )
+                .await,
+            )
+        };
+        let presence_fut = async {
+            if !run_presence {
+                return None;
+            }
+            let token_fp = current_token_fingerprint(graph).await;
+            if presence_disabled_for_token.as_ref() == Some(&token_fp) {
+                return None;
+            }
+            let res =
+                poll_presences_tier3_with_cache(graph, storage, event_tx, presence_cache).await;
+            Some((token_fp, res))
+        };
+
+        let (channel_res_opt, presence_res_opt) = tokio::join!(channel_fut, presence_fut);
+
+        if let Some(channel_res) = channel_res_opt {
+            self.apply_channel_poll_result(now, channel_res);
+        }
+        if let Some((token_fp, presence_res)) = presence_res_opt {
+            self.apply_presence_poll_result(now, token_fp, presence_res);
+        }
+    }
+
+    async fn run(mut self) {
+        let mut chat_tick = time::interval(Duration::from_millis(self.chat_ms));
         chat_tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
-        let mut channel_tick = time::interval(Duration::from_millis(channel_ms));
+        let mut channel_tick = time::interval(Duration::from_millis(self.channel_ms));
         channel_tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
-        let mut chat_backoff = PeriodicBackoffTracker::default();
-        let mut channel_backoff = PeriodicBackoffTracker::default();
-        let mut was_idle = false;
-        let mut chat_cache: ChatPollCache = HashMap::new();
-        let mut chat_cache_seeded = false;
-        let mut chats_cursor_initialized = false;
-        let mut rolling_chat_cursor: usize = 0;
-        let mut channel_rotation = ChannelRotationState::default();
-        let mut restricted_channels: HashSet<String> = HashSet::new();
-        let mut presence_cache: PresencePollCache = HashMap::new();
-        let mut presence_disabled_for_token: Option<String> = None;
-        let mut chat_err_backoff = ErrorBackoffState::new(chat_ms);
-        let mut channel_err_backoff = ErrorBackoffState::new(channel_ms);
-        let mut presence_err_backoff = ErrorBackoffState::new(channel_ms);
 
         // Consume initial immediate ticks so startup isn't flooded simultaneously before focus/commands arrive.
         chat_tick.tick().await;
         channel_tick.tick().await;
 
-        let mut shutdown_rx = shutdown_rx;
         loop {
-            if *shutdown_rx.borrow() {
+            if *self.shutdown_rx.borrow() {
                 break;
             }
             tokio::select! {
-                _ = shutdown_rx.changed() => {
-                    if *shutdown_rx.borrow() {
+                _ = self.shutdown_rx.changed() => {
+                    if *self.shutdown_rx.borrow() {
                         break;
                     }
                 }
-                cmd = bg_rx.recv() => {
+                cmd = self.bg_rx.recv() => {
                     match cmd {
                         None => break,
                         Some(SyncCommand::RefreshConversations) => {
-                            bg_shared.clear_auth_pause();
-                            presence_disabled_for_token = None;
-                            restricted_channels.clear();
-                            chat_err_backoff.reset_window();
-                            channel_err_backoff.reset_window();
-                            presence_err_backoff.reset_window();
-                            let current_pins = tokio::task::spawn_blocking(|| {
-                                AppConfig::load_from(&crate::config::config_file_path())
-                                    .ok()
-                                    .map(|cfg| cfg.pinned_convs.into_iter().collect::<HashSet<_>>())
-                            })
-                            .await
-                            .ok()
-                            .flatten();
-                            let _ = event_tx.send(CoreEvent::SyncStateChanged {
-                                busy: true,
-                                summary: "Syncing conversations...".to_string(),
-                            });
-                            match refresh_all_conversations_with_cache(
-                                &graph,
-                                &storage,
-                                &event_tx,
-                                &mut chat_cache,
-                                &mut chat_cache_seeded,
-                                &mut chats_cursor_initialized,
-                                &mut rolling_chat_cursor,
-                                current_pins.as_ref().unwrap_or(&config_pinned),
-                                Some(&bg_focus_rx),
-                                None,
-                                Some(&mut presence_cache),
-                            ).await {
-                                Ok(()) => {
-                                    chat_err_backoff.record_success();
-                                    channel_err_backoff.record_success();
-                                    presence_err_backoff.record_success();
-                                    let _ = event_tx.send(CoreEvent::SyncStateChanged {
-                                        busy: false,
-                                        summary: "Synced".to_string(),
-                                    });
-                                }
-                                Err(err) => {
-                                    let _ = event_tx.send(CoreEvent::SyncError(format!("Failed to sync conversations: {err}")));
-                                    let _ = event_tx.send(CoreEvent::SyncStateChanged {
-                                        busy: false,
-                                        summary: POLL_RETRY_SUMMARY.to_string(),
-                                    });
-                                }
-                            }
+                            self.handle_refresh_conversations().await;
                         }
                         Some(_) => {}
                     }
                 }
                 _ = chat_tick.tick() => {
-                    let now = Instant::now();
-                    let (idle, seq) = bg_shared.idle_snapshot(now);
-                    maybe_shrink_on_idle_async(idle, &mut was_idle, &storage);
-                    if chat_backoff.on_tick(idle, seq)
-                        && !bg_shared.is_auth_paused(now)
-                        && !chat_err_backoff.is_backed_off(now)
-                    {
-                        match poll_chats_tier2_with_rolling_cache(
-                            &graph,
-                            &storage,
-                            &event_tx,
-                            &mut chat_cache,
-                            &mut chat_cache_seeded,
-                            &mut chats_cursor_initialized,
-                            &mut rolling_chat_cursor,
-                        ).await {
-                            Ok(()) => {
-                                let was_degraded = chat_err_backoff.is_degraded()
-                                    || channel_err_backoff.is_degraded()
-                                    || presence_err_backoff.is_degraded();
-                                chat_err_backoff.record_success();
-                                let now_degraded = chat_err_backoff.is_degraded()
-                                    || channel_err_backoff.is_degraded()
-                                    || presence_err_backoff.is_degraded();
-                                if was_degraded && !now_degraded {
-                                    let _ = event_tx.send(CoreEvent::SyncStateChanged {
-                                        busy: false,
-                                        summary: "Synced".to_string(),
-                                    });
-                                }
-                            }
-                            Err(err) => {
-                                match classify_sync_error(&err) {
-                                    SyncErrorKind::Unauthorized401 => {
-                                        bg_shared.pause_auth(now, Duration::from_secs(AUTH_EXPIRY_PAUSE_SECS));
-                                    }
-                                    SyncErrorKind::Forbidden403 => {
-                                        // Quietly back off on forbidden /me/chats without toast spam.
-                                        chat_err_backoff.record_transient_failure(now);
-                                    }
-                                    SyncErrorKind::Transient | SyncErrorKind::NotFound404 => {
-                                        let was_degraded = chat_err_backoff.is_degraded()
-                                            || channel_err_backoff.is_degraded()
-                                            || presence_err_backoff.is_degraded();
-                                        chat_err_backoff.record_transient_failure(now);
-                                        let now_degraded = chat_err_backoff.is_degraded()
-                                            || channel_err_backoff.is_degraded()
-                                            || presence_err_backoff.is_degraded();
-                                        if !was_degraded && now_degraded {
-                                            let _ = event_tx.send(CoreEvent::SyncStateChanged {
-                                                busy: false,
-                                                summary: POLL_RETRY_SUMMARY.to_string(),
-                                            });
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    self.handle_chat_tick().await;
                 }
                 _ = channel_tick.tick() => {
-                    let now = Instant::now();
-                    let (idle, seq) = bg_shared.idle_snapshot(now);
-                    maybe_shrink_on_idle_async(idle, &mut was_idle, &storage);
-                    if channel_backoff.on_tick(idle, seq) && !bg_shared.is_auth_paused(now) {
-                        let run_channels = !channel_err_backoff.is_backed_off(now);
-                        let run_presence = idle < Duration::from_secs(IDLE_THRESHOLD_SECS)
-                            && !presence_err_backoff.is_backed_off(now);
-
-                        let active_key = bg_focus_rx
-                            .borrow()
-                            .target
-                            .as_ref()
-                            .map(ConversationTarget::conv_key);
-                        let channel_fut = async {
-                            if !run_channels {
-                                return None;
-                            }
-                            let current_pins = tokio::task::spawn_blocking(|| {
-                                AppConfig::load_from(&crate::config::config_file_path())
-                                    .ok()
-                                    .map(|cfg| cfg.pinned_convs.into_iter().collect::<HashSet<_>>())
-                            })
-                            .await
-                            .ok()
-                            .flatten();
-                            Some(
-                                poll_channels_tier3_rotating(
-                                    &graph,
-                                    &storage,
-                                    &event_tx,
-                                    Some(&bg_focus_rx),
-                                    current_pins.as_ref().unwrap_or(&config_pinned),
-                                    active_key.as_deref(),
-                                    &mut channel_rotation,
-                                    &mut restricted_channels,
-                                )
-                                .await,
-                            )
-                        };
-                        let presence_fut = async {
-                            if !run_presence {
-                                return None;
-                            }
-                            let token_fp = current_token_fingerprint(&graph).await;
-                            if presence_disabled_for_token.as_ref() == Some(&token_fp) {
-                                return None;
-                            }
-                            let res = poll_presences_tier3_with_cache(
-                                &graph,
-                                &storage,
-                                &event_tx,
-                                &mut presence_cache,
-                            )
-                            .await;
-                            Some((token_fp, res))
-                        };
-
-                        let (channel_res_opt, presence_res_opt) =
-                            tokio::join!(channel_fut, presence_fut);
-
-                        if let Some(channel_res) = channel_res_opt {
-                            match channel_res {
-                                Ok(()) => {
-                                    let was_degraded = chat_err_backoff.is_degraded()
-                                        || channel_err_backoff.is_degraded()
-                                        || presence_err_backoff.is_degraded();
-                                    channel_err_backoff.record_success();
-                                    let now_degraded = chat_err_backoff.is_degraded()
-                                        || channel_err_backoff.is_degraded()
-                                        || presence_err_backoff.is_degraded();
-                                    if was_degraded && !now_degraded {
-                                        let _ = event_tx.send(CoreEvent::SyncStateChanged {
-                                            busy: false,
-                                            summary: "Synced".to_string(),
-                                        });
-                                    }
-                                }
-                                Err(err) => match classify_sync_error(&err) {
-                                    SyncErrorKind::Unauthorized401 => {
-                                        bg_shared.pause_auth(
-                                            now,
-                                            Duration::from_secs(AUTH_EXPIRY_PAUSE_SECS),
-                                        );
-                                    }
-                                    SyncErrorKind::Forbidden403 => {}
-                                    SyncErrorKind::Transient | SyncErrorKind::NotFound404 => {
-                                        let was_degraded = chat_err_backoff.is_degraded()
-                                            || channel_err_backoff.is_degraded()
-                                            || presence_err_backoff.is_degraded();
-                                        channel_err_backoff.record_transient_failure(now);
-                                        let now_degraded = chat_err_backoff.is_degraded()
-                                            || channel_err_backoff.is_degraded()
-                                            || presence_err_backoff.is_degraded();
-                                        if !was_degraded && now_degraded {
-                                            let _ = event_tx.send(CoreEvent::SyncStateChanged {
-                                                busy: false,
-                                                summary: POLL_RETRY_SUMMARY.to_string(),
-                                            });
-                                        }
-                                    }
-                                },
-                            }
-                        }
-
-                        if let Some((token_fp, presence_res)) = presence_res_opt {
-                            presence_disabled_for_token = None;
-                            match presence_res {
-                                Ok(()) => {
-                                    let was_degraded = chat_err_backoff.is_degraded()
-                                        || channel_err_backoff.is_degraded()
-                                        || presence_err_backoff.is_degraded();
-                                    presence_err_backoff.record_success();
-                                    let now_degraded = chat_err_backoff.is_degraded()
-                                        || channel_err_backoff.is_degraded()
-                                        || presence_err_backoff.is_degraded();
-                                    if was_degraded && !now_degraded {
-                                        let _ = event_tx.send(CoreEvent::SyncStateChanged {
-                                            busy: false,
-                                            summary: "Synced".to_string(),
-                                        });
-                                    }
-                                }
-                                Err(err) => match classify_sync_error(&err) {
-                                    SyncErrorKind::Forbidden403 => {
-                                        presence_disabled_for_token = Some(token_fp);
-                                    }
-                                    SyncErrorKind::Unauthorized401 => {
-                                        bg_shared.pause_auth(
-                                            now,
-                                            Duration::from_secs(AUTH_EXPIRY_PAUSE_SECS),
-                                        );
-                                    }
-                                    SyncErrorKind::Transient | SyncErrorKind::NotFound404 => {
-                                        let was_degraded = chat_err_backoff.is_degraded()
-                                            || channel_err_backoff.is_degraded()
-                                            || presence_err_backoff.is_degraded();
-                                        presence_err_backoff.record_transient_failure(now);
-                                        let now_degraded = chat_err_backoff.is_degraded()
-                                            || channel_err_backoff.is_degraded()
-                                            || presence_err_backoff.is_degraded();
-                                        if !was_degraded && now_degraded {
-                                            let _ = event_tx.send(CoreEvent::SyncStateChanged {
-                                                busy: false,
-                                                summary: POLL_RETRY_SUMMARY.to_string(),
-                                            });
-                                        }
-                                    }
-                                },
-                            }
-                        }
-                    }
+                    self.handle_channel_tick().await;
                 }
             }
         }
-    });
+    }
+}
+
+pub(super) fn spawn_background_lane(args: BackgroundLaneArgs) {
+    // Lane 2: Background Poll Lane (chat preview diff + $batch, rotating channel delta, presence polling, bulk refreshes)
+    let runner = BackgroundLaneRunner::new(args);
+    tokio::spawn(runner.run());
 }

@@ -36,7 +36,7 @@ anyhow = "1"
 arboard = { version = "3", features = ["image-data"] }
 axum = "0.8"
 base64 = "0.22"
-bitefoundry-auth = { git = "https://github.com/BiteFoundry/bitefoundry-auth", rev = "92634517c8bc053b1fc7aeab394c4e24ff2131db", features = ["m365"] }
+bitefoundry-auth = { git = "https://github.com/BiteFoundry/bitefoundry-auth", rev = "0a5e13a90c7c559194b0091ea6b3f68cfe85f69d", features = ["m365"] }
 bitefoundry-html = { git = "https://github.com/BiteFoundry/bitefoundry-html", rev = "041d61bad059feea62bb33a3b5f404ad738db995", default-features = false, features = ["serve"] }
 bitefoundry-mcp = { git = "https://github.com/BiteFoundry/bitefoundry-mcp", rev = "57b15ce0ba3cb10e686d2f56aab55bf8b4d6d445" }
 bitefoundry-media = { git = "https://github.com/BiteFoundry/bitefoundry-media", rev = "0aea64d18ff26bc42f0e171756663cd55ff129c4", default-features = false, features = ["serde"] }

@@ -19,8 +19,27 @@ pub(super) fn try_dispatch(
     app: &mut AppState,
     ui: &mut UiState,
 ) -> Result<bool, Action> {
+    let action = match try_dispatch_threads_replies(action, app, ui) {
+        Ok(quit) => return Ok(quit),
+        Err(action) => action,
+    };
+    let action = match try_dispatch_copy_delete(action, app, ui) {
+        Ok(quit) => return Ok(quit),
+        Err(action) => action,
+    };
+    let action = match try_dispatch_reactions(action, app, ui) {
+        Ok(quit) => return Ok(quit),
+        Err(action) => action,
+    };
+    try_dispatch_attachments_links(action, app, ui)
+}
+
+fn try_dispatch_threads_replies(
+    action: Action,
+    app: &mut AppState,
+    ui: &mut UiState,
+) -> Result<bool, Action> {
     match action {
-        // Threads & replies
         Action::OpenThreadForSelected => {
             if let Some(idx) = navigation::selected_chat_index(app, ui) {
                 app.open_thread(ui, idx);
@@ -69,8 +88,18 @@ pub(super) fn try_dispatch(
         Action::CancelReply => {
             ui.composer.clear_reply();
         }
+        other => return Err(other),
+    }
 
-        // Copy & delete
+    Ok(false)
+}
+
+fn try_dispatch_copy_delete(
+    action: Action,
+    app: &mut AppState,
+    ui: &mut UiState,
+) -> Result<bool, Action> {
+    match action {
         Action::CopyMessage { scope, msg_index } => {
             if let Some(msg) = app.message_at(scope, msg_index) {
                 let text = if let Some(sub) = &msg.subject {
@@ -87,91 +116,13 @@ pub(super) fn try_dispatch(
                 let _ = dispatch(Action::CopyMessage { scope, msg_index }, app, ui);
             }
         }
-        Action::CopySelectedDeepLink => {
-            let url = navigation::selected_message_scope_and_index(app, ui)
-                .and_then(|(scope, msg_index)| app.message_at(scope, msg_index))
-                .and_then(|msg| {
-                    msg.web_url
-                        .clone()
-                        .filter(|u| !u.trim().is_empty())
-                        .or_else(|| {
-                            links::extract_links_from_message(msg)
-                                .into_iter()
-                                .next()
-                                .map(|l| l.url)
-                        })
-                })
-                .or_else(|| {
-                    app.active_conversation()
-                        .and_then(|c| c.web_url.clone())
-                        .filter(|u| !u.trim().is_empty())
-                });
-            if let Some(link) = url {
-                composer::copy_to_clipboard(&link, ui);
-            } else {
-                ui.info("No deep link or URL available for selection");
-            }
-        }
-        Action::CopySelectedId => {
-            let id = match ui.focus() {
-                Focus::Nav => match nav_pane::nav_row_at(app, ui, ui.nav_selected) {
-                    Some(NavRow::Chat { conv_key, .. } | NavRow::TeamChannel { conv_key, .. }) => {
-                        Some(conv_key)
-                    }
-                    Some(NavRow::TeamHeader { team_id, .. }) => Some(team_id),
-                    Some(NavRow::ActivityMention { msg_id, .. }) => Some(msg_id),
-                    _ => app.active_conv_key.clone(),
-                },
-                _ => navigation::selected_message_scope_and_index(app, ui)
-                    .and_then(|(scope, msg_index)| app.message_at(scope, msg_index))
-                    .map(|msg| msg.msg_id.clone())
-                    .or_else(|| app.active_conv_key.clone()),
-            };
-            if let Some(val) = id {
-                composer::copy_to_clipboard(&val, ui);
-            } else {
-                ui.info("No message or conversation ID selected");
-            }
-        }
+        Action::CopySelectedDeepLink => copy_selected_deep_link(app, ui),
+        Action::CopySelectedId => copy_selected_id(app, ui),
         Action::CopyText(text) => {
             composer::copy_to_clipboard(&text, ui);
         }
         Action::RequestDeleteMessage { scope, msg_index } => {
-            if let (Some(conv_key), Some(msg)) = (
-                app.active_conv_key.clone(),
-                app.message_at(scope, msg_index),
-            ) {
-                if !msg.is_me {
-                    ui.info("You can only delete your own messages");
-                    return Ok(false);
-                }
-                let parent_msg_id = match scope {
-                    MessageScope::ThreadReply => {
-                        app.active_thread.as_ref().map(|t| t.root.msg_id.clone())
-                    }
-                    _ => msg.parent_msg_id.clone(),
-                };
-                let conv_name = app.active_title();
-                let preview: String = msg.body_plain.chars().take(60).collect();
-                let snippet = if preview.trim().is_empty() {
-                    "(empty message)".to_string()
-                } else {
-                    preview
-                };
-                let confirm = Action::DeleteMessage {
-                    conv_key,
-                    msg_id: msg.msg_id.clone(),
-                    parent_msg_id,
-                };
-                let spec = ConfirmSpec::destructive(
-                    "Delete Message",
-                    "This permanently deletes the message in Microsoft Teams for all participants.",
-                )
-                .with_blast_radius("Conversation", conv_name)
-                .with_blast_radius("Action", "Delete message permanently")
-                .with_blast_radius("Message", snippet);
-                ui.push_overlay(Overlay::confirm_spec(spec, Some(confirm)));
-            }
+            request_delete_message(scope, msg_index, app, ui);
         }
         Action::RequestDeleteSelectedMessage => {
             if let Some((scope, msg_index)) = navigation::selected_message_scope_and_index(app, ui)
@@ -186,8 +137,102 @@ pub(super) fn try_dispatch(
         } => {
             app.delete_message(ui, conv_key, msg_id, parent_msg_id);
         }
+        other => return Err(other),
+    }
 
-        // Reactions
+    Ok(false)
+}
+
+fn copy_selected_deep_link(app: &AppState, ui: &mut UiState) {
+    let url = navigation::selected_message_scope_and_index(app, ui)
+        .and_then(|(scope, msg_index)| app.message_at(scope, msg_index))
+        .and_then(|msg| {
+            msg.web_url
+                .clone()
+                .filter(|u| !u.trim().is_empty())
+                .or_else(|| {
+                    links::extract_links_from_message(msg)
+                        .into_iter()
+                        .next()
+                        .map(|l| l.url)
+                })
+        })
+        .or_else(|| {
+            app.active_conversation()
+                .and_then(|c| c.web_url.clone())
+                .filter(|u| !u.trim().is_empty())
+        });
+    if let Some(link) = url {
+        composer::copy_to_clipboard(&link, ui);
+    } else {
+        ui.info("No deep link or URL available for selection");
+    }
+}
+
+fn copy_selected_id(app: &AppState, ui: &mut UiState) {
+    let id = match ui.focus() {
+        Focus::Nav => match nav_pane::nav_row_at(app, ui, ui.nav_selected) {
+            Some(NavRow::Chat { conv_key, .. } | NavRow::TeamChannel { conv_key, .. }) => {
+                Some(conv_key)
+            }
+            Some(NavRow::TeamHeader { team_id, .. }) => Some(team_id),
+            Some(NavRow::ActivityMention { msg_id, .. }) => Some(msg_id),
+            _ => app.active_conv_key.clone(),
+        },
+        _ => navigation::selected_message_scope_and_index(app, ui)
+            .and_then(|(scope, msg_index)| app.message_at(scope, msg_index))
+            .map(|msg| msg.msg_id.clone())
+            .or_else(|| app.active_conv_key.clone()),
+    };
+    if let Some(val) = id {
+        composer::copy_to_clipboard(&val, ui);
+    } else {
+        ui.info("No message or conversation ID selected");
+    }
+}
+
+fn request_delete_message(scope: MessageScope, msg_index: usize, app: &AppState, ui: &mut UiState) {
+    if let (Some(conv_key), Some(msg)) = (
+        app.active_conv_key.clone(),
+        app.message_at(scope, msg_index),
+    ) {
+        if !msg.is_me {
+            ui.info("You can only delete your own messages");
+            return;
+        }
+        let parent_msg_id = match scope {
+            MessageScope::ThreadReply => app.active_thread.as_ref().map(|t| t.root.msg_id.clone()),
+            _ => msg.parent_msg_id.clone(),
+        };
+        let conv_name = app.active_title();
+        let preview: String = msg.body_plain.chars().take(60).collect();
+        let snippet = if preview.trim().is_empty() {
+            "(empty message)".to_string()
+        } else {
+            preview
+        };
+        let confirm = Action::DeleteMessage {
+            conv_key,
+            msg_id: msg.msg_id.clone(),
+            parent_msg_id,
+        };
+        let spec = ConfirmSpec::destructive(
+            "Delete Message",
+            "This permanently deletes the message in Microsoft Teams for all participants.",
+        )
+        .with_blast_radius("Conversation", conv_name)
+        .with_blast_radius("Action", "Delete message permanently")
+        .with_blast_radius("Message", snippet);
+        ui.push_overlay(Overlay::confirm_spec(spec, Some(confirm)));
+    }
+}
+
+fn try_dispatch_reactions(
+    action: Action,
+    app: &mut AppState,
+    ui: &mut UiState,
+) -> Result<bool, Action> {
+    match action {
         Action::OpenReactionsForSelected => {
             if let Some((scope, msg_index)) = navigation::selected_message_scope_and_index(app, ui)
             {
@@ -217,8 +262,18 @@ pub(super) fn try_dispatch(
                 app.toggle_reaction(ui, scope, msg_index, rt);
             }
         }
+        other => return Err(other),
+    }
 
-        // Attachments
+    Ok(false)
+}
+
+fn try_dispatch_attachments_links(
+    action: Action,
+    app: &mut AppState,
+    ui: &mut UiState,
+) -> Result<bool, Action> {
+    match action {
         Action::DownloadAttachment {
             scope,
             msg_index,
@@ -278,8 +333,6 @@ pub(super) fn try_dispatch(
         Action::AttachmentPrev => {
             ui.attach_index = ui.attach_index.saturating_sub(1);
         }
-
-        // Links & href visibility
         Action::OpenLinks => {
             overlays::open_links_overlay(app, ui);
         }

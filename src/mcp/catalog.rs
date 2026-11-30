@@ -65,7 +65,7 @@ fn write_tool(
     )
 }
 
-pub(super) fn tool_defs() -> Vec<McpToolDef> {
+fn conversation_tool_defs() -> Vec<McpToolDef> {
     vec![
         read_tool(
             "list_chats",
@@ -131,6 +131,11 @@ pub(super) fn tool_defs() -> Vec<McpToolDef> {
                 "additionalProperties": false
             }),
         ),
+    ]
+}
+
+fn message_io_tool_defs() -> Vec<McpToolDef> {
+    vec![
         read_tool(
             "get_messages",
             "Get Conversation Messages",
@@ -205,6 +210,11 @@ pub(super) fn tool_defs() -> Vec<McpToolDef> {
                 "additionalProperties": false
             }),
         ),
+    ]
+}
+
+fn message_mutation_and_file_tool_defs() -> Vec<McpToolDef> {
+    vec![
         write_tool(
             "send_file",
             "Send File or Inline Image",
@@ -286,6 +296,11 @@ pub(super) fn tool_defs() -> Vec<McpToolDef> {
                 .with_idempotent(true)
                 .with_open_world(true),
         ),
+    ]
+}
+
+fn directory_and_search_tool_defs() -> Vec<McpToolDef> {
+    vec![
         read_tool(
             "search_messages",
             "Search Cached Messages",
@@ -352,6 +367,15 @@ pub(super) fn tool_defs() -> Vec<McpToolDef> {
             }),
         ),
     ]
+}
+
+pub(super) fn tool_defs() -> Vec<McpToolDef> {
+    let mut defs = Vec::with_capacity(16);
+    defs.extend(conversation_tool_defs());
+    defs.extend(message_io_tool_defs());
+    defs.extend(message_mutation_and_file_tool_defs());
+    defs.extend(directory_and_search_tool_defs());
+    defs
 }
 
 pub(super) fn tool_catalog() -> Vec<Value> {
