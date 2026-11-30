@@ -365,13 +365,27 @@ pub(super) async fn cmd_doctor(
         .unwrap_or_default();
     let graphics_caps = img_preview::detect_graphics_caps(cfg.image_protocol);
     // Extra trust roots on top of the bundled and OS stores (corporate TLS-inspecting proxies).
-    let extra_ca: Vec<serde_json::Value> = crate::http::ca_sources()
-        .into_iter()
-        .map(|s| match s.outcome {
-            Ok(certs) => json!({ "var": s.var, "path": s.path, "certificates": certs.len() }),
-            Err(err) => json!({ "var": s.var, "path": s.path, "error": err }),
-        })
-        .collect();
+    let extra_ca: Vec<serde_json::Value> = match crate::http::inspect_ca_sources() {
+        Ok(reports) => reports
+            .into_iter()
+            .map(|r| {
+                if r.loaded_certs > 0 {
+                    json!({ "var": r.env_var, "path": r.source, "certificates": r.loaded_certs })
+                } else {
+                    json!({
+                        "var": r.env_var,
+                        "path": r.source,
+                        "error": r.warnings.first().cloned().unwrap_or_else(|| "no certificates loaded".to_string()),
+                    })
+                }
+            })
+            .collect(),
+        Err(err) => vec![json!({
+            "var": crate::http::EXTRA_CA_ENV,
+            "path": std::env::var(crate::http::EXTRA_CA_ENV).unwrap_or_default(),
+            "error": err,
+        })],
+    };
 
     let mut probe_me: Option<serde_json::Value> = None;
     let mut probe_presence: Option<serde_json::Value> = None;

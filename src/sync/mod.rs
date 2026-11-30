@@ -58,10 +58,11 @@ pub(crate) use self::{
     chats::collect_dirty_chat_ids,
 };
 
-pub(super) const IDLE_THRESHOLD_SECS: u64 = 120;
-pub(super) const DEEP_IDLE_THRESHOLD_SECS: u64 = 600;
+pub(super) const IDLE_THRESHOLD_SECS: u64 = bitefoundry_runtime::sync::DEFAULT_IDLE_THRESHOLD_SECS;
+#[cfg(test)]
+pub(super) const DEEP_IDLE_THRESHOLD_SECS: u64 =
+    bitefoundry_runtime::sync::DEFAULT_DEEP_IDLE_THRESHOLD_SECS;
 pub(super) const AUTH_EXPIRY_PAUSE_SECS: u64 = 30;
-pub(super) const MAX_ERROR_BACKOFF_MS: u64 = 300_000;
 pub(super) const MAX_POLLED_PRESENCE_PEERS: usize = 60;
 pub(super) const MAX_TIER2_BATCH_SUBREQS: usize = 20;
 pub(super) const ROLLING_CHAT_REVALIDATE_BATCH: usize = 5;

@@ -8,7 +8,7 @@ use crate::{cli, config::AppConfig, graph::GraphClient, parser, storage::Storage
 
 use super::{
     context::{format_error, map_graph_result, resolve_target_mcp, with_storage},
-    validation::{bounds, Args},
+    validation::{err_msg, message_edit, optional_mentions, Args},
 };
 
 pub(super) async fn get_messages(
@@ -16,16 +16,17 @@ pub(super) async fn get_messages(
     storage: &Storage,
     args: &Args<'_>,
 ) -> Result<Value, String> {
-    let target = args.required_str("target")?;
-    let limit = bounds(
-        "limit",
-        args.optional_usize("limit")?.unwrap_or(50),
-        1,
-        1_000,
-    )?;
-    let before = args.optional_str("before")?;
-    let offline = args.optional_bool("offline")?.unwrap_or(false);
-    let compact = args.optional_bool("compact")?.unwrap_or(true);
+    let target = args.required_str("target").map_err(err_msg)?;
+    let limit = args.bounded_usize("limit", 50, 1, 1_000).map_err(err_msg)?;
+    let before = args.optional_str("before").map_err(err_msg)?;
+    let offline = args
+        .optional_bool("offline")
+        .map_err(err_msg)?
+        .unwrap_or(false);
+    let compact = args
+        .optional_bool("compact")
+        .map_err(err_msg)?
+        .unwrap_or(true);
 
     let conv = resolve_target_mcp(storage, graph, &target, offline).await?;
 
@@ -65,17 +66,18 @@ pub(super) async fn get_thread(
     storage: &Storage,
     args: &Args<'_>,
 ) -> Result<Value, String> {
-    let target = args.required_str("target")?;
-    let root_msg_id = args.required_str("root_msg_id")?;
-    let limit = bounds(
-        "limit",
-        args.optional_usize("limit")?.unwrap_or(50),
-        1,
-        1_000,
-    )?;
+    let target = args.required_str("target").map_err(err_msg)?;
+    let root_msg_id = args.required_str("root_msg_id").map_err(err_msg)?;
+    let limit = args.bounded_usize("limit", 50, 1, 1_000).map_err(err_msg)?;
 
-    let offline = args.optional_bool("offline")?.unwrap_or(false);
-    let compact = args.optional_bool("compact")?.unwrap_or(true);
+    let offline = args
+        .optional_bool("offline")
+        .map_err(err_msg)?
+        .unwrap_or(false);
+    let compact = args
+        .optional_bool("compact")
+        .map_err(err_msg)?
+        .unwrap_or(true);
     let conv = resolve_target_mcp(storage, graph, &target, offline).await?;
 
     let (thread, coverage) = if offline {
@@ -106,13 +108,19 @@ pub(super) async fn send_message(
     storage: &Storage,
     args: &Args<'_>,
 ) -> Result<Value, String> {
-    let target = args.required_str("target")?;
-    let markdown = args.required_text("markdown")?;
-    let subject = args.optional_str("subject")?;
-    let mentions = args.optional_mentions("mentions")?;
+    let target = args.required_str("target").map_err(err_msg)?;
+    let markdown = args.required_text("markdown").map_err(err_msg)?;
+    let subject = args.optional_str("subject").map_err(err_msg)?;
+    let mentions = optional_mentions(args, "mentions")?;
     let requested_mentions = mentions.clone();
-    let important = args.optional_bool("important")?.unwrap_or(false);
-    let compact = args.optional_bool("compact")?.unwrap_or(true);
+    let important = args
+        .optional_bool("important")
+        .map_err(err_msg)?
+        .unwrap_or(false);
+    let compact = args
+        .optional_bool("compact")
+        .map_err(err_msg)?
+        .unwrap_or(true);
 
     let conv = map_graph_result(
         graph,
@@ -152,13 +160,19 @@ pub(super) async fn reply_message(
     storage: &Storage,
     args: &Args<'_>,
 ) -> Result<Value, String> {
-    let target = args.required_str("target")?;
-    let msg_id = args.required_str("msg_id")?;
-    let markdown = args.required_text("markdown")?;
-    let mentions = args.optional_mentions("mentions")?;
+    let target = args.required_str("target").map_err(err_msg)?;
+    let msg_id = args.required_str("msg_id").map_err(err_msg)?;
+    let markdown = args.required_text("markdown").map_err(err_msg)?;
+    let mentions = optional_mentions(args, "mentions")?;
     let requested_mentions = mentions.clone();
-    let important = args.optional_bool("important")?.unwrap_or(false);
-    let compact = args.optional_bool("compact")?.unwrap_or(true);
+    let important = args
+        .optional_bool("important")
+        .map_err(err_msg)?
+        .unwrap_or(false);
+    let compact = args
+        .optional_bool("compact")
+        .map_err(err_msg)?
+        .unwrap_or(true);
 
     let conv = resolve_target_mcp(storage, graph, &target, false).await?;
     let quote = cli::build_quote_reply(storage, graph, &conv, &msg_id).await;
@@ -200,12 +214,18 @@ pub(super) async fn send_file(
     storage: &Storage,
     args: &Args<'_>,
 ) -> Result<Value, String> {
-    let target = args.required_str("target")?;
-    let path = args.required_str("path")?;
-    let caption = args.optional_str("caption")?;
-    let thread_root_id = args.optional_str("thread_root_id")?;
-    let inline = args.optional_bool("inline")?.unwrap_or(false);
-    let compact = args.optional_bool("compact")?.unwrap_or(true);
+    let target = args.required_str("target").map_err(err_msg)?;
+    let path = args.required_str("path").map_err(err_msg)?;
+    let caption = args.optional_str("caption").map_err(err_msg)?;
+    let thread_root_id = args.optional_str("thread_root_id").map_err(err_msg)?;
+    let inline = args
+        .optional_bool("inline")
+        .map_err(err_msg)?
+        .unwrap_or(false);
+    let compact = args
+        .optional_bool("compact")
+        .map_err(err_msg)?
+        .unwrap_or(true);
 
     let conv = map_graph_result(
         graph,
@@ -249,12 +269,13 @@ pub(super) async fn download_attachment(
     storage: &Storage,
     args: &Args<'_>,
 ) -> Result<Value, String> {
-    let target = args.required_str("target")?;
-    let msg_id = args.required_str("msg_id")?;
-    let index = args.optional_usize("index")?.unwrap_or(0);
-    let thread_root_id = args.optional_str("thread_root_id")?;
+    let target = args.required_str("target").map_err(err_msg)?;
+    let msg_id = args.required_str("msg_id").map_err(err_msg)?;
+    let index = args.optional_usize("index").map_err(err_msg)?.unwrap_or(0);
+    let thread_root_id = args.optional_str("thread_root_id").map_err(err_msg)?;
     let out_dir = args
-        .optional_str("out_dir")?
+        .optional_str("out_dir")
+        .map_err(err_msg)?
         .map(PathBuf::from)
         .unwrap_or_else(|| config.resolved_download_dir());
 
@@ -290,10 +311,10 @@ pub(super) async fn edit_message(
     storage: &Storage,
     args: &Args<'_>,
 ) -> Result<Value, String> {
-    let target = args.required_str("target")?;
-    let msg_id = args.required_str("msg_id")?;
-    let edit = args.message_edit()?;
-    let thread_root_id = args.optional_str("thread_root_id")?;
+    let target = args.required_str("target").map_err(err_msg)?;
+    let msg_id = args.required_str("msg_id").map_err(err_msg)?;
+    let edit = message_edit(args)?;
+    let thread_root_id = args.optional_str("thread_root_id").map_err(err_msg)?;
 
     let conv = resolve_target_mcp(storage, graph, &target, false).await?;
     map_graph_result(
@@ -322,10 +343,10 @@ pub(super) async fn delete_message(
     storage: &Storage,
     args: &Args<'_>,
 ) -> Result<Value, String> {
-    let target = args.required_str("target")?;
-    let msg_id = args.required_str("msg_id")?;
-    args.required_true("confirm")?;
-    let thread_root_id = args.optional_str("thread_root_id")?;
+    let target = args.required_str("target").map_err(err_msg)?;
+    let msg_id = args.required_str("msg_id").map_err(err_msg)?;
+    args.required_true("confirm").map_err(err_msg)?;
+    let thread_root_id = args.optional_str("thread_root_id").map_err(err_msg)?;
 
     let conv = resolve_target_mcp(storage, graph, &target, false).await?;
     map_graph_result(

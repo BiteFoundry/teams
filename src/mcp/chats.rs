@@ -6,7 +6,7 @@ use crate::{cli, graph::GraphClient, models::ConversationSummary, storage::Stora
 
 use super::{
     context::{format_error, map_graph_result, with_storage},
-    validation::{bounds, Args},
+    validation::{err_msg, Args},
 };
 
 pub(super) async fn list_chats(
@@ -14,13 +14,11 @@ pub(super) async fn list_chats(
     storage: &Storage,
     args: &Args<'_>,
 ) -> Result<Value, String> {
-    let refresh = args.optional_bool("refresh")?.unwrap_or(false);
-    let limit = bounds(
-        "limit",
-        args.optional_usize("limit")?.unwrap_or(50),
-        1,
-        1_000,
-    )?;
+    let refresh = args
+        .optional_bool("refresh")
+        .map_err(err_msg)?
+        .unwrap_or(false);
+    let limit = args.bounded_usize("limit", 50, 1, 1_000).map_err(err_msg)?;
 
     let (cached, cache_sufficient): (Vec<ConversationSummary>, bool) =
         with_storage(storage, move |s| {
@@ -69,8 +67,8 @@ pub(super) async fn create_chat(
     storage: &Storage,
     args: &Args<'_>,
 ) -> Result<Value, String> {
-    let members = args.required_str_array("members")?;
-    let topic = args.optional_str("topic")?;
+    let members = args.required_str_array("members").map_err(err_msg)?;
+    let topic = args.optional_str("topic").map_err(err_msg)?;
     let chat = map_graph_result(graph, graph.create_chat(&members, topic.as_deref()).await).await?;
     let chat_clone = chat.clone();
     with_storage(storage, move |s| {
@@ -91,8 +89,8 @@ pub(super) async fn update_chat(
     storage: &Storage,
     args: &Args<'_>,
 ) -> Result<Value, String> {
-    let target = args.required_str("target")?;
-    let topic = args.required_text("topic")?;
+    let target = args.required_str("target").map_err(err_msg)?;
+    let topic = args.required_text("topic").map_err(err_msg)?;
     let chat = map_graph_result(
         graph,
         cli::update_group_chat_topic(storage, graph, &target, &topic).await,
@@ -106,14 +104,12 @@ pub(super) async fn list_teams_channels(
     storage: &Storage,
     args: &Args<'_>,
 ) -> Result<Value, String> {
-    let refresh = args.optional_bool("refresh")?.unwrap_or(false);
-    let limit = bounds(
-        "limit",
-        args.optional_usize("limit")?.unwrap_or(50),
-        1,
-        1_000,
-    )?;
-    let cursor = args.optional_str("cursor")?;
+    let refresh = args
+        .optional_bool("refresh")
+        .map_err(err_msg)?
+        .unwrap_or(false);
+    let limit = args.bounded_usize("limit", 50, 1, 1_000).map_err(err_msg)?;
+    let cursor = args.optional_str("cursor").map_err(err_msg)?;
     if refresh && cursor.is_some() {
         return Err("cursor cannot be combined with refresh".to_string());
     }

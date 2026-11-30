@@ -1,5 +1,6 @@
-//! MCP tool catalog definitions (16 Microsoft Teams tools).
+//! MCP tool catalog definitions (16 Microsoft Teams tools) using [`bitefoundry_mcp`].
 
+use bitefoundry_mcp::{McpToolDef, ToolAnnotations};
 use serde_json::{json, Value};
 
 // ---------------------------------------------------------------------------
@@ -28,38 +29,64 @@ fn mentions_schema() -> Value {
     })
 }
 
-pub(super) fn tool_catalog() -> Vec<Value> {
+fn read_tool(
+    name: &str,
+    title: &str,
+    open_world: bool,
+    description: &str,
+    input_schema: Value,
+) -> McpToolDef {
+    McpToolDef::new(
+        name,
+        description,
+        input_schema,
+        ToolAnnotations::read_only()
+            .with_title(title)
+            .with_idempotent(true)
+            .with_open_world(open_world),
+    )
+}
+
+fn write_tool(
+    name: &str,
+    title: &str,
+    idempotent: bool,
+    description: &str,
+    input_schema: Value,
+) -> McpToolDef {
+    McpToolDef::new(
+        name,
+        description,
+        input_schema,
+        ToolAnnotations::write()
+            .with_title(title)
+            .with_idempotent(idempotent)
+            .with_open_world(true),
+    )
+}
+
+pub(super) fn tool_defs() -> Vec<McpToolDef> {
     vec![
-        json!({
-            "name": "list_chats",
-            "description": "List 1:1, group, and meeting chats (use list_teams_channels for team channels). Reads the local SQLite cache with no Graph request when the cache covers limit; set refresh=true to sync live from Microsoft Graph (about 1 request per 50 chats). Requires delegated Chat.Read. Returns { chats }.",
-            "annotations": {
-                "title": "List Chats",
-                "readOnlyHint": true,
-                "destructiveHint": false,
-                "idempotentHint": true,
-                "openWorldHint": true
-            },
-            "inputSchema": {
+        read_tool(
+            "list_chats",
+            "List Chats",
+            true,
+            "List 1:1, group, and meeting chats (use list_teams_channels for team channels). Reads the local SQLite cache with no Graph request when the cache covers limit; set refresh=true to sync live from Microsoft Graph (about 1 request per 50 chats). Requires delegated Chat.Read. Returns { chats }.",
+            json!({
                 "type": "object",
                 "properties": {
                     "refresh": { "type": "boolean", "default": false, "description": "Sync chats live from Microsoft Graph before returning (about 1 request per 50 chats)." },
                     "limit": { "type": "integer", "minimum": 1, "maximum": 1000, "default": 50, "description": "Maximum number of chats to return (1..1000, default 50)." }
                 },
                 "additionalProperties": false
-            }
-        }),
-        json!({
-            "name": "create_chat",
-            "description": "Create a 1:1 chat (1 member; reuses an existing 1:1 chat if one exists) or a new group chat (2+ members). Use search_users first if you need peer Entra user IDs or email addresses. Requires delegated Chat.Create or Chat.ReadWrite. Writes to Microsoft Graph and caches the new conversation; returns { ok, conversation }.",
-            "annotations": {
-                "title": "Create Chat",
-                "readOnlyHint": false,
-                "destructiveHint": false,
-                "idempotentHint": false,
-                "openWorldHint": true
-            },
-            "inputSchema": {
+            }),
+        ),
+        write_tool(
+            "create_chat",
+            "Create Chat",
+            false,
+            "Create a 1:1 chat (1 member; reuses an existing 1:1 chat if one exists) or a new group chat (2+ members). Use search_users first if you need peer Entra user IDs or email addresses. Requires delegated Chat.Create or Chat.ReadWrite. Writes to Microsoft Graph and caches the new conversation; returns { ok, conversation }.",
+            json!({
                 "type": "object",
                 "properties": {
                     "members": {
@@ -72,19 +99,14 @@ pub(super) fn tool_catalog() -> Vec<Value> {
                 },
                 "required": ["members"],
                 "additionalProperties": false
-            }
-        }),
-        json!({
-            "name": "update_chat",
-            "description": "Rename an existing group chat's topic (not supported on 1:1 chats or team channels). Requires delegated Chat.ReadWrite and membership in the group chat. Updates Microsoft Graph and the local cache; returns { ok, conversation }.",
-            "annotations": {
-                "title": "Update Group Chat Topic",
-                "readOnlyHint": false,
-                "destructiveHint": false,
-                "idempotentHint": true,
-                "openWorldHint": true
-            },
-            "inputSchema": {
+            }),
+        ),
+        write_tool(
+            "update_chat",
+            "Update Group Chat Topic",
+            true,
+            "Rename an existing group chat's topic (not supported on 1:1 chats or team channels). Requires delegated Chat.ReadWrite and membership in the group chat. Updates Microsoft Graph and the local cache; returns { ok, conversation }.",
+            json!({
                 "type": "object",
                 "properties": {
                     "target": { "type": "string", "description": "Group chat conv_key (chat:...), raw chat ID, or unique chat title substring." },
@@ -92,19 +114,14 @@ pub(super) fn tool_catalog() -> Vec<Value> {
                 },
                 "required": ["target", "topic"],
                 "additionalProperties": false
-            }
-        }),
-        json!({
-            "name": "list_teams_channels",
-            "description": "List joined Microsoft Teams and their channels (use list_chats for 1:1/group chats). Cached reads and cursor pages make no Graph request; refresh=true or an empty cache calls Graph for teams (1+ requests) then channels (1 $batch per 20 teams). Requires Team.ReadBasic.All and Channel.ReadBasic.All. Returns paginated { teams, returned, has_more, next_cursor, total }.",
-            "annotations": {
-                "title": "List Teams and Channels",
-                "readOnlyHint": true,
-                "destructiveHint": false,
-                "idempotentHint": true,
-                "openWorldHint": true
-            },
-            "inputSchema": {
+            }),
+        ),
+        read_tool(
+            "list_teams_channels",
+            "List Teams and Channels",
+            true,
+            "List joined Microsoft Teams and their channels (use list_chats for 1:1/group chats). Cached reads and cursor pages make no Graph request; refresh=true or an empty cache calls Graph for teams (1+ requests) then channels (1 $batch per 20 teams). Requires Team.ReadBasic.All and Channel.ReadBasic.All. Returns paginated { teams, returned, has_more, next_cursor, total }.",
+            json!({
                 "type": "object",
                 "properties": {
                     "refresh": { "type": "boolean", "default": false, "description": "Sync teams and channels live from Microsoft Graph before returning (1+ requests for teams, plus 1 $batch per 20 teams; cannot combine with cursor)." },
@@ -112,19 +129,14 @@ pub(super) fn tool_catalog() -> Vec<Value> {
                     "cursor": { "type": "string", "description": "Opaque next_cursor from a previous page; reads the next page from the local SQLite cache without calling Microsoft Graph." }
                 },
                 "additionalProperties": false
-            }
-        }),
-        json!({
-            "name": "get_messages",
-            "description": "Read messages from a chat or team channel, oldest first (use get_thread to read replies under a channel root post, or search_messages for full-text search across cached history). Fetches live from Microsoft Graph by default (about 1 request per 50 messages); set offline=true to read only the local SQLite cache. Returns { conversation, messages, has_more, next_before }.",
-            "annotations": {
-                "title": "Get Conversation Messages",
-                "readOnlyHint": true,
-                "destructiveHint": false,
-                "idempotentHint": true,
-                "openWorldHint": true
-            },
-            "inputSchema": {
+            }),
+        ),
+        read_tool(
+            "get_messages",
+            "Get Conversation Messages",
+            true,
+            "Read messages from a chat or team channel, oldest first (use get_thread to read replies under a channel root post, or search_messages for full-text search across cached history). Fetches live from Microsoft Graph by default (about 1 request per 50 messages); set offline=true to read only the local SQLite cache. Returns { conversation, messages, has_more, next_before }.",
+            json!({
                 "type": "object",
                 "properties": {
                     "target": { "type": "string", "description": "Conversation conv_key (chat:... or chan:team:channel), \"Team/Channel\", or unique conversation title substring." },
@@ -135,19 +147,14 @@ pub(super) fn tool_catalog() -> Vec<Value> {
                 },
                 "required": ["target"],
                 "additionalProperties": false
-            }
-        }),
-        json!({
-            "name": "get_thread",
-            "description": "Read a team channel root post and up to limit replies, oldest first (use get_messages for top-level channel posts or 1:1/group chats). Online by default (1+ Graph requests, 50 replies each); offline=true reads verified cached replies with no Graph call and errors on cache miss. Returns { conversation, thread: { root, replies, returned, has_more } }.",
-            "annotations": {
-                "title": "Get Channel Thread",
-                "readOnlyHint": true,
-                "destructiveHint": false,
-                "idempotentHint": true,
-                "openWorldHint": true
-            },
-            "inputSchema": {
+            }),
+        ),
+        read_tool(
+            "get_thread",
+            "Get Channel Thread",
+            true,
+            "Read a team channel root post and up to limit replies, oldest first (use get_messages for top-level channel posts or 1:1/group chats). Online by default (1+ Graph requests, 50 replies each); offline=true reads verified cached replies with no Graph call and errors on cache miss. Returns { conversation, thread: { root, replies, returned, has_more } }.",
+            json!({
                 "type": "object",
                 "properties": {
                     "target": { "type": "string", "description": "Channel conv_key (chan:team:channel), \"Team/Channel\", or unique channel title substring." },
@@ -158,19 +165,14 @@ pub(super) fn tool_catalog() -> Vec<Value> {
                 },
                 "required": ["target", "root_msg_id"],
                 "additionalProperties": false
-            }
-        }),
-        json!({
-            "name": "send_message",
-            "description": "Post a new Markdown message to a chat or a new root post to a team channel (use reply_message to reply inside a channel thread or quote-reply an existing chat message). Irreversible external side effect notifying conversation members. Requires ChatMessage.Send or ChannelMessage.Send. Returns compact acknowledgement { ok, conversation, message } by default.",
-            "annotations": {
-                "title": "Send Message",
-                "readOnlyHint": false,
-                "destructiveHint": false,
-                "idempotentHint": false,
-                "openWorldHint": true
-            },
-            "inputSchema": {
+            }),
+        ),
+        write_tool(
+            "send_message",
+            "Send Message",
+            false,
+            "Post a new Markdown message to a chat or a new root post to a team channel (use reply_message to reply inside a channel thread or quote-reply an existing chat message). Irreversible external side effect notifying conversation members. Requires ChatMessage.Send or ChannelMessage.Send. Returns compact acknowledgement { ok, conversation, message } by default.",
+            json!({
                 "type": "object",
                 "properties": {
                     "target": { "type": "string", "description": "Conversation conv_key (chat:... or chan:team:channel), \"Team/Channel\", or unique conversation title substring." },
@@ -182,19 +184,14 @@ pub(super) fn tool_catalog() -> Vec<Value> {
                 },
                 "required": ["target", "markdown"],
                 "additionalProperties": false
-            }
-        }),
-        json!({
-            "name": "reply_message",
-            "description": "Reply to a team channel root post in its thread, or quote-reply a specific message in a 1:1/group chat (use send_message to start a new channel thread or unquoted chat post). Irreversible external side effect notifying participants. Requires ChatMessage.Send or ChannelMessage.Send. Returns { ok, conversation, reply_to, message }.",
-            "annotations": {
-                "title": "Reply to Message",
-                "readOnlyHint": false,
-                "destructiveHint": false,
-                "idempotentHint": false,
-                "openWorldHint": true
-            },
-            "inputSchema": {
+            }),
+        ),
+        write_tool(
+            "reply_message",
+            "Reply to Message",
+            false,
+            "Reply to a team channel root post in its thread, or quote-reply a specific message in a 1:1/group chat (use send_message to start a new channel thread or unquoted chat post). Irreversible external side effect notifying participants. Requires ChatMessage.Send or ChannelMessage.Send. Returns { ok, conversation, reply_to, message }.",
+            json!({
                 "type": "object",
                 "properties": {
                     "target": { "type": "string", "description": "Conversation conv_key (chat:... or chan:team:channel), \"Team/Channel\", or unique conversation title substring." },
@@ -206,19 +203,14 @@ pub(super) fn tool_catalog() -> Vec<Value> {
                 },
                 "required": ["target", "msg_id", "markdown"],
                 "additionalProperties": false
-            }
-        }),
-        json!({
-            "name": "send_file",
-            "description": "Upload a local file from the host running teams to OneDrive/SharePoint and post it as a Teams message attachment (or inline image when inline=true). Irreversible external side effect. Latency scales with file size (single upload up to 4 MiB, 3.2 MiB chunks above). Requires Files.ReadWrite and message send permissions. Returns { ok, conversation, path, inline, message }.",
-            "annotations": {
-                "title": "Send File or Inline Image",
-                "readOnlyHint": false,
-                "destructiveHint": false,
-                "idempotentHint": false,
-                "openWorldHint": true
-            },
-            "inputSchema": {
+            }),
+        ),
+        write_tool(
+            "send_file",
+            "Send File or Inline Image",
+            false,
+            "Upload a local file from the host running teams to OneDrive/SharePoint and post it as a Teams message attachment (or inline image when inline=true). Irreversible external side effect. Latency scales with file size (single upload up to 4 MiB, 3.2 MiB chunks above). Requires Files.ReadWrite and message send permissions. Returns { ok, conversation, path, inline, message }.",
+            json!({
                 "type": "object",
                 "properties": {
                     "target": { "type": "string", "description": "Conversation conv_key (chat:... or chan:team:channel), \"Team/Channel\", or unique conversation title substring." },
@@ -230,19 +222,14 @@ pub(super) fn tool_catalog() -> Vec<Value> {
                 },
                 "required": ["target", "path"],
                 "additionalProperties": false
-            }
-        }),
-        json!({
-            "name": "download_attachment",
-            "description": "Download a file attachment or inline Teams screenshot (hostedContents) from a message to local disk so an agent or user can inspect it. Writes a file to out_dir (or configured downloads folder); latency scales with attachment size. Returns { ok, path (absolute), file_name, mime_type, size_bytes, bytes_written, is_image }.",
-            "annotations": {
-                "title": "Download Attachment",
-                "readOnlyHint": false,
-                "destructiveHint": false,
-                "idempotentHint": true,
-                "openWorldHint": true
-            },
-            "inputSchema": {
+            }),
+        ),
+        write_tool(
+            "download_attachment",
+            "Download Attachment",
+            true,
+            "Download a file attachment or inline Teams screenshot (hostedContents) from a message to local disk so an agent or user can inspect it. Writes a file to out_dir (or configured downloads folder); latency scales with attachment size. Returns { ok, path (absolute), file_name, mime_type, size_bytes, bytes_written, is_image }.",
+            json!({
                 "type": "object",
                 "properties": {
                     "target": { "type": "string", "description": "Conversation conv_key (chat:... or chan:team:channel), \"Team/Channel\", or unique conversation title substring." },
@@ -253,19 +240,14 @@ pub(super) fn tool_catalog() -> Vec<Value> {
                 },
                 "required": ["target", "msg_id"],
                 "additionalProperties": false
-            }
-        }),
-        json!({
-            "name": "edit_message",
-            "description": "Edit a message previously sent by the signed-in user. Choose exactly one mode: markdown (replace full body), find + replace (replace one unique literal phrase while preserving HTML), or subject (rename a channel root post title). Requires Chat.ReadWrite (chats) or ChannelMessage.ReadWrite (channels) and Teams policy allowing edits. Returns { ok, conv_key, msg_id }.",
-            "annotations": {
-                "title": "Edit Sent Message",
-                "readOnlyHint": false,
-                "destructiveHint": false,
-                "idempotentHint": true,
-                "openWorldHint": true
-            },
-            "inputSchema": {
+            }),
+        ),
+        write_tool(
+            "edit_message",
+            "Edit Sent Message",
+            true,
+            "Edit a message previously sent by the signed-in user. Choose exactly one mode: markdown (replace full body), find + replace (replace one unique literal phrase while preserving HTML), or subject (rename a channel root post title). Requires Chat.ReadWrite (chats) or ChannelMessage.ReadWrite (channels) and Teams policy allowing edits. Returns { ok, conv_key, msg_id }.",
+            json!({
                 "type": "object",
                 "properties": {
                     "target": { "type": "string", "description": "Conversation conv_key (chat:... or chan:team:channel), \"Team/Channel\", or unique conversation title substring." },
@@ -283,19 +265,12 @@ pub(super) fn tool_catalog() -> Vec<Value> {
                     { "required": ["subject"], "not": { "anyOf": [{ "required": ["markdown"] }, { "required": ["find"] }, { "required": ["replace"] }, { "required": ["thread_root_id"] }] } }
                 ],
                 "additionalProperties": false
-            }
-        }),
-        json!({
-            "name": "delete_message",
-            "description": "Soft-delete a message previously sent by the signed-in user (use edit_message instead to fix a typo). Destructive action requiring literal confirm=true; rejected during validation otherwise. Enforces Graph delegated permissions (Chat.ReadWrite or ChannelMessage.ReadWrite) and Teams delete policy. Updates Graph and local cache; returns { ok, conv_key, msg_id }.",
-            "annotations": {
-                "title": "Delete Sent Message",
-                "readOnlyHint": false,
-                "destructiveHint": true,
-                "idempotentHint": true,
-                "openWorldHint": true
-            },
-            "inputSchema": {
+            }),
+        ),
+        McpToolDef::new(
+            "delete_message",
+            "Soft-delete a message previously sent by the signed-in user (use edit_message instead to fix a typo). Destructive action requiring literal confirm=true; rejected during validation otherwise. Enforces Graph delegated permissions (Chat.ReadWrite or ChannelMessage.ReadWrite) and Teams delete policy. Updates Graph and local cache; returns { ok, conv_key, msg_id }.",
+            json!({
                 "type": "object",
                 "properties": {
                     "target": { "type": "string", "description": "Conversation conv_key (chat:... or chan:team:channel), \"Team/Channel\", or unique conversation title substring." },
@@ -305,19 +280,18 @@ pub(super) fn tool_catalog() -> Vec<Value> {
                 },
                 "required": ["target", "msg_id", "confirm"],
                 "additionalProperties": false
-            }
-        }),
-        json!({
-            "name": "search_messages",
-            "description": "Full-text search cached messages locally using SQLite FTS5 (no Microsoft Graph request). Only finds messages already fetched into cache.db; call get_messages first if recent history is not cached yet. Returns { query, hits }.",
-            "annotations": {
-                "title": "Search Cached Messages",
-                "readOnlyHint": true,
-                "destructiveHint": false,
-                "idempotentHint": true,
-                "openWorldHint": false
-            },
-            "inputSchema": {
+            }),
+            ToolAnnotations::destructive()
+                .with_title("Delete Sent Message")
+                .with_idempotent(true)
+                .with_open_world(true),
+        ),
+        read_tool(
+            "search_messages",
+            "Search Cached Messages",
+            false,
+            "Full-text search cached messages locally using SQLite FTS5 (no Microsoft Graph request). Only finds messages already fetched into cache.db; call get_messages first if recent history is not cached yet. Returns { query, hits }.",
+            json!({
                 "type": "object",
                 "properties": {
                     "query": { "type": "string", "minLength": 1, "description": "Full-text search query (matches cached message body, subject, and sender)." },
@@ -326,19 +300,14 @@ pub(super) fn tool_catalog() -> Vec<Value> {
                 },
                 "required": ["query"],
                 "additionalProperties": false
-            }
-        }),
-        json!({
-            "name": "list_members",
-            "description": "List members of a chat or channel with Entra user_id and display_name for @-mentions or get_presence (use search_users for directory lookup). Calls Graph (1+ requests) unless cursor or offline=true reads the local SQLite cache only. Returns paginated { conv_key, title, members, returned, has_more, next_cursor, total }.",
-            "annotations": {
-                "title": "List Conversation Members",
-                "readOnlyHint": true,
-                "destructiveHint": false,
-                "idempotentHint": true,
-                "openWorldHint": true
-            },
-            "inputSchema": {
+            }),
+        ),
+        read_tool(
+            "list_members",
+            "List Conversation Members",
+            true,
+            "List members of a chat or channel with Entra user_id and display_name for @-mentions or get_presence (use search_users for directory lookup). Calls Graph (1+ requests) unless cursor or offline=true reads the local SQLite cache only. Returns paginated { conv_key, title, members, returned, has_more, next_cursor, total }.",
+            json!({
                 "type": "object",
                 "properties": {
                     "target": { "type": "string", "description": "Conversation conv_key (chat:... or chan:team:channel), \"Team/Channel\", or unique conversation title substring." },
@@ -348,19 +317,14 @@ pub(super) fn tool_catalog() -> Vec<Value> {
                 },
                 "required": ["target"],
                 "additionalProperties": false
-            }
-        }),
-        json!({
-            "name": "search_users",
-            "description": "Search Microsoft Entra directory users by case-insensitive display name, email, or UPN prefix (use list_members to list participants of a specific chat/channel). Costs 1 Graph request (2 if the tenant rejects $filter and falls back to $search). Requires delegated User.ReadBasic.All or User.Read.All. Returns { users: [{ user_id, display_name, email, user_principal_name }], returned }.",
-            "annotations": {
-                "title": "Search Directory Users",
-                "readOnlyHint": true,
-                "destructiveHint": false,
-                "idempotentHint": true,
-                "openWorldHint": true
-            },
-            "inputSchema": {
+            }),
+        ),
+        read_tool(
+            "search_users",
+            "Search Directory Users",
+            true,
+            "Search Microsoft Entra directory users by case-insensitive display name, email, or UPN prefix (use list_members to list participants of a specific chat/channel). Costs 1 Graph request (2 if the tenant rejects $filter and falls back to $search). Requires delegated User.ReadBasic.All or User.Read.All. Returns { users: [{ user_id, display_name, email, user_principal_name }], returned }.",
+            json!({
                 "type": "object",
                 "properties": {
                     "query": { "type": "string", "minLength": 1, "description": "Case-insensitive prefix matched against displayName, mail, and userPrincipalName." },
@@ -368,19 +332,14 @@ pub(super) fn tool_catalog() -> Vec<Value> {
                 },
                 "required": ["query"],
                 "additionalProperties": false
-            }
-        }),
-        json!({
-            "name": "get_presence",
-            "description": "Fetch current Microsoft Teams availability and activity status for the signed-in user or a batch of Entra user IDs (use search_users or list_members first to look up user IDs). Costs 1 Graph request per 650 user IDs. Requires delegated Presence.Read (self) or Presence.Read.All (others). Returns { presence } when user_ids is omitted, or { presences } when provided.",
-            "annotations": {
-                "title": "Get User Presence",
-                "readOnlyHint": true,
-                "destructiveHint": false,
-                "idempotentHint": true,
-                "openWorldHint": true
-            },
-            "inputSchema": {
+            }),
+        ),
+        read_tool(
+            "get_presence",
+            "Get User Presence",
+            true,
+            "Fetch current Microsoft Teams availability and activity status for the signed-in user or a batch of Entra user IDs (use search_users or list_members first to look up user IDs). Costs 1 Graph request per 650 user IDs. Requires delegated Presence.Read (self) or Presence.Read.All (others). Returns { presence } when user_ids is omitted, or { presences } when provided.",
+            json!({
                 "type": "object",
                 "properties": {
                     "user_ids": {
@@ -390,7 +349,11 @@ pub(super) fn tool_catalog() -> Vec<Value> {
                     }
                 },
                 "additionalProperties": false
-            }
-        }),
+            }),
+        ),
     ]
+}
+
+pub(super) fn tool_catalog() -> Vec<Value> {
+    bitefoundry_mcp::tool_catalog(&tool_defs(), false)
 }

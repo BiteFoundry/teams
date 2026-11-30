@@ -6,18 +6,13 @@ use crate::{cli, graph::GraphClient, resolver, storage::Storage};
 
 use super::{
     context::{format_error, map_graph_result, resolve_target_mcp, with_storage},
-    validation::{bounds, Args},
+    validation::{err_msg, Args},
 };
 
 pub(super) async fn search_messages(storage: &Storage, args: &Args<'_>) -> Result<Value, String> {
-    let query = args.required_str("query")?;
-    let limit = bounds(
-        "limit",
-        args.optional_usize("limit")?.unwrap_or(50),
-        1,
-        1_000,
-    )?;
-    let target_opt = args.optional_str("target")?;
+    let query = args.required_str("query").map_err(err_msg)?;
+    let limit = args.bounded_usize("limit", 50, 1, 1_000).map_err(err_msg)?;
+    let target_opt = args.optional_str("target").map_err(err_msg)?;
     let query_clone = query.clone();
     let hits = with_storage(storage, move |s| {
         let conv_key_filter = match target_opt {
@@ -43,15 +38,13 @@ pub(super) async fn list_members(
     storage: &Storage,
     args: &Args<'_>,
 ) -> Result<Value, String> {
-    let target = args.required_str("target")?;
-    let limit = bounds(
-        "limit",
-        args.optional_usize("limit")?.unwrap_or(50),
-        1,
-        1_000,
-    )?;
-    let cursor = args.optional_str("cursor")?;
-    let offline = args.optional_bool("offline")?.unwrap_or(false);
+    let target = args.required_str("target").map_err(err_msg)?;
+    let limit = args.bounded_usize("limit", 50, 1, 1_000).map_err(err_msg)?;
+    let cursor = args.optional_str("cursor").map_err(err_msg)?;
+    let offline = args
+        .optional_bool("offline")
+        .map_err(err_msg)?
+        .unwrap_or(false);
     let from_cache = offline || cursor.is_some();
     let conv = resolve_target_mcp(storage, graph, &target, from_cache).await?;
     if !from_cache {
@@ -67,19 +60,14 @@ pub(super) async fn list_members(
 }
 
 pub(super) async fn search_users(graph: &GraphClient, args: &Args<'_>) -> Result<Value, String> {
-    let query = args.required_str("query")?;
-    let limit = bounds(
-        "limit",
-        args.optional_usize("limit")?.unwrap_or(10),
-        1,
-        1_000,
-    )?;
+    let query = args.required_str("query").map_err(err_msg)?;
+    let limit = args.bounded_usize("limit", 10, 1, 1_000).map_err(err_msg)?;
     let users = map_graph_result(graph, graph.search_users(&query, limit).await).await?;
     Ok(cli::users_search_json(&users))
 }
 
 pub(super) async fn get_presence(graph: &GraphClient, args: &Args<'_>) -> Result<Value, String> {
-    let user_ids = args.optional_str_array("user_ids")?;
+    let user_ids = args.optional_str_array("user_ids").map_err(err_msg)?;
     if let Some(ids) = user_ids {
         let presences =
             map_graph_result(graph, graph.get_presences_by_user_ids(&ids).await).await?;

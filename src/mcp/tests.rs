@@ -1,5 +1,7 @@
 use super::*;
 use crate::models::{ConversationSummary, ConversationTarget};
+use serde_json::json;
+use tokio::io::BufReader;
 
 // Tool descriptions are read by agents before every call: state what a call costs, and keep
 // them short because each one is paid for in every agent context.
@@ -181,6 +183,8 @@ async fn tools_list_exposes_every_cataloged_tool() {
 
     for tool in tools {
         let tool_name = tool["name"].as_str().unwrap();
+        bitefoundry_mcp::validate_schema_additional_properties(&tool["inputSchema"])
+            .unwrap_or_else(|e| panic!("{tool_name}: {e}"));
         assert_eq!(tool["inputSchema"]["type"], "object", "{tool_name}");
         assert!(
             tool["description"].as_str().is_some_and(|d| !d.is_empty()),

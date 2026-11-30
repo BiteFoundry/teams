@@ -653,7 +653,18 @@ async fn regression_teams_bug_14_mcp_list_chats_schema_and_presence_reset() {
 
     // Part C: HTTP POST /presence ("Reset") caches actual Graph presence ("Busy"), while MCP rejects removed set_presence
     let mcp_reset = call_mcp("set_presence", json!({ "availability": "Reset" })).await;
-    assert_eq!(mcp_reset["result"]["isError"], true, "{mcp_reset}");
+    assert_eq!(
+        mcp_reset["error"]["code"],
+        bitefoundry_mcp::INVALID_PARAMS,
+        "{mcp_reset}"
+    );
+    assert!(
+        mcp_reset["error"]["message"]
+            .as_str()
+            .unwrap_or("")
+            .contains("unknown tool"),
+        "{mcp_reset}"
+    );
 
     let http_storage = Storage::open_in_memory().unwrap();
     let api_router = serve::build_router(

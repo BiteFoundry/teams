@@ -31,8 +31,10 @@ unknown-registry = "deny"
 unknown-git = "warn"
 allow-git = [
     "https://github.com/BiteFoundry/bitefoundry-html",
+    "https://github.com/BiteFoundry/bitefoundry-mcp",
     "https://github.com/BiteFoundry/bitefoundry-media",
     "https://github.com/BiteFoundry/bitefoundry-runtime",
+    "https://github.com/BiteFoundry/bitefoundry-serve",
     "https://github.com/BiteFoundry/bitefoundry-theme",
     "https://github.com/BiteFoundry/bitefoundry-tui-chrome",
     "https://github.com/BiteFoundry/bitefoundry-tui-mouse",

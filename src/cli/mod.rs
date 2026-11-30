@@ -71,15 +71,7 @@ where
     S: Into<std::ffi::OsString> + Clone,
 {
     let raw: Vec<std::ffi::OsString> = args.into_iter().map(Into::into).collect();
-    let mut after_bin = raw.iter().skip(1);
-    let first = after_bin.next()?;
-    let has_help_or_version = first.to_str() == Some("help")
-        || std::iter::once(first)
-            .chain(after_bin)
-            .take_while(|arg| arg.to_str() != Some("--"))
-            .any(|arg| matches!(arg.to_str(), Some("--help" | "-h" | "--version" | "-V")));
-
-    if !has_help_or_version {
+    if !bitefoundry_runtime::cli::has_help_or_version_flag(&raw) {
         return None;
     }
 
