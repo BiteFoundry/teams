@@ -57,6 +57,50 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &AppState, ui: &mut UiState, hit
     let rows = nav_rows_cached(app, ui);
 
     if list_area.width > 0 && list_area.height > 0 {
+        let show_empty_pin_drop_zone = ui.active_nav_tab == TAB_CHATS
+            && ui.item_drag.is_active()
+            && !matches!(
+                rows.first(),
+                Some(NavRow::SectionHeader { label: "PINNED" })
+            );
+
+        let rows_area = if show_empty_pin_drop_zone {
+            let zone_rect = Rect::new(list_area.x, list_area.y, list_area.width, 1);
+            let zone_label = if ui.icons.is_ascii() {
+                if list_area.width >= 32 {
+                    " [PIN] PINNED (Drop here to pin)"
+                } else {
+                    " [PIN] PINNED (Drop to pin)"
+                }
+            } else if list_area.width >= 30 {
+                " 📌 PINNED (Drop here to pin)"
+            } else {
+                " 📌 PINNED (Drop to pin)"
+            };
+            let zone_style = if theme.no_color {
+                Style::default().add_modifier(Modifier::BOLD | Modifier::REVERSED)
+            } else {
+                Style::default()
+                    .fg(theme.accent)
+                    .bg(theme.bg_selected)
+                    .add_modifier(Modifier::BOLD)
+            };
+            bitefoundry_tui_chrome::clear_box_area(frame.buffer_mut(), zone_rect);
+            frame.render_widget(
+                Paragraph::new(truncate(zone_label, list_area.width as usize)).style(zone_style),
+                zone_rect,
+            );
+            hitmap.add(zone_rect, HitTarget::NavPinDropZone);
+            Rect::new(
+                list_area.x,
+                list_area.y.saturating_add(1),
+                list_area.width,
+                list_area.height.saturating_sub(1),
+            )
+        } else {
+            list_area
+        };
+
         if rows.is_empty() {
             let empty_msg = match ui.active_nav_tab {
                 TAB_CHATS => {
@@ -81,19 +125,21 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &AppState, ui: &mut UiState, hit
             } else {
                 theme.muted_style().bg(theme.bg_sidebar)
             };
-            frame.render_widget(
-                Paragraph::new(format!(
-                    " {}",
-                    truncate(empty_msg, (list_area.width as usize).saturating_sub(1))
-                ))
-                .style(empty_style),
-                list_area,
-            );
-        } else {
+            if rows_area.height > 0 {
+                frame.render_widget(
+                    Paragraph::new(format!(
+                        " {}",
+                        truncate(empty_msg, (rows_area.width as usize).saturating_sub(1))
+                    ))
+                    .style(empty_style),
+                    rows_area,
+                );
+            }
+        } else if rows_area.height > 0 {
             let selected = ui.nav_selected.min(rows.len().saturating_sub(1));
-            let height = list_area.height as usize;
+            let height = rows_area.height as usize;
             let offset = selection_offset(selected, height, rows.len());
-            let width = list_area.width as usize;
+            let width = rows_area.width as usize;
 
             let mut lines = Vec::with_capacity(height);
             for (idx, row) in rows.iter().enumerate().skip(offset).take(height) {
@@ -105,16 +151,19 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &AppState, ui: &mut UiState, hit
                     _ => false,
                 };
                 lines.push(render_nav_row(row, width, is_selected, is_active, app, ui));
+                let row_y = rows_area.y + lines.len() as u16 - 1;
                 if row.is_selectable() {
+                    hitmap.add_line(rows_area.x, row_y, rows_area.width, HitTarget::NavRow(idx));
+                } else if matches!(row, NavRow::SectionHeader { .. }) {
                     hitmap.add_line(
-                        list_area.x,
-                        list_area.y + lines.len() as u16 - 1,
-                        list_area.width,
-                        HitTarget::NavRow(idx),
+                        rows_area.x,
+                        row_y,
+                        rows_area.width,
+                        HitTarget::NavSectionHeader(idx),
                     );
                 }
             }
-            frame.render_widget(Paragraph::new(lines).style(sidebar_style), list_area);
+            frame.render_widget(Paragraph::new(lines).style(sidebar_style), rows_area);
         }
     }
 

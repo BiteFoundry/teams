@@ -158,15 +158,21 @@ fn toggle_pin_selected(app: &mut AppState, ui: &mut UiState) {
         _ => None,
     };
     if let Some(key) = conv_key {
-        let pinned_now = if ui.pinned_convs.remove(&key) {
+        let pinned_now = if let Some(pos) = ui.pin_index(&key) {
+            ui.pinned_convs.remove(pos);
+            false
+        } else if app
+            .conversations
+            .iter()
+            .any(|c| c.conv_key == key && c.pinned)
+        {
             false
         } else {
-            ui.pinned_convs.insert(key.clone());
+            ui.pinned_convs.push(key.clone());
             true
         };
         ui.bump_nav_prefs_gen();
-        app.config.pinned_convs = ui.pinned_convs.iter().cloned().collect();
-        app.config.pinned_convs.sort();
+        app.config.pinned_convs = ui.pinned_convs.clone();
         let _ = app.config.save();
         let _ = app.storage.set_conversation_pinned(&key, pinned_now);
         if let Some(conv) = app.conversations.iter_mut().find(|c| c.conv_key == key) {

@@ -101,7 +101,7 @@ fn conversation_items(app: &AppState, ui: &UiState) -> Vec<PaletteItem> {
 
     for (idx, conv) in app.conversations.iter().enumerate() {
         seen.insert(conv.conv_key.clone());
-        let is_pinned = conv.pinned || ui.pinned_convs.contains(&conv.conv_key);
+        let is_pinned = conv.pinned || ui.is_pinned(&conv.conv_key);
         let unread_bonus = if conv.unread_count > 0 { 250 } else { 0 };
         let pinned_bonus = if is_pinned { 150 } else { 0 };
         let recent_bonus = 100i32.saturating_sub(idx.min(100) as i32);
@@ -160,7 +160,7 @@ fn conversation_items(app: &AppState, ui: &UiState) -> Vec<PaletteItem> {
             if !seen.insert(conv_key.clone()) {
                 continue;
             }
-            let is_pinned = ui.pinned_convs.contains(&conv_key);
+            let is_pinned = ui.is_pinned(&conv_key);
             let pinned_bonus = if is_pinned { 150 } else { 0 };
             let mut tags = Vec::new();
             if is_pinned {
@@ -519,7 +519,7 @@ mod tests {
                 web_url: None,
             }],
         }];
-        ui.pinned_convs.insert("chat:c1".to_string());
+        ui.pinned_convs.push("chat:c1".to_string());
         (app, ui)
     }
 

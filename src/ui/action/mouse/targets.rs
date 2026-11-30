@@ -85,7 +85,10 @@ pub(super) fn action_for_target(target: HitTarget) -> Action {
         HitTarget::ThemePickerFilter => Action::Noop,
         HitTarget::OverlayItem { index } => Action::OverlaySelect(index),
         HitTarget::MentionCandidate(index) => Action::SelectMention(index),
-        HitTarget::PaneDivider(_) | HitTarget::Scrollbar { .. } => Action::Noop,
+        HitTarget::PaneDivider(_)
+        | HitTarget::Scrollbar { .. }
+        | HitTarget::NavSectionHeader(_)
+        | HitTarget::NavPinDropZone => Action::Noop,
     }
 }
 

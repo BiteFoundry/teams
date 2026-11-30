@@ -255,7 +255,7 @@ async fn nav_rows_cached_reuses_arc_and_invalidates_on_relevant_mutations() {
     assert!(matches!(c3.get(1), Some(NavRow::Chat { unread: 9, .. })));
 
     // Pinning and unread filter invalidate cache and match nav_row_count
-    ui.pinned_convs.insert("chat:c2".to_string());
+    ui.pinned_convs.push("chat:c2".to_string());
     ui.bump_nav_prefs_gen();
     let c4 = nav_rows_cached(&app, &ui);
     assert!(!Arc::ptr_eq(&c3, &c4));

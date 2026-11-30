@@ -118,7 +118,7 @@ pub fn nav_rows_cached(app: &AppState, ui: &UiState) -> Arc<[NavRow]> {
 
 #[inline]
 fn is_conv_pinned(conv_key: &str, conv_pinned: bool, ui: &UiState) -> bool {
-    conv_pinned || ui.pinned_convs.contains(conv_key)
+    conv_pinned || ui.is_pinned(conv_key)
 }
 
 /// Returns the number of visible rows in the active nav tab without allocating rows.
@@ -241,6 +241,10 @@ fn build_nav_rows_uncached(app: &AppState, ui: &UiState) -> Vec<NavRow> {
             if pinned.is_empty() && unread.is_empty() {
                 return recent;
             }
+            pinned.sort_by_key(|row| match row {
+                NavRow::Chat { conv_key, .. } => ui.pin_index(conv_key).unwrap_or(usize::MAX),
+                _ => usize::MAX,
+            });
             let mut rows = Vec::with_capacity(pinned.len() + unread.len() + recent.len() + 3);
             if !pinned.is_empty() {
                 rows.push(NavRow::SectionHeader { label: "PINNED" });

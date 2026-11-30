@@ -44,9 +44,9 @@ bitefoundry-runtime = { git = "https://github.com/BiteFoundry/bitefoundry-runtim
 bitefoundry-serve = { git = "https://github.com/BiteFoundry/bitefoundry-serve", rev = "94f01d38ab0931657aa637ec66e98a5481bc0bab" }
 bitefoundry-sqlite = { git = "https://github.com/BiteFoundry/bitefoundry-sqlite", rev = "6bf1e1343c6548a0320afe2f0f5696d27b5cb0d1", features = ["bundled"] }
 bitefoundry-theme = { git = "https://github.com/BiteFoundry/bitefoundry-theme", rev = "c5a7f5d9cfe15a2b18516af13eb2d63040be41a0" }
-bitefoundry-tui-chrome = { git = "https://github.com/BiteFoundry/bitefoundry-tui-chrome", rev = "c6fbacc91b5e8c248e2992a2c3f69fe13d1574d4" }
-bitefoundry-tui-mouse = { git = "https://github.com/BiteFoundry/bitefoundry-tui-mouse", rev = "0a8830f39057c39bc6f95cf3cae90ffd8c547ffd" }
-bitefoundry-tui-preview = { git = "https://github.com/BiteFoundry/bitefoundry-tui-preview", rev = "45d684af998db203a9739805d078bc903a723b27", default-features = false }
+bitefoundry-tui-chrome = { git = "https://github.com/BiteFoundry/bitefoundry-tui-chrome", rev = "cb5e2585189cfc99859ac955c3fb5a2e1209b147" }
+bitefoundry-tui-mouse = { git = "https://github.com/BiteFoundry/bitefoundry-tui-mouse", rev = "81373ba9bd1b8b0d51fab822424fa923dad6ac4b" }
+bitefoundry-tui-preview = { git = "https://github.com/BiteFoundry/bitefoundry-tui-preview", rev = "51ec26462698ada6bac4c9296c2d7cac59f79aba", default-features = false }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
 clap = { version = "4", features = ["derive"] }
 dirs = "6"

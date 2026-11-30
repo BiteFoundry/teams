@@ -2690,3 +2690,457 @@ async fn wave_s2_four_color_tiers_and_ascii_icons_render_matrix_cleanly() {
 
     app.sync_ctrl.request(SyncCommand::Shutdown);
 }
+
+fn make_drag_test_conversations() -> Vec<crate::models::ConversationSummary> {
+    let mk = |id: &str, title: &str, unread: i32| crate::models::ConversationSummary {
+        conv_key: format!("chat:{id}"),
+        target: ConversationTarget::Chat {
+            chat_id: id.to_string(),
+        },
+        kind: crate::models::ConversationKind::OneOnOne,
+        title: title.to_string(),
+        topic: None,
+        team_id: None,
+        team_name: None,
+        peer_user_id: Some(format!("u-{id}")),
+        last_msg_id: None,
+        last_updated_at: Some("2026-11-30T10:00:00Z".to_string()),
+        last_msg_author: Some(title.to_string()),
+        last_msg_preview: Some("hello".to_string()),
+        unread_count: unread,
+        pinned: false,
+        last_read_at: None,
+        web_url: None,
+    };
+    vec![
+        mk("c1", "Zoe", 0),
+        mk("c2", "Alice", 0),
+        mk("c3", "Mike", 0),
+        mk("c4", "Bob", 2),
+    ]
+}
+
+fn find_chat_row_rect(
+    app: &AppState,
+    ui: &UiState,
+    target_key: &str,
+) -> (usize, ratatui::layout::Rect) {
+    let rows = nav_pane::nav_rows_cached(app, ui);
+    let idx = rows
+        .iter()
+        .position(|r| matches!(r, NavRow::Chat { conv_key, .. } if conv_key == target_key))
+        .unwrap_or_else(|| panic!("chat {target_key} not found in nav rows: {rows:?}"));
+    let rect = ui
+        .hitmap
+        .region_of(HitTarget::NavRow(idx))
+        .unwrap_or_else(|| panic!("NavRow({idx}) not found in hitmap"));
+    (idx, rect)
+}
+
+#[tokio::test]
+async fn wave_dd_pin_reorder_unpin_via_drag_and_preserve_order() {
+    use ratatui::{backend::TestBackend, Terminal};
+
+    let (mut app, mut ui) = test_app_and_ui();
+    app.conversations = make_drag_test_conversations();
+    app.bump_conversations_gen();
+    ui.active_nav_tab = nav_pane::TAB_CHATS;
+    ui.set_focus(Focus::Nav);
+
+    let mut term = Terminal::new(TestBackend::new(120, 30)).unwrap();
+    let draw_once = |term: &mut Terminal<TestBackend>, app: &mut AppState, ui: &mut UiState| {
+        term.draw(|f| {
+            crate::ui::draw(f, app, ui);
+        })
+        .unwrap();
+    };
+
+    draw_once(&mut term, &mut app, &mut ui);
+
+    // 1. Pin via drag when 0 chats are pinned: drag "Zoe" -> activates virtual PINNED drop zone -> drop!
+    let (_, zoe_rect) = find_chat_row_rect(&app, &ui, "chat:c1");
+    dispatch(
+        Action::Click {
+            column: zoe_rect.x + 2,
+            row: zoe_rect.y,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(ui.item_drag.is_pending());
+    assert!(!ui.drag_selection.is_pending() && !ui.drag_selection.is_active());
+
+    // Move >= 2 cells to activate drag.
+    assert!(handle_mouse_drag(
+        zoe_rect.x + 5,
+        zoe_rect.y,
+        &mut app,
+        &mut ui
+    ));
+    assert!(ui.item_drag.is_active());
+
+    // Redraw while active: compact top PINNED drop zone must appear and register HitTarget::NavPinDropZone.
+    draw_once(&mut term, &mut app, &mut ui);
+    let drop_zone = ui
+        .hitmap
+        .region_of(HitTarget::NavPinDropZone)
+        .expect("empty-pinned virtual PINNED drop zone must be registered while dragging");
+    let frame_text: String = term
+        .backend()
+        .buffer()
+        .content
+        .iter()
+        .map(|c| c.symbol())
+        .collect();
+    assert!(
+        frame_text.contains("PINNED (Drop"),
+        "expected drop zone banner in frame:\n{frame_text}"
+    );
+
+    // Drag onto virtual drop zone and release -> pins Zoe!
+    assert!(handle_mouse_drag(
+        drop_zone.x + 2,
+        drop_zone.y,
+        &mut app,
+        &mut ui
+    ));
+    dispatch(
+        Action::MouseUp {
+            column: drop_zone.x + 2,
+            row: drop_zone.y,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(ui.item_drag.is_idle());
+    assert_eq!(ui.pinned_convs, vec!["chat:c1"]);
+    assert_eq!(app.config.pinned_convs, vec!["chat:c1"]);
+    assert!(ui
+        .toasts
+        .current()
+        .is_some_and(|t| t.message == "Pinned Zoe"));
+
+    // 2. Pin "Mike" and "Alice" via TogglePinSelected -> verify exact non-alphabetical order ["c1", "c3", "c2"]!
+    draw_once(&mut term, &mut app, &mut ui);
+    let (mike_idx, _) = find_chat_row_rect(&app, &ui, "chat:c3");
+    ui.nav_selected = mike_idx;
+    dispatch(Action::TogglePinSelected, &mut app, &mut ui);
+    draw_once(&mut term, &mut app, &mut ui);
+    let (alice_idx, _) = find_chat_row_rect(&app, &ui, "chat:c2");
+    ui.nav_selected = alice_idx;
+    dispatch(Action::TogglePinSelected, &mut app, &mut ui);
+    assert_eq!(ui.pinned_convs, vec!["chat:c1", "chat:c3", "chat:c2"]);
+    assert_eq!(
+        app.config.pinned_convs,
+        vec!["chat:c1", "chat:c3", "chat:c2"]
+    );
+
+    // Verify nav_rows_cached respects exact pinned_convs order (Zoe, Mike, Alice).
+    let rows_before_reorder = nav_pane::nav_rows_cached(&app, &ui);
+    let pinned_keys_before: Vec<&str> = rows_before_reorder
+        .iter()
+        .skip(1)
+        .take(3)
+        .filter_map(|r| match r {
+            NavRow::Chat { conv_key, .. } => Some(conv_key.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(pinned_keys_before, vec!["chat:c1", "chat:c3", "chat:c2"]);
+
+    // 3. Reorder pinned chats via drag: drag "Alice" (3rd pinned) UP onto "Zoe" (1st pinned) -> ["c2", "c1", "c3"]!
+    draw_once(&mut term, &mut app, &mut ui);
+    let (_, alice_rect) = find_chat_row_rect(&app, &ui, "chat:c2");
+    let (_, zoe_rect) = find_chat_row_rect(&app, &ui, "chat:c1");
+    dispatch(
+        Action::Click {
+            column: alice_rect.x + 2,
+            row: alice_rect.y,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(handle_mouse_drag(
+        zoe_rect.x + 2,
+        zoe_rect.y,
+        &mut app,
+        &mut ui
+    ));
+    // Redraw while dragging to verify drag-drop overlay renders insertion bar + ghost cleanly.
+    draw_once(&mut term, &mut app, &mut ui);
+    dispatch(
+        Action::MouseUp {
+            column: zoe_rect.x + 2,
+            row: zoe_rect.y,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert_eq!(ui.pinned_convs, vec!["chat:c2", "chat:c1", "chat:c3"]);
+    assert_eq!(
+        app.config.pinned_convs,
+        vec!["chat:c2", "chat:c1", "chat:c3"]
+    );
+    assert!(ui
+        .toasts
+        .current()
+        .is_some_and(|t| t.message == "Reordered pinned chats"));
+
+    // Verify order persists across nav rebuild AND UiState::from_config reconstruction!
+    let rows_after_reorder = nav_pane::nav_rows_cached(&app, &ui);
+    let pinned_keys_after: Vec<&str> = rows_after_reorder
+        .iter()
+        .skip(1)
+        .take(3)
+        .filter_map(|r| match r {
+            NavRow::Chat { conv_key, .. } => Some(conv_key.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(pinned_keys_after, vec!["chat:c2", "chat:c1", "chat:c3"]);
+    let reloaded_ui = UiState::from_config(&app.config);
+    assert_eq!(
+        reloaded_ui.pinned_convs,
+        vec!["chat:c2", "chat:c1", "chat:c3"]
+    );
+
+    // 4. Reorder pinned chat DOWNWARD: drag "Alice" (1st) onto "Mike" (3rd) -> ["c1", "c3", "c2"]!
+    draw_once(&mut term, &mut app, &mut ui);
+    let (_, alice_rect) = find_chat_row_rect(&app, &ui, "chat:c2");
+    let (_, mike_rect) = find_chat_row_rect(&app, &ui, "chat:c3");
+    dispatch(
+        Action::Click {
+            column: alice_rect.x + 2,
+            row: alice_rect.y,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(handle_mouse_drag(
+        mike_rect.x + 2,
+        mike_rect.y,
+        &mut app,
+        &mut ui
+    ));
+    dispatch(
+        Action::MouseUp {
+            column: mike_rect.x + 2,
+            row: mike_rect.y,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert_eq!(ui.pinned_convs, vec!["chat:c1", "chat:c3", "chat:c2"]);
+
+    // 5. Unpin via drag: drag pinned "Mike" onto unpinned "Bob" -> unpins Mike!
+    draw_once(&mut term, &mut app, &mut ui);
+    let (_, mike_rect) = find_chat_row_rect(&app, &ui, "chat:c3");
+    let (_, bob_rect) = find_chat_row_rect(&app, &ui, "chat:c4");
+    dispatch(
+        Action::Click {
+            column: mike_rect.x + 2,
+            row: mike_rect.y,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(handle_mouse_drag(
+        bob_rect.x + 2,
+        bob_rect.y,
+        &mut app,
+        &mut ui
+    ));
+    dispatch(
+        Action::MouseUp {
+            column: bob_rect.x + 2,
+            row: bob_rect.y,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert_eq!(ui.pinned_convs, vec!["chat:c1", "chat:c2"]);
+    assert_eq!(app.config.pinned_convs, vec!["chat:c1", "chat:c2"]);
+    assert!(ui
+        .toasts
+        .current()
+        .is_some_and(|t| t.message == "Unpinned Mike"));
+
+    // 6. Esc, right-click, and opening an overlay cancel active drag cleanly.
+    draw_once(&mut term, &mut app, &mut ui);
+    let (_, zoe_rect) = find_chat_row_rect(&app, &ui, "chat:c1");
+    dispatch(
+        Action::Click {
+            column: zoe_rect.x + 2,
+            row: zoe_rect.y,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(handle_mouse_drag(
+        zoe_rect.x + 5,
+        zoe_rect.y,
+        &mut app,
+        &mut ui
+    ));
+    assert!(ui.item_drag.is_active());
+    dispatch(Action::CloseOverlay, &mut app, &mut ui);
+    assert!(ui.item_drag.is_idle());
+
+    dispatch(
+        Action::Click {
+            column: zoe_rect.x + 2,
+            row: zoe_rect.y,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(handle_mouse_drag(
+        zoe_rect.x + 5,
+        zoe_rect.y,
+        &mut app,
+        &mut ui
+    ));
+    dispatch(
+        Action::OpenContextMenuAt {
+            column: zoe_rect.x + 5,
+            row: zoe_rect.y,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(ui.item_drag.is_idle());
+    assert!(ui.overlays.is_empty());
+
+    dispatch(
+        Action::Click {
+            column: zoe_rect.x + 2,
+            row: zoe_rect.y,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(handle_mouse_drag(
+        zoe_rect.x + 5,
+        zoe_rect.y,
+        &mut app,
+        &mut ui
+    ));
+    ui.push_overlay(Overlay::help());
+    assert!(ui.item_drag.is_idle());
+    ui.close_top_overlay();
+
+    app.sync_ctrl.request(SyncCommand::Shutdown);
+}
+
+#[tokio::test]
+async fn wave_dd_click_without_drag_selects_chat_and_text_selection_unaffected() {
+    use ratatui::{backend::TestBackend, Terminal};
+
+    let (mut app, mut ui) = test_app_and_ui();
+    app.conversations = make_drag_test_conversations();
+    app.bump_conversations_gen();
+    ui.active_nav_tab = nav_pane::TAB_CHATS;
+    ui.set_focus(Focus::Nav);
+
+    let mut term = Terminal::new(TestBackend::new(120, 30)).unwrap();
+    term.draw(|f| {
+        crate::ui::draw(f, &mut app, &mut ui);
+    })
+    .unwrap();
+
+    // 1. Click without drag (< 2 cells) selects chat normally on MouseUp.
+    let (_, bob_rect) = find_chat_row_rect(&app, &ui, "chat:c4");
+    dispatch(
+        Action::Click {
+            column: bob_rect.x + 2,
+            row: bob_rect.y,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(ui.item_drag.is_pending());
+    // 1-cell jitter stays Pending (does not activate drag).
+    assert!(!handle_mouse_drag(
+        bob_rect.x + 3,
+        bob_rect.y,
+        &mut app,
+        &mut ui
+    ));
+    assert!(ui.item_drag.is_pending());
+    dispatch(
+        Action::MouseUp {
+            column: bob_rect.x + 3,
+            row: bob_rect.y,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(ui.item_drag.is_idle());
+    assert_eq!(app.active_conv_key.as_deref(), Some("chat:c4"));
+    assert!(ui.pinned_convs.is_empty());
+
+    // 2. Chat-body drag text selection remains completely unaffected.
+    term.draw(|f| {
+        crate::ui::draw(f, &mut app, &mut ui);
+    })
+    .unwrap();
+    let chat_area = ui.chat_scroll.area;
+    assert!(chat_area.width > 10 && chat_area.height > 4);
+    dispatch(
+        Action::Click {
+            column: chat_area.x + 2,
+            row: chat_area.y + 1,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(ui.item_drag.is_idle());
+    assert!(ui.drag_selection.is_pending());
+    assert!(handle_mouse_drag(
+        chat_area.x + 8,
+        chat_area.y + 1,
+        &mut app,
+        &mut ui
+    ));
+    assert!(ui.drag_selection.is_active());
+    dispatch(
+        Action::MouseUp {
+            column: chat_area.x + 8,
+            row: chat_area.y + 1,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(!ui.drag_selection.is_pending() && !ui.drag_selection.is_active());
+
+    // 3. Alt+Drag on a nav chat row still arms DragSelectionState instead of item_drag.
+    let (_, zoe_rect) = find_chat_row_rect(&app, &ui, "chat:c1");
+    dispatch(
+        Action::AltClick {
+            column: zoe_rect.x + 2,
+            row: zoe_rect.y,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(ui.item_drag.is_idle());
+    assert!(ui.drag_selection.is_pending());
+    assert!(handle_mouse_drag(
+        zoe_rect.x + 7,
+        zoe_rect.y,
+        &mut app,
+        &mut ui
+    ));
+    assert!(ui.drag_selection.is_active());
+    dispatch(
+        Action::MouseUp {
+            column: zoe_rect.x + 7,
+            row: zoe_rect.y,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(!ui.drag_selection.is_pending() && !ui.drag_selection.is_active());
+
+    app.sync_ctrl.request(SyncCommand::Shutdown);
+}

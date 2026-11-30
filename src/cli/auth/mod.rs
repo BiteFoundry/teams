@@ -3,11 +3,13 @@
 mod doctor;
 mod whoami;
 
-use anyhow::Result;
+use std::io::IsTerminal;
+
+use anyhow::{bail, Result};
 use serde_json::json;
 
 use crate::{
-    auth::{AuthManager, LoginOptions},
+    auth::{has_env_client_secret, AuthManager, LoginOptions},
     cli::{format::format_unix_ts, runtime::open_runtime},
     config::{AppConfig, Persona},
     graph::GraphClient,
@@ -17,6 +19,30 @@ use crate::{
 pub(super) use self::doctor::cmd_doctor;
 pub(super) use self::whoami::cmd_whoami;
 
+fn is_interactive_tty() -> bool {
+    std::io::stdin().is_terminal() && std::io::stdout().is_terminal()
+}
+
+pub(in crate::cli) fn login_uses_interactive_browser(
+    opts: &LoginOptions,
+    has_env_secret: bool,
+) -> bool {
+    let has_access_token = opts
+        .access_token
+        .as_deref()
+        .is_some_and(|s| !s.trim().is_empty());
+    let has_client_secret = opts
+        .client_secret
+        .as_deref()
+        .is_some_and(|s| !s.trim().is_empty())
+        || has_env_secret;
+    !has_access_token && !has_client_secret && !opts.device_code
+}
+
+pub(in crate::cli) fn can_launch_browser_login(is_tty: bool, json_out: bool) -> bool {
+    is_tty && !json_out
+}
+
 pub(super) async fn cmd_tui(
     cfg: &mut AppConfig,
     persona: Persona,
@@ -25,6 +51,12 @@ pub(super) async fn cmd_tui(
 ) -> Result<()> {
     let auth = AuthManager::new(cfg.clone())?;
     if auth.current_tokens().await.is_none() {
+        if !can_launch_browser_login(is_interactive_tty(), false) {
+            bail!(
+                "Not authenticated. Run `{} login` in an interactive terminal or set `TEAMS_TOKEN_FILE` / `TEAMS_ACCESS_TOKEN`.",
+                persona.bin_name()
+            );
+        }
         println!("No stored sign-in credentials found. Starting Microsoft account sign-in.");
         println!(
             "(To use a custom Azure App: {} login --client-id <APP_ID> --tenant-id <TENANT_ID>)",
@@ -51,6 +83,14 @@ pub(super) async fn cmd_login(
     opts: LoginOptions,
     json_out: bool,
 ) -> Result<()> {
+    if login_uses_interactive_browser(&opts, has_env_client_secret())
+        && !can_launch_browser_login(is_interactive_tty(), json_out)
+    {
+        bail!(
+            "Not authenticated. Interactive browser login requires a TTY (pass `--device-code`, `--token`, `--client-secret`, or run `{} login` interactively).",
+            Persona::detect().bin_name()
+        );
+    }
     let mut config_changed = false;
     if let Some(ref cid) = opts.client_id {
         let trimmed = cid.trim();

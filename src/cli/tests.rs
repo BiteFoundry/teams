@@ -1885,8 +1885,20 @@ fn error_json_classifies_runtime_errors_and_candidates() {
         "Sign-in required. Run 'teams login' first."
     ));
     assert_eq!(not_signed["ok"], false);
-    assert_eq!(not_signed["error"]["code"], "not_signed_in");
+    assert_eq!(not_signed["error"]["code"], "not_authenticated");
     assert!(not_signed["error"].get("http_status").is_none());
+
+    for unauth_msg in [
+        "Not logged in. Run 'teams login' first.",
+        "No stored token found. Run 'teams login' first.",
+        "Not authenticated. Run `teams login` in an interactive terminal.",
+    ] {
+        let payload = error_json(&anyhow::anyhow!("{unauth_msg}"));
+        assert_eq!(
+            payload["error"]["code"], "not_authenticated",
+            "expected not_authenticated for: {unauth_msg}"
+        );
+    }
 
     let expired = error_json(&anyhow::Error::new(DetailedError {
         message: "Token expired (exp: 2026-01-01) — refresh the token and retry.".to_string(),
@@ -2267,4 +2279,50 @@ fn ansi_print_mode_emits_truecolor_sgr_and_zero_esc_bytes_in_no_color() {
     assert!(nc.contains("# platform-release (chan:t1:c1)"));
     assert!(nc.contains("Elena Park"));
     assert!(nc.contains("19ms"));
+}
+
+#[tokio::test]
+async fn qa5_non_tty_and_json_never_auto_launch_browser_login() {
+    use super::auth::{can_launch_browser_login, cmd_login, login_uses_interactive_browser};
+    use crate::auth::LoginOptions;
+
+    assert!(can_launch_browser_login(true, false));
+    assert!(!can_launch_browser_login(false, false));
+    assert!(!can_launch_browser_login(true, true));
+    assert!(!can_launch_browser_login(false, true));
+
+    let default_opts = LoginOptions::default();
+    assert!(login_uses_interactive_browser(&default_opts, false));
+    assert!(!login_uses_interactive_browser(&default_opts, true));
+    assert!(!login_uses_interactive_browser(
+        &LoginOptions {
+            device_code: true,
+            ..Default::default()
+        },
+        false
+    ));
+    assert!(!login_uses_interactive_browser(
+        &LoginOptions {
+            access_token: Some("eyJ.payload.sig".to_string()),
+            ..Default::default()
+        },
+        false
+    ));
+    assert!(!login_uses_interactive_browser(
+        &LoginOptions {
+            client_secret: Some("secret".to_string()),
+            ..Default::default()
+        },
+        false
+    ));
+
+    // Invoking `cmd_login` with `--json` and no non-interactive credential must fail fast
+    // with `not_authenticated` without attempting to launch a browser.
+    let mut cfg = AppConfig::default();
+    let err = cmd_login(&mut cfg, LoginOptions::default(), true)
+        .await
+        .expect_err("interactive browser login must fail fast under --json");
+    let json_err = error_json(&err);
+    assert_eq!(json_err["ok"], false);
+    assert_eq!(json_err["error"]["code"], "not_authenticated");
 }

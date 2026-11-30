@@ -44,6 +44,10 @@ pub(crate) use tokens::{delete_tokens_at_path, load_tokens_from_path, save_token
 #[cfg(test)]
 use tokens::{env_access_token_from_str, keyring_account_for, KEYRING_DEFAULT_ACCOUNT};
 
+pub(crate) fn has_env_client_secret() -> bool {
+    env_client_secret().is_some()
+}
+
 const LOGIN_CALLBACK_TIMEOUT_SECS: u64 = 300;
 
 /// Emits the approaching-expiry warning for static external tokens at most once per process.

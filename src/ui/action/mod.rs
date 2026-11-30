@@ -261,6 +261,10 @@ pub enum Action {
         column: u16,
         row: u16,
     },
+    AltClick {
+        column: u16,
+        row: u16,
+    },
     MouseDrag {
         column: u16,
         row: u16,
@@ -292,7 +296,10 @@ pub enum Action {
     ApplySelfUpdate,
 }
 
-pub use mouse::{handle_drag as handle_mouse_drag, handle_move as handle_mouse_move};
+pub use mouse::{
+    handle_drag as handle_mouse_drag, handle_move as handle_mouse_move, TeamsDragPayload,
+    TeamsDropTarget,
+};
 
 /// Dispatches an `Action`, mutating `app` and `ui`.
 /// Returns `true` when the application should exit.
@@ -308,7 +315,11 @@ pub fn dispatch(action: Action, app: &mut AppState, ui: &mut UiState) -> bool {
     }
 
     if let Action::Click { column, row } = action {
-        return mouse::handle_click(column, row, app, ui);
+        return mouse::handle_click(column, row, false, app, ui);
+    }
+
+    if let Action::AltClick { column, row } = action {
+        return mouse::handle_click(column, row, true, app, ui);
     }
 
     if let Action::MouseDrag { column, row } = action {
@@ -327,6 +338,11 @@ pub fn dispatch(action: Action, app: &mut AppState, ui: &mut UiState) -> bool {
     }
 
     if let Action::OpenContextMenuAt { column, row } = action {
+        if ui.item_drag.is_active() {
+            ui.item_drag.cancel();
+            return false;
+        }
+        ui.item_drag.cancel();
         if ui.overlays.is_empty()
             || ui
                 .overlays
@@ -396,7 +412,11 @@ pub(super) fn dispatch_without_overlay(
     }
 
     if let Action::Click { column, row } = action {
-        return mouse::handle_click(column, row, app, ui);
+        return mouse::handle_click(column, row, false, app, ui);
+    }
+
+    if let Action::AltClick { column, row } = action {
+        return mouse::handle_click(column, row, true, app, ui);
     }
 
     if let Action::MouseDrag { column, row } = action {
@@ -415,6 +435,11 @@ pub(super) fn dispatch_without_overlay(
     }
 
     if let Action::OpenContextMenuAt { column, row } = action {
+        if ui.item_drag.is_active() {
+            ui.item_drag.cancel();
+            return false;
+        }
+        ui.item_drag.cancel();
         if ui.overlays.is_empty()
             || ui
                 .overlays

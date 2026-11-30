@@ -42,8 +42,12 @@ pub(crate) fn error_code_for_message(msg: &str) -> &'static str {
         "tls_untrusted_certificate"
     } else if msg.contains("Conversation/channel not found") {
         "target_not_found"
-    } else if msg.contains("Sign-in required") {
-        "not_signed_in"
+    } else if msg.contains("Sign-in required")
+        || msg.contains("Not logged in")
+        || msg.contains("No stored token found")
+        || msg.contains("Not authenticated")
+    {
+        "not_authenticated"
     } else if msg.contains("Token expired") {
         "token_expired"
     } else if is_forbidden_message(msg) {

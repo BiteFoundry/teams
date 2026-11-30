@@ -112,10 +112,19 @@ pub fn mouse_to_action(mouse: MouseEvent, _hitmap: &HitMap) -> Option<Action> {
     use ratatui::crossterm::event::{MouseButton, MouseEventKind};
 
     match mouse.kind {
-        MouseEventKind::Down(MouseButton::Left) => Some(Action::Click {
-            column: mouse.column,
-            row: mouse.row,
-        }),
+        MouseEventKind::Down(MouseButton::Left) => {
+            if mouse.modifiers.contains(KeyModifiers::ALT) {
+                Some(Action::AltClick {
+                    column: mouse.column,
+                    row: mouse.row,
+                })
+            } else {
+                Some(Action::Click {
+                    column: mouse.column,
+                    row: mouse.row,
+                })
+            }
+        }
         MouseEventKind::Drag(MouseButton::Left) => Some(Action::MouseDrag {
             column: mouse.column,
             row: mouse.row,

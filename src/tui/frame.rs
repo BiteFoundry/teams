@@ -10,7 +10,8 @@ use bitefoundry_media::pixel_layer::{
     flush_kitty_cleanup_if_used, parse_pixel_key, PixelLayerTracker,
 };
 use bitefoundry_tui_chrome::{
-    is_safe_terminal_area, mark_always_update_rects, SyncGuard, TerminalGuard, TerminalOptions,
+    is_safe_terminal_area, mark_always_update_rects, open_resilient_terminal, SafeCursorBackend,
+    SyncGuard, TerminalGuard, TerminalOptions,
 };
 use ratatui::backend::CrosstermBackend;
 use ratatui::layout::{Position, Rect};
@@ -37,11 +38,10 @@ pub(super) fn pixel_graphics_allowed_for_overlays(overlays: &[Overlay]) -> bool 
     )
 }
 
-pub(super) type TerminalSession = (
-    TerminalGuard,
-    Terminal<CrosstermBackend<BufWriter<Stdout>>>,
-    TerminalGraphicsCaps,
-);
+pub(super) type ResilientTerminal =
+    Terminal<SafeCursorBackend<CrosstermBackend<BufWriter<Stdout>>>>;
+
+pub(super) type TerminalSession = (TerminalGuard, ResilientTerminal, TerminalGraphicsCaps);
 
 pub(super) fn enter_terminal_session(
     image_protocol: ImageProtocolPreference,
@@ -57,15 +57,14 @@ pub(super) fn enter_terminal_session(
     let graphics_caps = img_preview::probe_terminal_graphics_caps(image_protocol);
     guard.set_mouse_capture(true)?;
 
-    let backend = CrosstermBackend::new(BufWriter::with_capacity(64 * 1024, io::stdout()));
-    let mut terminal = Terminal::new(backend)?;
+    let mut terminal = open_resilient_terminal(BufWriter::with_capacity(64 * 1024, io::stdout()))?;
     terminal.hide_cursor()?;
     terminal.clear()?;
     Ok((guard, terminal, graphics_caps))
 }
 
 pub(super) fn draw_frame(
-    terminal: &mut Terminal<CrosstermBackend<BufWriter<Stdout>>>,
+    terminal: &mut ResilientTerminal,
     app: &mut AppState,
     ui: &mut UiState,
     pixel_tracker: &mut PixelLayerTracker,
@@ -133,7 +132,7 @@ pub(super) fn draw_frame(
 
     let plan = pixel_tracker.plan_transition(&desired, term_size);
     if plan.erase_and_redraw {
-        erase_pixel_plan(terminal.backend_mut(), &plan, term_size)?;
+        erase_pixel_plan(terminal.backend_mut().inner_mut(), &plan, term_size)?;
         ui.active_pixel_graphics.clear();
         mark_always_update_rects(terminal.current_buffer_mut(), &plan.erase_rects);
     }
@@ -151,34 +150,39 @@ pub(super) fn draw_frame(
         ui.last_frame_buf = Some(completed.buffer.clone());
     }
 
-    let committed = emit_pixel_payloads(terminal.backend_mut(), &desired, &plan, |idx, _| {
-        let (pg, clamped_rect) = deferred.get_mut(idx)?.take()?;
-        if let Some(inline_payload) = pg.payload {
-            return Some(Cow::Owned(inline_payload));
-        }
-        let parsed = parse_pixel_key(&pg.cache_key);
-        let rendered = app.image_cache.get(parsed.base_key)?;
-        let fit_w = clamped_rect.width;
-        let fit_h = clamped_rect.height;
-        if let Some((sx, sy, vw, vh)) = parsed.crop {
-            rendered
-                .viewport_pixel_payload(sx, sy, vw.min(fit_w), vh.min(fit_h))
-                .map(|(p, _, _)| Cow::Owned(p))
-                .or_else(|| {
-                    if rendered.cols <= fit_w && rendered.rows <= fit_h {
-                        rendered.pixel_payload.as_deref().map(Cow::Borrowed)
-                    } else {
-                        None
-                    }
-                })
-        } else if rendered.cols <= fit_w && rendered.rows <= fit_h {
-            rendered.pixel_payload.as_deref().map(Cow::Borrowed)
-        } else {
-            rendered
-                .viewport_pixel_payload(0, 0, fit_w, fit_h)
-                .map(|(p, _, _)| Cow::Owned(p))
-        }
-    })?;
+    let committed = emit_pixel_payloads(
+        terminal.backend_mut().inner_mut(),
+        &desired,
+        &plan,
+        |idx, _| {
+            let (pg, clamped_rect) = deferred.get_mut(idx)?.take()?;
+            if let Some(inline_payload) = pg.payload {
+                return Some(Cow::Owned(inline_payload));
+            }
+            let parsed = parse_pixel_key(&pg.cache_key);
+            let rendered = app.image_cache.get(parsed.base_key)?;
+            let fit_w = clamped_rect.width;
+            let fit_h = clamped_rect.height;
+            if let Some((sx, sy, vw, vh)) = parsed.crop {
+                rendered
+                    .viewport_pixel_payload(sx, sy, vw.min(fit_w), vh.min(fit_h))
+                    .map(|(p, _, _)| Cow::Owned(p))
+                    .or_else(|| {
+                        if rendered.cols <= fit_w && rendered.rows <= fit_h {
+                            rendered.pixel_payload.as_deref().map(Cow::Borrowed)
+                        } else {
+                            None
+                        }
+                    })
+            } else if rendered.cols <= fit_w && rendered.rows <= fit_h {
+                rendered.pixel_payload.as_deref().map(Cow::Borrowed)
+            } else {
+                rendered
+                    .viewport_pixel_payload(0, 0, fit_w, fit_h)
+                    .map(|(p, _, _)| Cow::Owned(p))
+            }
+        },
+    )?;
 
     if plan.emit_desired {
         ui.active_pixel_graphics = committed

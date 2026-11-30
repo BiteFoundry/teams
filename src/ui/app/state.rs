@@ -6,7 +6,7 @@ use std::sync::Arc;
 use bitefoundry_theme::ThemePickerLayout;
 use bitefoundry_tui_chrome::{IconSet, LeaderState};
 use bitefoundry_tui_mouse::{
-    ClickTracker, DragSelectionState, HoverState, PaneDividerDrag, ScrollbarDrag,
+    ClickTracker, DragDropState, DragSelectionState, HoverState, PaneDividerDrag, ScrollbarDrag,
 };
 use ratatui::buffer::Buffer;
 use ratatui::crossterm::event::{KeyCode, KeyModifiers};
@@ -21,6 +21,7 @@ use crate::models::{
     SearchHit, TeamSummary, ThreadView, UpdateCheckResult, UserProfile,
 };
 
+use super::super::action::{TeamsDragPayload, TeamsDropTarget};
 use super::super::composer::ComposerState;
 use super::super::hitmap::{DividerId, HitMap, HitTarget, ScrollId};
 use super::super::keymap::Keymap;
@@ -398,7 +399,7 @@ pub struct UiState {
     pub(crate) theme_preview_backup: Option<Theme>,
     pub kitty_keyboard_supported: bool,
     pub nav_unread_only: bool,
-    pub pinned_convs: HashSet<String>,
+    pub pinned_convs: Vec<String>,
     pub nav_prefs_gen: u64,
     /// `(conv_key, last_read_at_iso)` captured right before marking a conversation read so `chat_view` renders the unread divider.
     pub unread_anchor: Option<(String, String)>,
@@ -410,6 +411,7 @@ pub struct UiState {
     pub drag_selection: DragSelectionState,
     pub divider_drag: PaneDividerDrag<DividerId>,
     pub scrollbar_drag: ScrollbarDrag<ScrollId>,
+    pub item_drag: DragDropState<TeamsDragPayload, TeamsDropTarget>,
     pub hover: HoverState,
     pub last_frame_buf: Option<Buffer>,
     pub theme_picker_layout: ThemePickerLayout,
@@ -487,7 +489,7 @@ impl UiState {
             theme_preview_backup: None,
             kitty_keyboard_supported: false,
             nav_unread_only: false,
-            pinned_convs: HashSet::new(),
+            pinned_convs: Vec::new(),
             nav_prefs_gen: 0,
             unread_anchor: None,
             conv_history: Vec::new(),
@@ -498,6 +500,7 @@ impl UiState {
             drag_selection: DragSelectionState::default(),
             divider_drag: PaneDividerDrag::new(),
             scrollbar_drag: ScrollbarDrag::new(),
+            item_drag: DragDropState::new(),
             hover: HoverState::new(),
             last_frame_buf: None,
             theme_picker_layout: ThemePickerLayout::default(),
@@ -559,9 +562,24 @@ impl UiState {
             cli_theme_override,
             &cfg_dir,
         );
-        s.pinned_convs = config.pinned_convs.iter().cloned().collect();
+        s.pinned_convs = Vec::with_capacity(config.pinned_convs.len());
+        for key in &config.pinned_convs {
+            if !s.pinned_convs.iter().any(|existing| existing == key) {
+                s.pinned_convs.push(key.clone());
+            }
+        }
         s.graphics_caps = img_preview::detect_graphics_caps(config.image_protocol);
         s
+    }
+
+    #[inline]
+    pub fn is_pinned(&self, key: &str) -> bool {
+        self.pinned_convs.iter().any(|k| k == key)
+    }
+
+    #[inline]
+    pub fn pin_index(&self, key: &str) -> Option<usize> {
+        self.pinned_convs.iter().position(|k| k == key)
     }
 
     pub fn is_zoomed(&self) -> bool {
@@ -587,6 +605,7 @@ impl UiState {
     }
 
     pub fn push_overlay(&mut self, overlay: Overlay) {
+        self.item_drag.cancel();
         self.overlays.push(overlay);
     }
 

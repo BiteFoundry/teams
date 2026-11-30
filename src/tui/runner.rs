@@ -1,6 +1,5 @@
 //! TUI session lifecycle and zero-idle-CPU event loop runner.
 
-use std::io::{BufWriter, Stdout};
 use std::time::Instant;
 
 use anyhow::Result;
@@ -10,9 +9,7 @@ use bitefoundry_tui_chrome::{
     register_panic_cleanup, run_with_suspended_tui, EventReader, FramePacer, PasteBurstDetector,
     TermEventBacklog, TerminalGuard, BATCH_EVENT_CAP, BATCH_TIME_CAP, WHICH_KEY_TIMEOUT,
 };
-use ratatui::backend::CrosstermBackend;
 use ratatui::crossterm::event::{Event as CrosstermEvent, MouseEvent, MouseEventKind};
-use ratatui::Terminal;
 use tokio::sync::{mpsc, watch};
 
 use crate::auth::AuthManager;
@@ -29,14 +26,14 @@ use crate::ui::{
     overlays::Overlay,
 };
 
-use super::frame::{cleanup_kitty_on_panic, draw_frame, enter_terminal_session};
+use super::frame::{cleanup_kitty_on_panic, draw_frame, enter_terminal_session, ResilientTerminal};
 use super::input::{process_terminal_event_with_burst, EventLoopState, LoopStep};
 use super::supervisor::{spawn_sync_supervisor, SyncSupervisorChannels};
 use super::{has_active_spinner, next_ui_deadline, LayoutSnapshot, SPINNER_TICK_INTERVAL};
 
 struct TuiSession {
     guard: TerminalGuard,
-    terminal: Terminal<CrosstermBackend<BufWriter<Stdout>>>,
+    terminal: ResilientTerminal,
     pixel_tracker: PixelLayerTracker,
     app: AppState,
     ui: UiState,
@@ -157,7 +154,11 @@ impl TuiSession {
         let term_size = (self.ui.term_width, self.ui.term_height);
         let clear_plan = self.pixel_tracker.plan_transition(&[], term_size);
         if clear_plan.erase_and_redraw {
-            let _ = erase_pixel_plan(self.terminal.backend_mut(), &clear_plan, term_size);
+            let _ = erase_pixel_plan(
+                self.terminal.backend_mut().inner_mut(),
+                &clear_plan,
+                term_size,
+            );
         }
         self.ui.active_pixel_graphics.clear();
         self.pixel_tracker.clear();

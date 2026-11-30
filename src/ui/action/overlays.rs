@@ -60,6 +60,9 @@ pub(super) fn try_dispatch(
             open_overlay(kind, app, ui);
         }
         Action::CloseOverlay => {
+            if ui.item_drag.cancel() {
+                return Ok(false);
+            }
             if ui.leader.take().is_some() {
                 return Ok(false);
             }

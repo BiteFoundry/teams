@@ -4,11 +4,13 @@ use ratatui::layout::Position;
 
 use crate::parser::effective_attachments;
 
+use super::drag_drop::{is_chat_pinned, TeamsDragPayload};
 use super::gestures::handle_scrollbar_click;
 use super::targets::action_for_target;
 use crate::ui::action::{dispatch, overlays, Action};
 use crate::ui::app::{AppState, Focus, UiState};
 use crate::ui::hitmap::{ButtonId, DividerId, HitTarget, MessageScope};
+use crate::ui::nav_pane::{self, NavRow, TAB_CHATS};
 use crate::ui::overlays::file_picker::PickerMode;
 use crate::ui::overlays::html_preview::{adaptive_card_to_html, HtmlPreviewOverlay};
 use crate::ui::overlays::image_preview::ImagePreviewOverlay;
@@ -17,6 +19,7 @@ use crate::ui::overlays::{Overlay, OverlayKind, OverlayOutcome};
 pub(in crate::ui::action) fn handle_click(
     column: u16,
     row: u16,
+    alt_held: bool,
     app: &mut AppState,
     ui: &mut UiState,
 ) -> bool {
@@ -24,13 +27,44 @@ pub(in crate::ui::action) fn handle_click(
     let target = ui.hitmap.hit(row, column);
 
     if !ui.overlays.is_empty() {
+        ui.item_drag.cancel();
         return handle_overlay_click(target, pos, app, ui);
     }
 
     // Priority 1: Drag-exclusive workspace targets (PaneDivider, Scrollbar).
     if try_start_workspace_drag(target, column, row, app, ui) {
+        ui.item_drag.cancel();
         return false;
     }
+
+    // Priority 2: Sidebar Chats item drag-and-drop (unless Alt is held for text selection).
+    if !alt_held && ui.active_nav_tab == TAB_CHATS {
+        if let Some(HitTarget::NavRow(idx)) = target {
+            if let Some(NavRow::Chat {
+                conv_key, title, ..
+            }) = nav_pane::nav_row_at(app, ui, idx)
+            {
+                ui.drag_selection.clear();
+                ui.clicks.reset();
+                ui.last_click_target = None;
+                ui.nav_selected = idx;
+                ui.set_focus(Focus::Nav);
+                let was_pinned = is_chat_pinned(app, ui, &conv_key);
+                ui.item_drag.begin_pending(
+                    TeamsDragPayload {
+                        conv_key,
+                        title: title.clone(),
+                        was_pinned,
+                    },
+                    title,
+                    pos,
+                );
+                return false;
+            }
+        }
+    }
+
+    ui.item_drag.cancel();
 
     // Arm universal drag text selection on readable content panes (0-1 cell jitter stays Pending).
     if ui.thread_drawer_open && ui.thread_scroll.area.contains(pos) {

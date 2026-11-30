@@ -81,6 +81,10 @@ pub enum MessageScope {
 pub enum HitTarget {
     /// Navigation tab (`0` = Chats, `1` = Teams, `2` = Activity).
     NavTab(usize),
+    /// A section header row (`PINNED` / `UNREAD` / `RECENT`) in the active navigation pane list.
+    NavSectionHeader(usize),
+    /// Virtual top `"PINNED"` drop zone rendered while dragging a chat when 0 chats are pinned.
+    NavPinDropZone,
     /// A row in the active navigation pane list.
     NavRow(usize),
     /// Any rendered line belonging to message `msg_index`.

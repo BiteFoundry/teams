@@ -91,7 +91,7 @@ args = ["mcp"]
 | --- | --- | --- |
 | `target_ambiguous` | Target matched multiple chats/channels (CLI `--json` includes `candidates`) | `candidates` (CLI) |
 | `target_not_found` | Target conversation/channel was not found | |
-| `not_signed_in` | No active sign-in token | |
+| `not_authenticated` | No active sign-in token | |
 | `token_expired` | Token expired | `details` (CLI `whoami`) |
 | `permission_denied` | Graph `403` / insufficient permissions | `http_status: 403` |
 | `unauthorized` | Graph `401` | `http_status: 401` |

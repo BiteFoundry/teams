@@ -60,6 +60,7 @@ struct LayoutSnapshot {
     active_conv_epoch: u64,
     nav_width_override: Option<u16>,
     thread_width_override: Option<u16>,
+    item_drag_active: bool,
     term_size: (u16, u16),
 }
 
@@ -80,6 +81,7 @@ impl LayoutSnapshot {
             active_conv_epoch: app.active_conv_epoch,
             nav_width_override: ui.nav_width_override,
             thread_width_override: ui.thread_width_override,
+            item_drag_active: ui.item_drag.is_active(),
             term_size: (ui.term_width, ui.term_height),
         }
     }

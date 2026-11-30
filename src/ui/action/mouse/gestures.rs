@@ -1,12 +1,13 @@
 //! Hover tracking, divider/scrollbar drags, drag text selection, and wheel scrolling.
 
-use bitefoundry_tui_mouse::extract_selection_text;
+use bitefoundry_tui_mouse::{auto_scroll_delta, extract_selection_text, DragDropOutcome, DragStep};
 use ratatui::layout::Position;
 
+use super::drag_drop::{apply_drop, resolve_drop_feedback};
 use crate::ui::action::{composer, navigation};
 use crate::ui::app::{AppState, UiState};
 use crate::ui::hitmap::{DividerId, HitTarget, ScrollId};
-use crate::ui::nav_pane;
+use crate::ui::nav_pane::{self, NavRow};
 use crate::ui::overlays::Overlay;
 
 pub(in crate::ui::action) fn toggle_mouse_capture(ui: &mut UiState) {
@@ -16,6 +17,7 @@ pub(in crate::ui::action) fn toggle_mouse_capture(ui: &mut UiState) {
         ui.drag_selection.clear();
         ui.divider_drag.cancel();
         ui.scrollbar_drag.cancel();
+        ui.item_drag.cancel();
         ui.theme_picker_hover = None;
     }
     ui.info(if enabled {
@@ -54,7 +56,8 @@ pub fn handle_move(column: u16, row: u16, ui: &mut UiState) -> bool {
 /// Handles `Drag(Left)` in strict gesture priority order:
 /// 1. Active `PaneDividerDrag`
 /// 2. Active `ScrollbarDrag`
-/// 3. Active/Pending `DragSelectionState`
+/// 3. Active/Pending `DragDropState` (sidebar chat pin/reorder/unpin)
+/// 4. Active/Pending `DragSelectionState`
 pub fn handle_drag(column: u16, row: u16, app: &mut AppState, ui: &mut UiState) -> bool {
     if let Some(div_id) = ui.divider_drag.active_id() {
         match div_id {
@@ -90,17 +93,35 @@ pub fn handle_drag(column: u16, row: u16, app: &mut AppState, ui: &mut UiState) 
         return false;
     }
 
-    ui.drag_selection.on_drag(Position::new(column, row))
+    let pos = Position::new(column, row);
+    if ui.item_drag.is_engaged() {
+        match ui.item_drag.on_drag(pos) {
+            DragStep::Activated | DragStep::Moved => {
+                let scroll_delta = auto_scroll_delta(ui.nav_area, row);
+                if scroll_delta != 0 && ui.nav_area.contains(pos) {
+                    navigation::move_nav_selection(app, ui, i32::from(scroll_delta));
+                }
+                let feedback = resolve_drop_feedback(column, row, app, ui);
+                ui.item_drag.set_feedback(feedback);
+                return true;
+            }
+            DragStep::StillPending => return false,
+            DragStep::NotEngaged => {}
+        }
+    }
+
+    ui.drag_selection.on_drag(pos)
 }
 
 /// Handles `Up(Left)` in strict gesture priority order:
 /// 1. Active `PaneDividerDrag`
 /// 2. Active `ScrollbarDrag`
-/// 3. Active `DragSelectionState` -> extracts text from `last_frame_buf`, copies via arboard + OSC 52
+/// 3. Active/Pending `DragDropState` (click -> select chat, drop -> pin/reorder/unpin)
+/// 4. Active `DragSelectionState` -> extracts text from `last_frame_buf`, copies via arboard + OSC 52
 pub(in crate::ui::action) fn handle_up(
     column: u16,
     row: u16,
-    _app: &mut AppState,
+    app: &mut AppState,
     ui: &mut UiState,
 ) -> bool {
     if let Some(div_id) = ui.divider_drag.active_id() {
@@ -117,7 +138,30 @@ pub(in crate::ui::action) fn handle_up(
         return true;
     }
 
-    if let Some((pane, anchor, cursor)) = ui.drag_selection.on_up(Position::new(column, row)) {
+    let pos = Position::new(column, row);
+    match ui.item_drag.on_up(pos) {
+        DragDropOutcome::Ignored => {}
+        DragDropOutcome::ClickedWithoutDrag(payload) => {
+            let rows = nav_pane::nav_rows_cached(app, ui);
+            if let Some(idx) = rows.iter().position(
+                |r| matches!(r, NavRow::Chat { conv_key, .. } if conv_key == &payload.conv_key),
+            ) {
+                app.select_nav_row(ui, idx);
+            } else if let Some(target) = app.target_for_conv_key(&payload.conv_key) {
+                app.select_conversation(ui, target);
+            }
+            return true;
+        }
+        DragDropOutcome::Dropped { payload, target } => {
+            apply_drop(payload, target, app, ui);
+            return true;
+        }
+        DragDropOutcome::Cancelled => {
+            return true;
+        }
+    }
+
+    if let Some((pane, anchor, cursor)) = ui.drag_selection.on_up(pos) {
         if let Some(ref buf) = ui.last_frame_buf {
             let text = extract_selection_text(buf, pane, anchor, cursor);
             if !text.is_empty() {

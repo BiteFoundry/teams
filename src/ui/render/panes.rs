@@ -1,6 +1,8 @@
 //! Frame rendering orchestration, pane dividers, hover scrollbars, and compact top bar.
 
-use bitefoundry_tui_mouse::{divider_hit_rect, render_selection_highlight, ScrollbarGeom};
+use bitefoundry_tui_mouse::{
+    divider_hit_rect, render_drag_drop_overlay, render_selection_highlight, ScrollbarGeom,
+};
 use ratatui::{
     layout::Rect,
     style::{Modifier, Style},
@@ -100,6 +102,7 @@ pub fn draw(frame: &mut Frame, app: &mut AppState, ui: &mut UiState) -> Option<(
     draw_status_bar(frame, plan.status, app, ui, &mut hitmap);
     draw_toasts(frame, area, ui);
     draw_leader_popup(frame, area, ui);
+    draw_drag_drop_overlay(frame, ui);
     draw_overlays(frame, area, app, ui, &mut hitmap);
 
     if let Some((pane, anchor, cursor)) = ui.drag_selection.active_range() {
@@ -108,6 +111,42 @@ pub fn draw(frame: &mut Frame, app: &mut AppState, ui: &mut UiState) -> Option<(
 
     ui.hitmap = hitmap;
     cursor_pos
+}
+
+fn draw_drag_drop_overlay(frame: &mut Frame, ui: &UiState) {
+    if !ui.item_drag.is_active() {
+        return;
+    }
+    let theme = &ui.theme;
+    let (accent_style, ghost_style, invalid_style) = if theme.no_color {
+        (
+            Style::default().add_modifier(Modifier::BOLD | Modifier::REVERSED),
+            Style::default().add_modifier(Modifier::BOLD | Modifier::REVERSED),
+            Style::default().add_modifier(Modifier::DIM),
+        )
+    } else {
+        (
+            Style::default()
+                .fg(theme.accent)
+                .bg(theme.bg_selected)
+                .add_modifier(Modifier::BOLD),
+            Style::default()
+                .fg(theme.fg_primary)
+                .bg(theme.bg_header)
+                .add_modifier(Modifier::BOLD),
+            Style::default()
+                .fg(theme.error)
+                .bg(theme.bg_header)
+                .add_modifier(Modifier::BOLD),
+        )
+    };
+    render_drag_drop_overlay(
+        frame.buffer_mut(),
+        &ui.item_drag,
+        accent_style,
+        ghost_style,
+        invalid_style,
+    );
 }
 
 fn draw_main_panes(
