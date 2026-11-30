@@ -31,6 +31,9 @@ use crate::{
     sync::{self, SyncCommand},
 };
 
+/// Default TCP port for `teams serve` (`127.0.0.1:8788`).
+pub const DEFAULT_PORT: u16 = 8788;
+
 /// Env opt-out for the keyless `out_dir` containment rule (see [`resolve_api_out_dir`]).
 const ALLOW_ANY_OUT_DIR_ENV: &str = "TEAMS_SERVE_ALLOW_ANY_OUT_DIR";
 
@@ -50,7 +53,7 @@ impl Default for ServeOptions {
     fn default() -> Self {
         Self {
             bind: "127.0.0.1".to_string(),
-            port: 8788,
+            port: DEFAULT_PORT,
             token: None,
             allow_keyless: false,
             cors_origins: Vec::new(),

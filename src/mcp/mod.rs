@@ -26,9 +26,14 @@ use tokio::io::{AsyncBufRead, AsyncBufReadExt, BufReader};
 use crate::{cli, config::AppConfig, graph::GraphClient, storage::Storage};
 
 use self::{
-    catalog::tool_catalog,
+    catalog::tool_catalog as build_tool_catalog,
     validation::{validate_tool_args, Args},
 };
+
+/// Returns the JSON tool catalog exposed by MCP `tools/list`.
+pub fn tool_catalog() -> Vec<Value> {
+    build_tool_catalog()
+}
 
 const SUPPORTED_PROTOCOL_VERSIONS: &[&str] = &["2024-11-05", "2025-03-26", "2025-06-18"];
 const LATEST_PROTOCOL_VERSION: &str = "2025-06-18";

@@ -458,7 +458,56 @@ fn handle_theme_picker(
 #[derive(Debug, Clone, Copy, Default)]
 pub struct HelpOverlay;
 
-fn draw_help(frame: &mut Frame, area: Rect, ui: &UiState, hitmap: &mut HitMap) {
+/// Builds the two-column formatted lines displayed by the `?` Help overlay from [`TEAMS_ACTIONS`].
+pub fn build_help_columns(ui: &UiState, col_widths: [u16; 2]) -> [Vec<Line<'static>>; 2] {
+    let theme = &ui.theme;
+    let groups = crate::ui::action::TEAMS_ACTIONS.help_groups();
+    let mid = groups.len().div_ceil(2);
+    let mut out: [Vec<Line<'static>>; 2] = [Vec::new(), Vec::new()];
+    for (col_idx, group_slice) in [
+        &groups[..mid.min(groups.len())],
+        &groups[mid.min(groups.len())..],
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let width = col_widths[col_idx];
+        if width == 0 {
+            continue;
+        }
+        let lines = &mut out[col_idx];
+        for (g_idx, (title, entries)) in group_slice.iter().enumerate() {
+            if g_idx > 0 {
+                lines.push(Line::default());
+            }
+            lines.push(Line::from(Span::styled(
+                format!(" {title}"),
+                theme.title(true),
+            )));
+            for action in entries {
+                if action.keys.is_empty() {
+                    continue;
+                }
+                let key_str = action.keys.join(" ");
+                let key_col = crate::ui::chrome::truncate_width(&key_str, 14);
+                let pad =
+                    15usize.saturating_sub(unicode_width::UnicodeWidthStr::width(key_col.as_str()));
+                let desc_budget = (width as usize).saturating_sub(18).max(8);
+                let desc = crate::ui::chrome::truncate_width(action.label, desc_budget);
+                lines.push(Line::from(vec![
+                    Span::styled(
+                        format!("  {key_col}{}", " ".repeat(pad)),
+                        theme.accent_style(),
+                    ),
+                    Span::raw(desc),
+                ]));
+            }
+        }
+    }
+    out
+}
+
+pub fn draw_help(frame: &mut Frame, area: Rect, ui: &UiState, hitmap: &mut HitMap) {
     let theme = &ui.theme;
     let rect = centered_rect(
         area,
@@ -487,46 +536,11 @@ fn draw_help(frame: &mut Frame, area: Rect, ui: &UiState, hitmap: &mut HitMap) {
         .constraints([Constraint::Percentage(50), Constraint::Percentage(50)])
         .split(inner);
 
-    let groups = crate::ui::action::TEAMS_ACTIONS.help_groups();
-    let mid = groups.len().div_ceil(2);
-    for (col_idx, group_slice) in [
-        &groups[..mid.min(groups.len())],
-        &groups[mid.min(groups.len())..],
-    ]
-    .into_iter()
-    .enumerate()
-    {
+    let col_lines = build_help_columns(ui, [columns[0].width, columns[1].width]);
+    for (col_idx, lines) in col_lines.into_iter().enumerate() {
         let target = columns[col_idx];
         if target.width == 0 {
             continue;
-        }
-        let mut lines: Vec<Line> = Vec::new();
-        for (g_idx, (title, entries)) in group_slice.iter().enumerate() {
-            if g_idx > 0 {
-                lines.push(Line::default());
-            }
-            lines.push(Line::from(Span::styled(
-                format!(" {title}"),
-                theme.title(true),
-            )));
-            for action in entries {
-                if action.keys.is_empty() {
-                    continue;
-                }
-                let key_str = action.keys.join(" ");
-                let key_col = crate::ui::chrome::truncate_width(&key_str, 14);
-                let pad =
-                    15usize.saturating_sub(unicode_width::UnicodeWidthStr::width(key_col.as_str()));
-                let desc_budget = (target.width as usize).saturating_sub(18).max(8);
-                let desc = crate::ui::chrome::truncate_width(action.label, desc_budget);
-                lines.push(Line::from(vec![
-                    Span::styled(
-                        format!("  {key_col}{}", " ".repeat(pad)),
-                        theme.accent_style(),
-                    ),
-                    Span::raw(desc),
-                ]));
-            }
         }
         frame.render_widget(Paragraph::new(lines), target);
     }

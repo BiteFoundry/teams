@@ -745,7 +745,7 @@ pub enum Command {
     Serve {
         #[arg(long, default_value = "127.0.0.1")]
         bind: String,
-        #[arg(long, default_value_t = 8788)]
+        #[arg(long, default_value_t = crate::serve::DEFAULT_PORT)]
         port: u16,
         /// Bearer token callers must present; without it a random one is generated and
         /// printed to stderr (loopback binds only)

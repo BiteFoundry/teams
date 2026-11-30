@@ -28,7 +28,7 @@
 
 | Pillar | What You Get |
 | --- | --- |
-| **Minimal-Chrome TUI** | 3-tier responsive `ratatui` layout (`Wide` / `Medium` / `Narrow`), Composer-First workflow, side-by-side Thread Drawer, Link Extractor (`u`), `zoxide` File Picker (`Ctrl+F`), Unified `Ctrl+K` Omni-Switcher, Cozy/Compact density (`Ctrl+D`), and a **Live-Preview Theme Picker (`Ctrl+T` / `T`)** across **14 built-in themes** (including Terminal Inherit `default`), custom `.toml` themes, `ANSI 256/16`, and `NO_COLOR`. |
+| **Minimal-Chrome TUI** | 3-tier responsive `ratatui` layout (`Wide` / `Medium` / `Narrow`), Pane Zoom (`z`), Composer-First workflow (`Ctrl+E` external `$EDITOR`), side-by-side Thread Drawer, `g` / `y` `which-key` leader popups, Nav Preview Scroll (`J`/`K`, `Ctrl+D`/`Ctrl+U`), Link Extractor (`u`), Interactive HTML Inspector (`H`), `zoxide` File Picker (`Ctrl+F`), Unified `Ctrl+K` Omni-Switcher, Cozy/Compact density (`Ctrl+D`), and a **Live-Preview Theme Picker (`T`)** across **14 built-in themes** (including Terminal Inherit `default`), custom `.toml` themes, `ANSI 256/16`, `NO_COLOR`, and `--no-nerd-fonts` pure ASCII mode. |
 | **High-Res Terminal Images** | Native inline rendering for attachments & pasted `hostedContents` screenshots across **Kitty**, **iTerm2 (`OSC 1337`)**, **Sixel (`DCS q`)**, and **24-bit Half-Blocks (`▀`)** universal fallback with live zoom (`+`/`-`/`0`) and protocol switching (`p`). |
 | **Local SQLite FTS5 + IPC Daemon** | Bundled SQLite WAL + FTS5 cache (`cache.db`) with `@odata.nextLink` deep history cursors, offline hybrid search (`teams search`), and cached CLI reads via `teams daemon`. |
 | **4-in-1 Agent Interface** | One static binary (Windows, macOS, Linux **GLIBC 2.28 / AlmaLinux 8+**) delivers **TUI**, scriptable **CLI (`--json`)**, **Axum HTTP REST API (`teams serve`)**, and **stdio MCP server (`teams mcp`, 16 tools)**. |
@@ -51,7 +51,7 @@ teams login --client-id YOUR_CLIENT_ID --tenant-id YOUR_TENANT_ID
 teams
 ```
 
-Docs & MCP guide: [bitefoundry.dev/teams](https://bitefoundry.dev/teams)
+Docs & architecture: [bitefoundry.dev/teams](https://bitefoundry.dev/teams) · [Engineering Design (`docs/design.md`)](docs/design.md)
 
 ```sh
 teams read "Release Room" --json
@@ -71,31 +71,38 @@ Update a global npm install with `npm install -g @bitefoundry/teams@latest`. For
 
 ## Keybindings Cheat Sheet
 
+All TUI shortcuts are defined in a single action registry (`TEAMS_ACTIONS`) that drives `?` Help, `which-key` leader popups, scoped status hints, and the Command Palette.
+
 | Key | Context | Action |
 | --- | --- | --- |
 | `Ctrl+K` | Global | **Omni-Switcher / Command Palette** (`>` commands, `#` channels, `@` chats, `/` search) |
-| `1` / `2` / `3` (`Alt+1..3`) | Global | Switch **Chats** / **Teams** / **Activity** (`@mentions`) tabs |
+| `1` / `2` / `3` (`Alt+1..3`) | Browse | Switch **Chats** / **Teams** / **Activity** (`@mentions`) tabs |
+| `g s` / `g c` / `g t` / `g g` / `G` | Browse | `which-key` **Go** leader: Sidebar / Chat / Thread drawer / Top / Bottom |
+| `u / Alt+u` / `U` / `` ` `` / `Tab` | Nav / Browse | Jump to next / previous unread · toggle last conversation · cycle pane focus |
 | `j` / `k` / `↑` / `↓` | Nav / Chat | Navigate conversations, messages, or thread replies |
-| `i` / `Enter` | Chat / Composer | Focus Composer (`Enter` sends, `Shift+Enter` newline, `Ctrl+V` pastes clipboard image) |
-| `t` / `Alt+T` | Chat / Thread | Open right-side **Thread Drawer** / toggle Composer target (`Thread` vs `Channel`) |
-| `r` / `+` / `y` / `Del` | Chat / Thread | Quote-reply / add reaction / copy message / delete own message |
-| `u` / `h` | Chat / Thread | Open **Link Extractor** overlay (`Enter` open, `y` copy) / toggle inline `href` URLs |
-| `v` / `Alt+v` | Chat / Composer | Open high-res **Inline Image Preview** (`+`/`-`/`0` zoom, `p` protocol, `d` save) |
+| `J` / `K` / `Ctrl+D` / `Ctrl+U` | Nav | Scroll right-hand **Chat Preview** down/up 3 lines (`J`/`K`) or half-page (`Ctrl+D`/`Ctrl+U`) |
+| `y m` / `y y` / `y l` / `y i` | Browse | `which-key` **Yank** leader: copy message (`y m`, quick `y y`) / deep link (`y l`) / ID (`y i`) |
+| `i` / `Enter` / `Ctrl+E` | Chat / Composer | Focus Composer (`Enter` sends, `Shift+Enter` newline, `Ctrl+V` pastes image) / open external `$EDITOR` |
+| `t` / `Alt+T` / `Esc` | Chat / Thread | Open right-side **Thread Drawer** / toggle Composer target (`Thread` vs `Channel`) / close Thread Drawer |
+| `Ctrl+S` / `Ctrl+Shift+X` | Composer | Toggle channel post **Subject** field / clear staged pending images |
+| `r` / `+` / `Del` (`Shift+Y`) / `m` | Chat / Thread | Quote-reply / add reaction / delete own message (`Shift+Y` destructive confirm) / context menu |
+| `u` / `h` / `H` | Chat / Thread | Open **Link Extractor** (`u`) / toggle inline `href` URLs (`h`) / **Inspect Message HTML** (`H`) |
+| `v` / `d` / `Ctrl+T` | Browse / Global | **Inline Image Preview** (`+`/`-`/`0` zoom, `p` protocol, `d` save) / download latest attachment / view attachments |
 | `Ctrl+F` / `Ctrl+O` | Global | Open built-in **File Picker** (with `z` `zoxide` quick-jump) / send file by path |
-| `o` / `H` | Chat | Load older message page (`o`) / deep history backfill (`H`) |
-| `/` / `Ctrl+N` / `Ctrl+P` | Global | Search local FTS5 cache / new chat / update Presence status |
-| `Ctrl+D` / `Ctrl+B` | Global | Toggle **Cozy / Compact** density / toggle left sidebar |
-| `Ctrl+T` / `T` | Global | **Live-Preview Theme Picker** (14 built-in + custom `.toml` themes, `/` filter, `Esc` revert) |
-| `Ctrl+,` / `?` / `Ctrl+Q` | Global | **Settings** / full help overlay / safe quit |
+| `o` / `s` / `F5 / R` | Browse / Global | Load older message page (`o`) / sync deep history 150 (`s`) / refresh conversations (`F5 / R`) |
+| `/` / `Ctrl+N` / `Ctrl+P` / `Ctrl+U` | Global / Stream | Search local FTS5 cache / new chat / update Presence / **Room Info & Members** (`Ctrl+U` in stream) |
+| `z` / `Ctrl+B` / `Ctrl+D` | Browse / Global | **Toggle Pane Zoom** (`z`) / toggle left navigation rail / toggle **Cozy / Compact** density (`Ctrl+D` in stream) |
+| `T` / `Ctrl+,` / `?` / `Ctrl+Q` | Browse / Global | **Live-Preview Theme Picker** (`T`) / **Settings** / full help overlay / safe quit |
 
 ### Themes & Customization
 
-Press `Ctrl+T` or `T` inside the TUI to browse **14 built-in themes** with live preview (`default` Terminal Inherit, `midnight-dark`, `obsidian-dark`, `daylight-light`, `warm-paper`, `catppuccin-mocha`, `catppuccin-latte`, `tokyo-night`, `gruvbox-dark`, `gruvbox-light`, `nord`, `dracula`, `everforest-dark`, `rose-pine`), plus `ANSI 256/16` and `NO_COLOR`.
+Press `T` inside the TUI to browse **14 built-in themes** with live preview (`default` Terminal Inherit, `midnight-dark`, `obsidian-dark`, `daylight-light`, `warm-paper`, `catppuccin-mocha`, `catppuccin-latte`, `tokyo-night`, `gruvbox-dark`, `gruvbox-light`, `nord`, `dracula`, `everforest-dark`, `rose-pine`), plus `ANSI 256/16` and `NO_COLOR`.
 
 ```bash
-# Override theme for a single session
+# Override theme or disable Nerd/Unicode glyphs for a single session
 teams --theme catppuccin-mocha
-teams --theme default   # inherit terminal background & foreground
+teams --theme default          # inherit terminal background & foreground
+teams --no-nerd-fonts          # pure 7-bit ASCII glyphs (also BITEFOUNDRY_ASCII=1 or TERM=dumb)
 ```
 
 Drop custom `.toml` theme files into `~/.config/teams-cli/themes/*.toml` (or `~/.config/bitefoundry/themes/*.toml` to share across all BiteFoundry apps) — they appear automatically in the Theme Picker with a `[User]` badge.
@@ -104,20 +111,38 @@ Drop custom `.toml` theme files into `~/.config/teams-cli/themes/*.toml` (or `~/
 
 ## CLI, HTTP API & MCP
 
+### Global Flags & Command Reference
+
+**Global flags:** `--theme <THEME>`, `--no-nerd-fonts` (pure 7-bit ASCII glyphs; also `BITEFOUNDRY_ASCII=1` or `TERM=dumb`).  
+**Output flags:** `--json` (machine-readable output across CLI subcommands; `--full` / `--compact` on message commands), `-p` / `--print` (styled ANSI terminal output on `read` and `thread`, respecting `NO_COLOR`), `--pager` (pipes styled ANSI output through `$PAGER`).
+
+| Category | Subcommands |
+| --- | --- |
+| **Auth & Diagnostics** | `login` (`in`), `logout` (`out`), `whoami`, `doctor`, `update` |
+| **Browse & Read** | `chats` (`ls`), `teams`, `channels`, `read` (`cat`), `thread`, `members`, `users`, `search` |
+| **Write & Manage** | `new-chat`, `update-chat`, `send` (`msg`), `reply`, `send-file` (`file`), `download` (`dl`), `react`, `edit`, `delete`, `presence` |
+| **Media & Offline** | `preview`, `preview-file`, `sync`, `export` |
+| **Interactive & Agent Surfaces** | `tui` (`chat`), `serve` (`api`), `mcp` (`mcp-server`), `daemon` (`start` \| `stop` \| `status` \| `restart` \| `run`) |
+
 ### CLI Examples
 
 ```bash
-# List chats, read history, and send Markdown with @mentions or attachments
+# List chats, read history (plain, --json, or styled -p / --pager), and send Markdown
 teams chats --limit 50 --json
 teams read "Acme Engineering/platform-release" --limit 30
+teams read "Acme Engineering/platform-release" -p --pager
 teams send "Acme Engineering/platform-release" "**v2.4.0** canary is green!" --subject "Release Update"
 teams reply "Acme Engineering/platform-release" 1700000000000 "Confirmed zero 5xx spikes."
 teams send-file "Elena Park" ./latency-p99.png --inline --caption "P99 latency benchmark"
+teams download "Elena Park" 1700000000000 --index 0
+teams react "Elena Park" 1700000000000 like
+teams delete "Elena Park" 1700000000000 --yes
 
-# Read a cached thread and edit a post you sent
+# Read a cached thread, edit a post, or manage chats
 teams thread "Acme Engineering/platform-release" 1700000000000 --offline --limit 2 --json
 teams edit "Acme Engineering/platform-release" 1700000000000 --find "STATE: STAGED" --replace "STATE: READY"
 teams edit "Acme Engineering/platform-release" 1700000000000 --subject "Canary rollout"
+teams new-chat --to alice@contoso.com --topic "Release handoff"
 teams update-chat "Release handoff" --topic "Canary war room"
 
 # Paginate members, channels, and teams (JSON defaults to 50 per page) and search directory users
@@ -126,9 +151,12 @@ teams users "Alice" --limit 10 --json
 teams channels "Acme Engineering" --limit 50 --cursor 50-1795260879123 --json
 teams teams --limit 50 --cursor 50-1795260879123 --json
 
-# Offline FTS5 search, deep history sync, presence, and background daemon
+# Offline FTS5 search, deep history sync, export, inline image preview, presence, and daemon
 teams search "connection pooling" --json
 teams sync --chats 100 --depth 100
+teams export "Acme Engineering/platform-release" --format md --include-threads
+teams preview "Elena Park" 1700000000000
+teams preview-file ./latency-p99.png
 teams presence --set DoNotDisturb --expiration-mins 60
 teams daemon start
 ```
