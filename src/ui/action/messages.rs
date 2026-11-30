@@ -1,5 +1,7 @@
 //! Thread, reply, message copy/delete, reactions, attachments, and link-opening actions.
 
+use bitefoundry_tui_chrome::ConfirmSpec;
+
 use crate::models::ConversationTarget;
 use crate::parser::effective_attachments;
 use crate::safe_text::is_openable_url;
@@ -7,6 +9,8 @@ use crate::safe_text::is_openable_url;
 use super::super::app::{AppState, Focus, UiState};
 use super::super::composer::ReplyPreview;
 use super::super::hitmap::MessageScope;
+use super::super::nav_pane::{self, NavRow};
+use super::super::overlays::links;
 use super::super::overlays::{Overlay, OverlayKind};
 use super::{composer, dispatch, mouse, navigation, overlays, Action};
 
@@ -83,6 +87,52 @@ pub(super) fn try_dispatch(
                 let _ = dispatch(Action::CopyMessage { scope, msg_index }, app, ui);
             }
         }
+        Action::CopySelectedDeepLink => {
+            let url = navigation::selected_message_scope_and_index(app, ui)
+                .and_then(|(scope, msg_index)| app.message_at(scope, msg_index))
+                .and_then(|msg| {
+                    msg.web_url
+                        .clone()
+                        .filter(|u| !u.trim().is_empty())
+                        .or_else(|| {
+                            links::extract_links_from_message(msg)
+                                .into_iter()
+                                .next()
+                                .map(|l| l.url)
+                        })
+                })
+                .or_else(|| {
+                    app.active_conversation()
+                        .and_then(|c| c.web_url.clone())
+                        .filter(|u| !u.trim().is_empty())
+                });
+            if let Some(link) = url {
+                composer::copy_to_clipboard(&link, ui);
+            } else {
+                ui.info("No deep link or URL available for selection");
+            }
+        }
+        Action::CopySelectedId => {
+            let id = match ui.focus() {
+                Focus::Nav => match nav_pane::nav_row_at(app, ui, ui.nav_selected) {
+                    Some(NavRow::Chat { conv_key, .. } | NavRow::TeamChannel { conv_key, .. }) => {
+                        Some(conv_key)
+                    }
+                    Some(NavRow::TeamHeader { team_id, .. }) => Some(team_id),
+                    Some(NavRow::ActivityMention { msg_id, .. }) => Some(msg_id),
+                    _ => app.active_conv_key.clone(),
+                },
+                _ => navigation::selected_message_scope_and_index(app, ui)
+                    .and_then(|(scope, msg_index)| app.message_at(scope, msg_index))
+                    .map(|msg| msg.msg_id.clone())
+                    .or_else(|| app.active_conv_key.clone()),
+            };
+            if let Some(val) = id {
+                composer::copy_to_clipboard(&val, ui);
+            } else {
+                ui.info("No message or conversation ID selected");
+            }
+        }
         Action::CopyText(text) => {
             composer::copy_to_clipboard(&text, ui);
         }
@@ -101,16 +151,26 @@ pub(super) fn try_dispatch(
                     }
                     _ => msg.parent_msg_id.clone(),
                 };
-                let preview: String = msg.body_plain.chars().take(40).collect();
+                let conv_name = app.active_title();
+                let preview: String = msg.body_plain.chars().take(60).collect();
+                let snippet = if preview.trim().is_empty() {
+                    "(empty message)".to_string()
+                } else {
+                    preview
+                };
                 let confirm = Action::DeleteMessage {
                     conv_key,
                     msg_id: msg.msg_id.clone(),
                     parent_msg_id,
                 };
-                ui.push_overlay(Overlay::confirm(
-                    format!("Delete this message?\n\"{preview}\""),
-                    Some(confirm),
-                ));
+                let spec = ConfirmSpec::destructive(
+                    "Delete Message",
+                    "This permanently deletes the message in Microsoft Teams for all participants.",
+                )
+                .with_blast_radius("Conversation", conv_name)
+                .with_blast_radius("Action", "Delete message permanently")
+                .with_blast_radius("Message", snippet);
+                ui.push_overlay(Overlay::confirm_spec(spec, Some(confirm)));
             }
         }
         Action::RequestDeleteSelectedMessage => {

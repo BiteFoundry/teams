@@ -46,103 +46,22 @@ pub struct PaletteItem {
 }
 
 fn palette_commands() -> Vec<PaletteItem> {
-    let cmds = [
-        ("Switch to Chats Tab", "1 / Alt+1", Action::SelectNavTab(0)),
-        ("Switch to Teams Tab", "2 / Alt+2", Action::SelectNavTab(1)),
-        (
-            "Switch to Activity Tab",
-            "3 / Alt+3",
-            Action::SelectNavTab(2),
-        ),
-        (
-            "New Chat",
-            "Ctrl+N",
-            Action::OpenOverlay(OverlayKind::NewChat),
-        ),
-        ("Search Messages", "/", Action::OpenSearch),
-        (
-            "Browse & Attach File (File Picker)",
-            "Ctrl+F",
-            Action::OpenFilePicker,
-        ),
-        ("Extract Links (URLs)", "u", Action::OpenLinks),
-        (
-            "Toggle Inline Link URLs (href)",
-            "h",
-            Action::ToggleShowHrefs,
-        ),
-        (
-            "Jump to Next Unread",
-            "u (Nav) / Alt+u",
-            Action::JumpNextUnread,
-        ),
-        ("Jump to Previous Unread", "U", Action::JumpPrevUnread),
-        (
-            "Toggle Last Conversation",
-            "`",
-            Action::ToggleLastConversation,
-        ),
-        (
-            "Toggle Message Density (Cozy / Compact)",
-            "Ctrl+D",
-            Action::ToggleDensity,
-        ),
+    let mut items: Vec<PaletteItem> = crate::ui::action::TEAMS_ACTIONS
+        .all()
+        .iter()
+        .filter(|d| !matches!(d.id, crate::ui::action::TeamsActionId::OpenCommandPalette))
+        .map(|d| PaletteItem {
+            kind: ItemKind::Command,
+            label: d.label.to_string(),
+            search_alias: d.group.to_string(),
+            shortcut: d.keys.join(" "),
+            action: d.id.to_action(),
+            base_priority: 0,
+        })
+        .collect();
+
+    let extras = [
         ("Cycle Color Theme", "", Action::CycleTheme),
-        (
-            "Change Presence",
-            "Ctrl+P",
-            Action::OpenOverlay(OverlayKind::Presence),
-        ),
-        ("Preview Image Attachment", "v", Action::OpenImagePreview),
-        (
-            "Inspect Message HTML (Interactive)",
-            "H",
-            Action::OpenHtmlPreview,
-        ),
-        ("Send File", "Ctrl+O", Action::OpenSendFile),
-        (
-            "View Attachments",
-            "Ctrl+T",
-            Action::OpenOverlay(OverlayKind::Attachments),
-        ),
-        (
-            "Room Info & Members",
-            "Ctrl+U",
-            Action::OpenOverlay(OverlayKind::RoomInfo),
-        ),
-        (
-            "Add Reaction to Selected",
-            "+",
-            Action::OpenReactionsForSelected,
-        ),
-        (
-            "Open Thread for Selected",
-            "t",
-            Action::OpenThreadForSelected,
-        ),
-        (
-            "Toggle Composer Target (Thread / Channel)",
-            "Alt+T",
-            Action::ToggleComposerTarget,
-        ),
-        ("Toggle Channel Subject", "Ctrl+S", Action::ToggleSubject),
-        (
-            "Clear Pending Images",
-            "Ctrl+Shift+X",
-            Action::ClearPendingImages,
-        ),
-        ("Refresh Conversations", "F5 / R", Action::RefreshAll),
-        ("Sync Deep History (150)", "s", Action::SyncHistory),
-        ("Load Older Messages", "o", Action::LoadOlder),
-        ("Download Latest Attachment", "d", Action::DownloadLatest),
-        ("Focus Composer", "i", Action::OpenComposer),
-        ("Mark Conversation as Read", "", Action::MarkActiveRead),
-        (
-            "Toggle Left Navigation Rail",
-            "Ctrl+B",
-            Action::ToggleNavRail,
-        ),
-        ("Close Thread Drawer", "Esc", Action::CloseThreadDrawer),
         ("Toggle Notifications", "", Action::ToggleNotify),
         (
             "Toggle Inline Image Previews",
@@ -151,34 +70,18 @@ fn palette_commands() -> Vec<PaletteItem> {
         ),
         ("Check for Updates", "", Action::CheckForUpdates),
         ("Install Self-Update", "", Action::ApplySelfUpdate),
-        (
-            "Settings",
-            "Ctrl+,",
-            Action::OpenOverlay(OverlayKind::Settings),
-        ),
-        (
-            "Theme: Switch Theme",
-            "T",
-            Action::OpenOverlay(OverlayKind::ThemePicker),
-        ),
-        (
-            "Keyboard Shortcuts Help",
-            "?",
-            Action::OpenOverlay(OverlayKind::Help),
-        ),
-        ("Quit Teams", "Ctrl+Q", Action::QuitConfirm),
     ];
-
-    cmds.into_iter()
-        .map(|(label, shortcut, action)| PaletteItem {
+    for (label, shortcut, action) in extras {
+        items.push(PaletteItem {
             kind: ItemKind::Command,
             label: label.to_string(),
             search_alias: String::new(),
             shortcut: shortcut.to_string(),
             action,
             base_priority: 0,
-        })
-        .collect()
+        });
+    }
+    items
 }
 
 fn conversation_items(app: &AppState, ui: &UiState) -> Vec<PaletteItem> {

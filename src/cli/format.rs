@@ -1,11 +1,15 @@
 //! Human-readable terminal formatting, compact JSON shaping, pagination, and error envelopes.
 
 use anyhow::{bail, Context, Result};
+use bitefoundry_theme::TerminalColorTier;
+use bitefoundry_tui_chrome::print_lines_with_pager;
+use ratatui::style::Modifier;
+use ratatui::text::{Line, Span};
 use serde_json::json;
 
 use crate::{
     auth::explain_graph_permission_error,
-    config::Persona,
+    config::{self, AppConfig, Persona},
     graph::GraphClient,
     models::{
         ConversationKind, ConversationSummary, MessageItem, TeamChannelError, TeamSummary,
@@ -14,6 +18,11 @@ use crate::{
     parser, resolver,
     safe_text::{sanitize_terminal_inline, sanitize_terminal_text},
     storage::Storage,
+    ui::{
+        chat_view::{self, ChatRender},
+        theme::Theme,
+        thread_view,
+    },
 };
 
 use super::history::ReadMessagesResult;
@@ -140,6 +149,129 @@ pub(super) struct ReadOutput {
     pub(super) compact: bool,
     /// Arguments to repeat in the --full hint, e.g. " --limit 30 --before c-msg-3 --offline".
     pub(super) full_args: String,
+    pub(super) print_ansi: bool,
+    pub(super) use_pager: bool,
+    pub(super) theme_override: Option<String>,
+}
+
+fn resolve_print_theme_and_tier(theme_override: Option<&str>) -> (Theme, TerminalColorTier) {
+    let cfg = AppConfig::load();
+    let cfg_dir = config::config_dir();
+    let theme = Theme::resolve_theme(
+        cfg.theme,
+        cfg.theme_name.as_deref(),
+        theme_override,
+        &cfg_dir,
+    );
+    let tier = if theme.no_color {
+        TerminalColorTier::NoColor
+    } else {
+        bitefoundry_theme::detect_terminal_tier()
+    };
+    (theme, tier)
+}
+
+fn detect_print_width() -> usize {
+    ratatui::crossterm::terminal::size()
+        .map(|(w, _)| usize::from(w))
+        .unwrap_or(100)
+        .clamp(40, 140)
+}
+
+/// Renders a conversation header and styled Ratatui message lines for `-p` / `--print` output.
+pub(crate) fn render_conversation_print_lines(
+    conv: &ConversationSummary,
+    res: &ReadMessagesResult,
+    theme: &Theme,
+    width: usize,
+) -> Vec<Line<'static>> {
+    let mut lines = Vec::new();
+    let header_title = sanitize_terminal_inline(&conv.title).into_owned();
+    lines.push(Line::from(vec![
+        Span::styled(
+            format!("# {header_title}"),
+            theme.accent_style().add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(format!(" ({})", conv.conv_key), theme.muted_style()),
+    ]));
+    if res.messages.is_empty() {
+        lines.push(Line::from(Span::styled(
+            "(No messages)",
+            theme.muted_style(),
+        )));
+    } else {
+        let view = ChatRender {
+            messages: &res.messages,
+            is_channel: conv.kind == ConversationKind::Channel,
+            selected_index: None,
+        };
+        let rendered = chat_view::build_lines_with_hyperlinks(&view, theme, width, false);
+        lines.extend(rendered.into_iter().map(|rl| rl.line));
+        if res.has_more {
+            if let Some(ref next_before) = res.next_before {
+                lines.push(Line::from(Span::styled(
+                    format!(
+                        "--- Load older messages: teams read \"{}\" --before {} ---",
+                        conv.conv_key, next_before
+                    ),
+                    theme.muted_style(),
+                )));
+            }
+        }
+    }
+    lines
+}
+
+/// Renders a channel thread header and styled Ratatui lines for `-p` / `--print` output.
+pub(crate) fn render_thread_print_lines(
+    conv: &ConversationSummary,
+    thread: &ThreadView,
+    coverage: ThreadCoverage,
+    theme: &Theme,
+    width: usize,
+) -> Vec<Line<'static>> {
+    let mut lines = Vec::new();
+    let header_title = sanitize_terminal_inline(&conv.title).into_owned();
+    lines.push(Line::from(vec![
+        Span::styled(
+            format!("# {header_title}"),
+            theme.accent_style().add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(
+            format!(" ({}) — Thread {}", conv.conv_key, thread.root.msg_id),
+            theme.muted_style(),
+        ),
+    ]));
+    let rendered = thread_view::build_thread_lines(thread, None, theme, width, false);
+    lines.extend(rendered.into_iter().map(|rl| rl.line));
+    if coverage.has_more {
+        let note = match coverage.reply_total {
+            Some(total) => format!(
+                "  (Showing the newest {} of {} replies. Raise --limit to read more.)",
+                thread.replies.len(),
+                total
+            ),
+            None => format!(
+                "  (Showing the newest {} replies; more exist. Raise --limit, up to 1000, to read more.)",
+                thread.replies.len()
+            ),
+        };
+        lines.push(Line::from(Span::styled(note, theme.muted_style())));
+    }
+    lines
+}
+
+/// Formats a conversation to an ANSI SGR string quantized to `tier` (zero ESC bytes for `NoColor`).
+#[cfg(test)]
+pub(crate) fn format_conversation_ansi(
+    conv: &ConversationSummary,
+    res: &ReadMessagesResult,
+    theme: &Theme,
+    tier: TerminalColorTier,
+    width: usize,
+) -> String {
+    let lines = render_conversation_print_lines(conv, res, theme, width);
+    bitefoundry_tui_chrome::lines_to_ansi_string(&lines, tier)
 }
 
 pub(super) fn format_full_args(limit: usize, before: Option<&str>, offline: bool) -> String {
@@ -171,6 +303,11 @@ pub(super) fn print_read_output(
             "{}",
             serde_json::to_string_pretty(&read_messages_json(conv, res, hint.as_deref()))?
         );
+    } else if output.print_ansi || output.use_pager {
+        let (theme, tier) = resolve_print_theme_and_tier(output.theme_override.as_deref());
+        let width = detect_print_width();
+        let lines = render_conversation_print_lines(conv, res, &theme, width);
+        print_lines_with_pager(&lines, tier, output.use_pager)?;
     } else {
         println!(
             "# {} ({})",
@@ -216,6 +353,11 @@ pub(super) fn print_thread_output(
             "{}",
             serde_json::to_string_pretty(&thread_json(conv, thread, coverage, hint.as_deref()))?
         );
+    } else if output.print_ansi || output.use_pager {
+        let (theme, tier) = resolve_print_theme_and_tier(output.theme_override.as_deref());
+        let width = detect_print_width();
+        let lines = render_thread_print_lines(conv, thread, coverage, &theme, width);
+        print_lines_with_pager(&lines, tier, output.use_pager)?;
     } else {
         println!(
             "# {} ({}) — Thread {}",

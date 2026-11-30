@@ -40,7 +40,7 @@ bitefoundry-html = { git = "https://github.com/BiteFoundry/bitefoundry-html", re
 bitefoundry-media = { git = "https://github.com/BiteFoundry/bitefoundry-media", rev = "d8e4ef6e18fba3683abf5b9c5b525898d715c243", default-features = false, features = ["serde"] }
 bitefoundry-runtime = { git = "https://github.com/BiteFoundry/bitefoundry-runtime", rev = "531d6d95ab0e912585a53573cd56f2fa508e873d" }
 bitefoundry-theme = { git = "https://github.com/BiteFoundry/bitefoundry-theme", rev = "6f5fdf49425cf64dcb73d7933ab1427428c6c827" }
-bitefoundry-tui-chrome = { git = "https://github.com/BiteFoundry/bitefoundry-tui-chrome", rev = "5f56b4b9a2c979ac6e8182a9956f2ebbcc96bf50" }
+bitefoundry-tui-chrome = { git = "https://github.com/BiteFoundry/bitefoundry-tui-chrome", rev = "05981255a1870935fed7821e7f87415fc7315d4e" }
 bitefoundry-tui-mouse = { git = "https://github.com/BiteFoundry/bitefoundry-tui-mouse", rev = "a33e362d5a7493818e39432fa5b0aabe18b3ffd1" }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
 clap = { version = "4", features = ["derive"] }

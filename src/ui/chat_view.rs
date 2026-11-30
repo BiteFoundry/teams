@@ -524,7 +524,12 @@ fn draw_header(frame: &mut Frame, area: Rect, app: &AppState, ui: &UiState, hitm
     };
     let header_style = Style::default().bg(header_bg);
 
-    let buttons: [(&str, ButtonId); 8] = [
+    let zoomed = ui.zoomed_pane == Some(Focus::Chat);
+    let mut buttons: Vec<(&str, ButtonId)> = Vec::with_capacity(9);
+    if zoomed {
+        buttons.push(("[z] Unzoom", ButtonId::ZoomToggle));
+    }
+    buttons.extend_from_slice(&[
         ("[Search]", ButtonId::Search),
         ("[File]", ButtonId::SendFile),
         ("[Attach]", ButtonId::Attachments),
@@ -533,7 +538,7 @@ fn draw_header(frame: &mut Frame, area: Rect, app: &AppState, ui: &UiState, hitm
         ("[Info]", ButtonId::RoomInfo),
         ("[Refresh]", ButtonId::Refresh),
         ("[Settings]", ButtonId::Settings),
-    ];
+    ]);
 
     let min_title_w = 16u16;
     let mut visible_buttons = Vec::new();
@@ -547,7 +552,7 @@ fn draw_header(frame: &mut Frame, area: Rect, app: &AppState, ui: &UiState, hitm
     }
 
     let (prefix_kind, title_text, presence_opt) =
-        header_parts(app.active_conversation(), app, theme);
+        header_parts(app.active_conversation(), app, theme, &ui.icons);
     let title_style = if theme.no_color {
         Style::default().add_modifier(Modifier::BOLD)
     } else {
@@ -568,6 +573,23 @@ fn draw_header(frame: &mut Frame, area: Rect, app: &AppState, ui: &UiState, hitm
 
     let mut spans = vec![Span::styled(" ", header_style)];
     let mut prefix_w = 1u16;
+
+    if zoomed {
+        let zoom_badge = format!("[{} ZOOM] ", ui.icons.zoom);
+        let zw = UnicodeWidthStr::width(zoom_badge.as_str()) as u16;
+        if prefix_w + zw + used_btn_w < area.width {
+            let zoom_style = if theme.no_color {
+                Style::default().add_modifier(Modifier::BOLD | Modifier::REVERSED)
+            } else {
+                Style::default()
+                    .fg(theme.accent)
+                    .bg(header_bg)
+                    .add_modifier(Modifier::BOLD)
+            };
+            prefix_w += zw;
+            spans.push(Span::styled(zoom_badge, zoom_style));
+        }
+    }
 
     if let Some((dot, color)) = presence_opt {
         let badge = format!("{dot} ");
@@ -650,12 +672,14 @@ fn header_parts<'a>(
     conv: Option<&'a ConversationSummary>,
     app: &'a AppState,
     theme: &Theme,
+    icons: &bitefoundry_tui_chrome::IconSet,
 ) -> (Option<&'static str>, String, Option<(&'static str, Color)>) {
+    let sep = if icons.is_ascii() { ">" } else { "›" };
     if let Some(conv) = conv {
         match conv.kind {
             ConversationKind::Channel => {
                 let title = match conv.team_name.as_deref().filter(|s| !s.is_empty()) {
-                    Some(team) => format!("{team} › {}", conv.title),
+                    Some(team) => format!("{team} {sep} {}", conv.title),
                     None => conv.title.clone(),
                 };
                 (Some("# "), title, None)
@@ -671,14 +695,14 @@ fn header_parts<'a>(
                 (
                     None,
                     conv.title.clone(),
-                    Some(theme.presence_indicator(avail)),
+                    Some(theme.presence_indicator_for_icons(avail, icons)),
                 )
             }
         }
     } else if let Some((team, ch)) = app.active_channel() {
         (
             Some("# "),
-            format!("{} › {}", team.display_name, ch.display_name),
+            format!("{} {sep} {}", team.display_name, ch.display_name),
             None,
         )
     } else {

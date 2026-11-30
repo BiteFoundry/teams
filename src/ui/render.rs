@@ -299,6 +299,73 @@ pub fn compute_layout_with_widths(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
+pub fn compute_layout_with_zoom(
+    area: Rect,
+    show_nav_rail: bool,
+    thread_open: bool,
+    auto_thread_pane: bool,
+    narrow_pane: NarrowPane,
+    composer_height: u16,
+    show_composer: bool,
+    show_top_bar: bool,
+    nav_width_override: Option<u16>,
+    thread_width_override: Option<u16>,
+    zoomed_pane: Option<Focus>,
+) -> LayoutPlan {
+    let Some(zoom_target) = zoomed_pane else {
+        return compute_layout_with_widths(
+            area,
+            show_nav_rail,
+            thread_open,
+            auto_thread_pane,
+            narrow_pane,
+            composer_height,
+            show_composer,
+            show_top_bar,
+            nav_width_override,
+            thread_width_override,
+        );
+    };
+
+    let mode = layout_mode(area.width);
+    let rows = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Min(1), Constraint::Length(1)])
+        .split(area);
+    let body = rows[0];
+    let status = rows[1];
+
+    let comp_h = if show_composer {
+        composer_height.clamp(2, (body.height / 2).clamp(4, 12))
+    } else {
+        0
+    };
+
+    let (main_rect, comp_rect) = if show_composer {
+        let split = Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([Constraint::Min(4), Constraint::Length(comp_h)])
+            .split(body);
+        (split[0], Some(split[1]))
+    } else {
+        (body, None)
+    };
+
+    let zoom_thread = zoom_target == Focus::Thread && thread_open;
+    LayoutPlan {
+        mode: Some(mode),
+        top_bar: None,
+        compact_bar: None,
+        rail: None,
+        nav: None,
+        chat: (!zoom_thread).then_some(main_rect),
+        thread: zoom_thread.then_some(main_rect),
+        composer: comp_rect,
+        status,
+    }
+}
+
 /// Renders one complete frame, rebuilding `ui.hitmap` cleanly from scratch.
 /// Returns the composer terminal cursor position `(x, y)` if focused.
 pub fn draw(frame: &mut Frame, app: &mut AppState, ui: &mut UiState) -> Option<(u16, u16)> {
@@ -323,11 +390,18 @@ pub fn draw(frame: &mut Frame, app: &mut AppState, ui: &mut UiState) -> Option<(
     }
 
     let thread_open = ui.thread_drawer_open && app.active_thread.is_some();
+    let effective_zoom = ui.zoomed_pane.map(|z| {
+        if z == Focus::Thread && !thread_open {
+            Focus::Chat
+        } else {
+            z
+        }
+    });
     let show_subject = ui.show_subject
         && app.active_target.as_ref().is_some_and(|t| t.is_channel())
         && !(thread_open && ui.composer_target_thread);
     let comp_h = ui.composer.desired_height(show_subject, ui.inline_images);
-    let plan = compute_layout_with_widths(
+    let plan = compute_layout_with_zoom(
         area,
         ui.show_nav_rail,
         thread_open,
@@ -338,6 +412,7 @@ pub fn draw(frame: &mut Frame, app: &mut AppState, ui: &mut UiState) -> Option<(
         false,
         ui.nav_width_override,
         ui.thread_width_override,
+        effective_zoom,
     );
 
     let mut hitmap = std::mem::take(&mut ui.hitmap);
@@ -444,7 +519,8 @@ pub fn draw(frame: &mut Frame, app: &mut AppState, ui: &mut UiState) -> Option<(
                 } else {
                     ui.theme.subtle_style()
                 };
-                draw_vertical_hairline(frame, sep_x, nav_r.y, nav_r.height, sep_style);
+                let sep_glyph = if ui.icons.is_ascii() { "|" } else { "│" };
+                draw_vertical_hairline(frame, sep_x, nav_r.y, nav_r.height, sep_style, sep_glyph);
                 hitmap.add(hit, HitTarget::PaneDivider(DividerId::Nav));
             }
         }
@@ -463,7 +539,15 @@ pub fn draw(frame: &mut Frame, app: &mut AppState, ui: &mut UiState) -> Option<(
             } else {
                 ui.theme.subtle_style()
             };
-            draw_vertical_hairline(frame, sep_x, thread_r.y, thread_r.height, sep_style);
+            let sep_glyph = if ui.icons.is_ascii() { "|" } else { "│" };
+            draw_vertical_hairline(
+                frame,
+                sep_x,
+                thread_r.y,
+                thread_r.height,
+                sep_style,
+                sep_glyph,
+            );
             hitmap.add(hit, HitTarget::PaneDivider(DividerId::Thread));
         }
     }
@@ -511,6 +595,24 @@ pub fn draw(frame: &mut Frame, app: &mut AppState, ui: &mut UiState) -> Option<(
 
     draw_status_bar(frame, plan.status, app, ui, &mut hitmap);
     draw_toasts(frame, area, ui);
+
+    // Docked `which-key` leader popup when awaiting follow-up chord (`g`, `y`).
+    if ui.overlays.is_empty() {
+        if let Some(leader) = ui.leader {
+            let scope = super::action::TeamsActionScope::from_focus(ui.focus());
+            let title = super::action::leader_title(leader.leader);
+            let popup_area = Rect::new(area.x, area.y, area.width, area.height.saturating_sub(1));
+            let _ = bitefoundry_tui_chrome::render_which_key_for_leader(
+                frame.buffer_mut(),
+                popup_area,
+                &super::action::TEAMS_ACTIONS,
+                leader.leader,
+                scope,
+                title,
+                &ui.theme.styles,
+            );
+        }
+    }
 
     let mut overlays = std::mem::take(&mut ui.overlays);
     let top_overlay_idx = overlays.len().checked_sub(1);
@@ -608,7 +710,14 @@ pub(crate) fn register_and_draw_hover_scrollbar(
     }
 }
 
-fn draw_vertical_hairline(frame: &mut Frame, x: u16, y: u16, height: u16, style: Style) {
+fn draw_vertical_hairline(
+    frame: &mut Frame,
+    x: u16,
+    y: u16,
+    height: u16,
+    style: Style,
+    glyph: &str,
+) {
     let buf_area = frame.area();
     if height == 0 || x < buf_area.left() || x >= buf_area.right() {
         return;
@@ -617,7 +726,7 @@ fn draw_vertical_hairline(frame: &mut Frame, x: u16, y: u16, height: u16, style:
     let end_y = y.saturating_add(height).min(buf_area.bottom());
     let buf = frame.buffer_mut();
     for row_y in start_y..end_y {
-        buf[(x, row_y)].set_symbol("│").set_style(style);
+        buf[(x, row_y)].set_symbol(glyph).set_style(style);
     }
 }
 
@@ -740,8 +849,6 @@ fn draw_compact_bar(
     }
 }
 
-const SPINNER_FRAMES: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
-
 fn draw_status_bar(
     frame: &mut Frame,
     area: Rect,
@@ -761,7 +868,7 @@ fn draw_status_bar(
     };
     frame.render_widget(Paragraph::new("").style(bar_style), area);
 
-    let spinner_glyph = SPINNER_FRAMES[(ui.spinner_tick as usize) % SPINNER_FRAMES.len()];
+    let spinner_glyph = ui.icons.spinner_frame(ui.spinner_tick as usize);
     let (sync_glyph, sync_glyph_color, sync_tail) = if app.syncing {
         (
             spinner_glyph,
@@ -771,12 +878,13 @@ fn draw_status_bar(
     } else if ui.poll_retrying {
         (spinner_glyph, Some(ui.theme.warning), String::new())
     } else {
-        ("✓", None, format!(" {}", app.sync_summary))
+        (ui.icons.success, None, format!(" {}", app.sync_summary))
     };
     let sync_tag = format!("{sync_glyph}{sync_tail}");
-    let (dot, dot_color) = ui
-        .theme
-        .presence_indicator(app.my_presence.as_ref().map(|p| p.availability.as_str()));
+    let (dot, dot_color) = ui.theme.presence_indicator_for_icons(
+        app.my_presence.as_ref().map(|p| p.availability.as_str()),
+        &ui.icons,
+    );
     let avail = app
         .my_presence
         .as_ref()
@@ -784,25 +892,40 @@ fn draw_status_bar(
         .unwrap_or("Offline");
 
     let focus = ui.focus();
-    let mode_badge = match focus {
-        Focus::Composer => " [COMPOSE] ",
-        Focus::Chat => " [CHAT] ",
-        Focus::Nav => " [NAV] ",
-        Focus::Thread => " [THREAD] ",
-        Focus::Overlay => " [MODAL] ",
+    let mode_badge = if ui.zoomed_pane.is_some() && focus != Focus::Overlay {
+        match focus {
+            Focus::Composer => " [COMPOSE·ZOOM] ",
+            Focus::Thread => " [THREAD·ZOOM] ",
+            _ => " [CHAT·ZOOM] ",
+        }
+    } else {
+        match focus {
+            Focus::Composer => " [COMPOSE] ",
+            Focus::Chat => " [CHAT] ",
+            Focus::Nav => " [NAV] ",
+            Focus::Thread => " [THREAD] ",
+            Focus::Overlay => " [MODAL] ",
+        }
     };
 
+    let sep = if ui.icons.is_ascii() { " | " } else { " · " };
     let mut task_note = ui
         .tasks
         .first_running()
-        .map(|t| format!(" · ⏳ {}", t.display()))
+        .map(|t| {
+            if ui.icons.is_ascii() {
+                format!("{sep}{} {}", spinner_glyph, t.display())
+            } else {
+                format!(" · ⏳ {}", t.display())
+            }
+        })
         .unwrap_or_default();
     if !ui.hover.capture_enabled {
         task_note.push_str(" · [Mouse: OFF]");
     }
 
     let density_hint = format!("Ctrl+D {}", ui.density.label());
-    let full_segments: Vec<(&str, Option<ButtonId>)> = match focus {
+    let mut full_segments: Vec<(&str, Option<ButtonId>)> = match focus {
         Focus::Composer => vec![
             ("Enter Send · PgUp/↑↓ Scroll · Alt+1-3 Tab · ", None),
             (density_hint.as_str(), Some(ButtonId::DensityToggle)),
@@ -847,8 +970,12 @@ fn draw_status_bar(
         ],
         Focus::Overlay => vec![("↑↓ Select · Enter Confirm · Esc Close ", None)],
     };
+    if ui.zoomed_pane.is_some() && focus != Focus::Overlay {
+        full_segments.insert(0, ("[z] Unzoom", Some(ButtonId::ZoomToggle)));
+        full_segments.insert(1, (" · ", None));
+    }
 
-    let compact_segments: Vec<(&str, Option<ButtonId>)> = match focus {
+    let mut compact_segments: Vec<(&str, Option<ButtonId>)> = match focus {
         Focus::Composer => vec![
             (density_hint.as_str(), Some(ButtonId::DensityToggle)),
             (" · ", None),
@@ -867,6 +994,10 @@ fn draw_status_bar(
             (" ", None),
         ],
     };
+    if ui.zoomed_pane.is_some() && focus != Focus::Overlay {
+        compact_segments.insert(0, ("[z] Unzoom", Some(ButtonId::ZoomToggle)));
+        compact_segments.insert(1, (" · ", None));
+    }
 
     let badge_w = mode_badge.width() as u16;
     let presence_prefix = format!("{dot} ");

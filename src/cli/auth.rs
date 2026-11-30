@@ -24,6 +24,7 @@ pub(super) async fn cmd_tui(
     cfg: &mut AppConfig,
     persona: Persona,
     theme_override: Option<&str>,
+    no_nerd_fonts: bool,
 ) -> Result<()> {
     let auth = AuthManager::new(cfg.clone())?;
     if auth.current_tokens().await.is_none() {
@@ -37,7 +38,15 @@ pub(super) async fn cmd_tui(
     }
 
     let (auth, graph, storage) = open_runtime(cfg, true).await?;
-    tui::run_with_theme(cfg.clone(), auth, graph, storage, theme_override).await
+    tui::run_with_options(
+        cfg.clone(),
+        auth,
+        graph,
+        storage,
+        theme_override,
+        no_nerd_fonts,
+    )
+    .await
 }
 
 pub(super) async fn cmd_login(

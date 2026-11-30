@@ -279,7 +279,7 @@ pub(super) fn handle_click(column: u16, row: u16, app: &mut AppState, ui: &mut U
                 ui.clicks.reset();
                 ui.last_click_target = None;
                 ui.drag_selection.clear();
-                return dispatch(Action::Activate, app, ui);
+                return dispatch(Action::Input('Y'), app, ui);
             }
             Some(HitTarget::Button(ButtonId::ConfirmCancel)) => {
                 ui.clicks.reset();
@@ -624,6 +624,7 @@ fn action_for_target(target: HitTarget) -> Action {
             ButtonId::FilterToggle => Action::ToggleUnreadFilter,
             ButtonId::ConfirmOk => Action::Activate,
             ButtonId::ConfirmCancel => Action::CloseOverlay,
+            ButtonId::ZoomToggle => Action::ToggleZoom,
         },
         HitTarget::InlineAction {
             scope,

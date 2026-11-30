@@ -773,7 +773,15 @@ fn render_nav_row(
         return Line::from(spans);
     }
 
-    let marker: &'static str = if selected {
+    let marker: &'static str = if ui.icons.is_ascii() {
+        if selected {
+            "| "
+        } else if active {
+            "* "
+        } else {
+            "  "
+        }
+    } else if selected {
         "▎ "
     } else if active {
         "• "
@@ -826,7 +834,7 @@ fn render_nav_row(
                         .as_deref()
                         .and_then(|id| app.presences.get(id))
                         .map(|p| p.availability.as_str());
-                    let (dot, color) = theme.presence_indicator(avail);
+                    let (dot, color) = theme.presence_indicator_for_icons(avail, &ui.icons);
                     (Cow::Owned(format!("{dot} ")), color)
                 }
                 ConversationKind::Group => (Cow::Borrowed("[Group] "), theme.accent),
@@ -887,13 +895,18 @@ fn render_nav_row(
             unread,
             ..
         } => {
-            let arrow = if *collapsed { "▸ " } else { "▾ " };
+            let chevron = if *collapsed {
+                ui.icons.chevron_right
+            } else {
+                ui.icons.chevron_down
+            };
+            let arrow = format!("{chevron} ");
             let suffix = if *unread > 0 {
                 format!(" ({unread})")
             } else {
                 format!(" ({channel_count})")
             };
-            let fixed = MARKER_WIDTH + UnicodeWidthStr::width(arrow) + suffix.len();
+            let fixed = MARKER_WIDTH + UnicodeWidthStr::width(arrow.as_str()) + suffix.len();
             let (name, name_used) =
                 truncate_with_width(display_name, width.saturating_sub(fixed).max(4));
             let pad = width.saturating_sub(fixed + name_used);
@@ -942,8 +955,16 @@ fn render_nav_row(
             unread,
             ..
         } => {
-            let icon = membership.icon();
-            let icon_w = UnicodeWidthStr::width(icon);
+            let icon: Cow<'static, str> = if ui.icons.is_ascii() {
+                match membership {
+                    ChannelMembership::Standard => Cow::Borrowed("  # "),
+                    ChannelMembership::Private => Cow::Owned(format!("  {} ", ui.icons.lock)),
+                    ChannelMembership::Shared => Cow::Borrowed("  <> "),
+                }
+            } else {
+                Cow::Borrowed(membership.icon())
+            };
+            let icon_w = UnicodeWidthStr::width(icon.as_ref());
             let badge = if *unread > 0 {
                 format!(" ({unread})")
             } else {

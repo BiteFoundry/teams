@@ -60,10 +60,16 @@ pub(super) fn try_dispatch(
             open_overlay(kind, app, ui);
         }
         Action::CloseOverlay => {
-            if ui.close_top_overlay().is_none()
-                && ui.thread_drawer_open
-                && matches!(ui.focus(), Focus::Thread)
-            {
+            if ui.leader.take().is_some() {
+                return Ok(false);
+            }
+            if ui.close_top_overlay().is_some() {
+                return Ok(false);
+            }
+            if ui.zoomed_pane.take().is_some() {
+                return Ok(false);
+            }
+            if ui.thread_drawer_open && matches!(ui.focus(), Focus::Thread) {
                 app.close_thread(ui);
             }
         }

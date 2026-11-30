@@ -105,6 +105,7 @@ pub async fn run_from_env() -> Result<()> {
         &mut cfg,
         persona,
         cli.theme.as_deref(),
+        cli.no_nerd_fonts,
         cli.command,
     ))
     .await
@@ -123,10 +124,11 @@ async fn dispatch_command(
     cfg: &mut AppConfig,
     persona: Persona,
     theme_override: Option<&str>,
+    no_nerd_fonts: bool,
     command: Option<Command>,
 ) -> Result<()> {
     match command {
-        None => Box::pin(cmd_tui(cfg, persona, theme_override)).await,
+        None => Box::pin(cmd_tui(cfg, persona, theme_override, no_nerd_fonts)).await,
         Some(Command::Login {
             client_id,
             tenant_id,
@@ -218,6 +220,8 @@ async fn dispatch_command(
             json,
             compact: _,
             full,
+            print,
+            pager,
         }) => {
             let full_args = format_full_args(limit, before.as_deref(), offline);
             Box::pin(cmd_read(
@@ -232,6 +236,9 @@ async fn dispatch_command(
                     json,
                     compact: !full,
                     full_args,
+                    print_ansi: print || pager,
+                    use_pager: pager,
+                    theme_override: theme_override.map(ToOwned::to_owned),
                 },
             ))
             .await
@@ -244,6 +251,8 @@ async fn dispatch_command(
             json,
             compact: _,
             full,
+            print,
+            pager,
         }) => {
             let full_args = format_full_args(limit, None, offline);
             Box::pin(cmd_thread_with_cache(
@@ -257,6 +266,9 @@ async fn dispatch_command(
                     json,
                     compact: !full,
                     full_args,
+                    print_ansi: print || pager,
+                    use_pager: pager,
+                    theme_override: theme_override.map(ToOwned::to_owned),
                 },
             ))
             .await
@@ -503,7 +515,7 @@ async fn dispatch_command(
             repo,
             json,
         }) => Box::pin(cmd_update(cfg, check, force, repo.as_deref(), json)).await,
-        Some(Command::Tui) => Box::pin(cmd_tui(cfg, persona, theme_override)).await,
+        Some(Command::Tui) => Box::pin(cmd_tui(cfg, persona, theme_override, no_nerd_fonts)).await,
         Some(Command::Serve {
             bind,
             port,

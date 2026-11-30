@@ -78,6 +78,8 @@ fn parses_aliases_and_flags() {
             json,
             compact,
             full,
+            print,
+            pager,
         } => {
             assert_eq!(target, "Engineering/General");
             assert_eq!(limit, 30);
@@ -88,6 +90,8 @@ fn parses_aliases_and_flags() {
             assert!(!json);
             assert!(!compact);
             assert!(!full);
+            assert!(!print);
+            assert!(!pager);
         }
         other => panic!("unexpected command: {other:?}"),
     }
@@ -2122,4 +2126,145 @@ fn format_message_line_sanitizes_terminal_escapes_and_bidi_controls() {
     assert!(rendered.contains("[Subject: Alertgpj.exe]"));
     assert!(rendered.contains("↩ Alice: line1 line2"));
     assert!(rendered.ends_with(": Hello world\nsafe"));
+}
+
+#[test]
+fn parses_print_pager_and_no_nerd_fonts_flags_cleanly() {
+    let cli = Cli::try_parse_from(["teams", "--no-nerd-fonts"]).unwrap();
+    assert!(cli.no_nerd_fonts);
+    assert!(cli.command.is_none());
+
+    let cli = Cli::try_parse_from(["teams", "read", "Engineering/General", "-p"]).unwrap();
+    assert!(!cli.no_nerd_fonts);
+    assert!(matches!(
+        cli.command.unwrap(),
+        Command::Read {
+            print: true,
+            pager: false,
+            json: false,
+            ..
+        }
+    ));
+
+    let cli = Cli::try_parse_from([
+        "teams",
+        "--no-nerd-fonts",
+        "read",
+        "chat:1",
+        "--print",
+        "--pager",
+    ])
+    .unwrap();
+    assert!(cli.no_nerd_fonts);
+    assert!(matches!(
+        cli.command.unwrap(),
+        Command::Read {
+            print: true,
+            pager: true,
+            ..
+        }
+    ));
+
+    let cli = Cli::try_parse_from(["teams", "thread", "chan:t1:c1", "root-1", "-p"]).unwrap();
+    assert!(matches!(
+        cli.command.unwrap(),
+        Command::Thread {
+            print: true,
+            pager: false,
+            ..
+        }
+    ));
+
+    // `-p` conflicts with `--json`.
+    let conflict = Cli::try_parse_from(["teams", "read", "chat:1", "-p", "--json"]).unwrap_err();
+    assert_eq!(conflict.kind(), clap::error::ErrorKind::ArgumentConflict);
+}
+
+#[test]
+fn ansi_print_mode_emits_truecolor_sgr_and_zero_esc_bytes_in_no_color() {
+    use bitefoundry_theme::TerminalColorTier;
+
+    let conv = ConversationSummary {
+        conv_key: "chan:t1:c1".into(),
+        target: ConversationTarget::Channel {
+            team_id: "t1".into(),
+            channel_id: "c1".into(),
+        },
+        kind: ConversationKind::Channel,
+        team_id: Some("t1".into()),
+        team_name: Some("Engineering".into()),
+        title: "platform-release".into(),
+        topic: None,
+        unread_count: 0,
+        last_read_at: None,
+        last_msg_id: None,
+        last_msg_author: None,
+        last_msg_preview: None,
+        last_updated_at: None,
+        pinned: false,
+        peer_user_id: None,
+        web_url: None,
+    };
+    let msg = MessageItem {
+        msg_key: "chan:t1:c1|m1".into(),
+        conv_key: "chan:t1:c1".into(),
+        msg_id: "m1".into(),
+        parent_msg_id: None,
+        reply_to_id: None,
+        reply_to_author: None,
+        reply_to_preview: None,
+        subject: Some("Canary Rollout".into()),
+        author_id: Some("u1".into()),
+        author_name: "Elena Park".into(),
+        is_me: false,
+        created_at: "2026-11-19T09:12:00".into(),
+        last_modified_at: None,
+        deleted: false,
+        importance: "normal".into(),
+        message_type: "message".into(),
+        body_html: "<p>Latency dropped to <b>19ms</b>.</p>".into(),
+        body_plain: "Latency dropped to 19ms.".into(),
+        attachments: vec![],
+        mentions: vec![],
+        reactions: vec![],
+        reply_count: 0,
+        web_url: None,
+    };
+    let res = ReadMessagesResult {
+        messages: vec![msg],
+        has_more: false,
+        next_before: None,
+    };
+
+    let dark_theme = crate::ui::theme::Theme::midnight_dark();
+    let tc = super::format::format_conversation_ansi(
+        &conv,
+        &res,
+        &dark_theme,
+        TerminalColorTier::TrueColor,
+        80,
+    );
+    assert!(
+        tc.contains("\x1b["),
+        "TrueColor print must contain SGR escapes: {tc:?}"
+    );
+    assert!(tc.contains("platform-release"), "output: {tc:?}");
+    assert!(tc.contains("Elena Park"), "output: {tc:?}");
+    assert!(tc.contains("19ms"), "output: {tc:?}");
+
+    let nc_theme = crate::ui::theme::Theme::no_color();
+    let nc = super::format::format_conversation_ansi(
+        &conv,
+        &res,
+        &nc_theme,
+        TerminalColorTier::NoColor,
+        80,
+    );
+    assert!(
+        !nc.as_bytes().contains(&0x1b),
+        "NoColor print output MUST emit zero ESC bytes: {nc:?}"
+    );
+    assert!(nc.contains("# platform-release (chan:t1:c1)"));
+    assert!(nc.contains("Elena Park"));
+    assert!(nc.contains("19ms"));
 }

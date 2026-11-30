@@ -8,8 +8,9 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 use bitefoundry_tui_chrome::{
     coalesce_pushed_event, earliest_deadline, is_actionable_key, is_safe_terminal_area,
-    printable_text_char, restore_terminal_best_effort, EventReader, FramePacer, PasteBurstDetector,
-    SyncGuard, TerminalGuard as ChromeTerminalGuard, BATCH_EVENT_CAP, BATCH_TIME_CAP,
+    printable_text_char, restore_terminal_best_effort, run_with_suspended_tui, EventReader,
+    FramePacer, PasteBurstDetector, SyncGuard, TerminalGuard as ChromeTerminalGuard,
+    BATCH_EVENT_CAP, BATCH_TIME_CAP, WHICH_KEY_TIMEOUT,
 };
 use ratatui::backend::CrosstermBackend;
 use ratatui::buffer::{Buffer, CellDiffOption};
@@ -164,7 +165,7 @@ fn parse_pixel_key(key: &str) -> (&str, Option<(u16, u16, u16, u16)>) {
 }
 
 struct TerminalGuard {
-    chrome: Option<ChromeTerminalGuard>,
+    chrome: ChromeTerminalGuard,
     keyboard_enhanced: bool,
     kitty_used: bool,
     pixel_tracker: PixelLayerTracker,
@@ -207,7 +208,7 @@ impl TerminalGuard {
 
         Ok((
             Self {
-                chrome: Some(chrome),
+                chrome,
                 keyboard_enhanced,
                 kitty_used: false,
                 pixel_tracker: PixelLayerTracker::default(),
@@ -218,29 +219,10 @@ impl TerminalGuard {
     }
 
     fn set_mouse_capture(&self, enabled: bool) {
-        if let Some(ref chrome) = self.chrome {
-            let _ = chrome.set_mouse_capture(enabled);
-        }
+        let _ = self.chrome.set_mouse_capture(enabled);
     }
 
-    fn reenter(&mut self, mouse_enabled: bool) -> Result<()> {
-        let chrome = ChromeTerminalGuard::enter(mouse_enabled, cfg!(not(windows)))?;
-        let mut stdout = io::stdout();
-        execute!(stdout, EnableFocusChange)?;
-        if self.keyboard_enhanced {
-            let _ = execute!(
-                stdout,
-                PushKeyboardEnhancementFlags(
-                    KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES
-                        | KeyboardEnhancementFlags::REPORT_ALTERNATE_KEYS
-                )
-            );
-        }
-        self.chrome = Some(chrome);
-        Ok(())
-    }
-
-    fn restore(&mut self) {
+    fn suspend_extensions(&mut self) {
         use std::io::Write;
         let mut stdout = io::stdout();
         if self.kitty_used || KITTY_USED_GLOBAL.load(Ordering::Relaxed) {
@@ -253,9 +235,26 @@ impl TerminalGuard {
             let _ = execute!(stdout, PopKeyboardEnhancementFlags);
         }
         let _ = execute!(stdout, DisableFocusChange);
-        if let Some(chrome) = self.chrome.take() {
-            drop(chrome);
+    }
+
+    fn resume_extensions(&mut self, mouse_enabled: bool) {
+        let _ = self.chrome.set_mouse_capture(mouse_enabled);
+        let mut stdout = io::stdout();
+        let _ = execute!(stdout, EnableFocusChange);
+        if self.keyboard_enhanced {
+            let _ = execute!(
+                stdout,
+                PushKeyboardEnhancementFlags(
+                    KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES
+                        | KeyboardEnhancementFlags::REPORT_ALTERNATE_KEYS
+                )
+            );
         }
+    }
+
+    fn restore(&mut self) {
+        self.suspend_extensions();
+        let _ = self.chrome.restore();
     }
 }
 
@@ -296,7 +295,11 @@ fn has_active_spinner(app: &AppState, ui: &UiState) -> bool {
 
 fn next_ui_deadline(app: &AppState, ui: &UiState, now: Instant) -> Option<Instant> {
     let spinner = has_active_spinner(app, ui).then(|| now + SPINNER_TICK_INTERVAL);
-    earliest_deadline(spinner, ui.toasts.next_expiry())
+    let toast_or_leader = earliest_deadline(
+        ui.toasts.next_expiry(),
+        ui.leader.map(|l| l.expiry(WHICH_KEY_TIMEOUT)),
+    );
+    earliest_deadline(spinner, toast_or_leader)
 }
 
 /// Returns `true` when `key` is a candidate for Windows ConPTY paste-burst coalescing.
@@ -322,6 +325,8 @@ struct LayoutSnapshot {
     show_nav_rail: bool,
     narrow_pane: ui::app::NarrowPane,
     thread_drawer_open: bool,
+    zoomed_pane: Option<ui::app::Focus>,
+    leader: Option<char>,
     composer_target_thread: bool,
     show_subject: bool,
     mention_active: bool,
@@ -340,6 +345,8 @@ impl LayoutSnapshot {
             show_nav_rail: ui.show_nav_rail,
             narrow_pane: ui.narrow_pane,
             thread_drawer_open: ui.thread_drawer_open,
+            zoomed_pane: ui.zoomed_pane,
+            leader: ui.leader.map(|l| l.leader),
             composer_target_thread: ui.composer_target_thread,
             show_subject: ui.show_subject,
             mention_active: ui.composer.mention_active(),
@@ -763,18 +770,7 @@ fn handle_terminal_event(
 ) -> LoopStep {
     match ev {
         CrosstermEvent::Key(key) => {
-            let act = event::key_to_action_for_tab(
-                key,
-                ui.focus(),
-                ui.active_nav_tab,
-                &ui.keymap,
-                ui.accepts_text_input(),
-            )
-            .or_else(|| {
-                (is_actionable_key(key) && key.code == KeyCode::BackTab)
-                    .then_some(Action::PrevFocus)
-            });
-            if let Some(act) = act {
+            if let Some(act) = event::resolve_key_with_leader(key, ui) {
                 notify_activity_throttled(app, last_activity_sent);
                 *dirty = true;
                 if action::dispatch(act, app, ui) {
@@ -1027,6 +1023,17 @@ pub async fn run_with_theme(
     storage: Storage,
     theme_override: Option<&str>,
 ) -> Result<()> {
+    run_with_options(config, auth, graph, storage, theme_override, false).await
+}
+
+pub async fn run_with_options(
+    config: AppConfig,
+    auth: AuthManager,
+    graph: GraphClient,
+    storage: Storage,
+    theme_override: Option<&str>,
+    no_nerd_fonts: bool,
+) -> Result<()> {
     run_with_persona_and_theme(
         config,
         Persona::detect(),
@@ -1034,6 +1041,7 @@ pub async fn run_with_theme(
         graph,
         storage,
         theme_override,
+        no_nerd_fonts,
     )
     .await
 }
@@ -1045,6 +1053,7 @@ async fn run_with_persona_and_theme(
     graph: GraphClient,
     storage: Storage,
     theme_override: Option<&str>,
+    no_nerd_fonts: bool,
 ) -> Result<()> {
     // Enter raw mode, probe graphics caps BEFORE mouse capture, then enter TUI.
     let (mut guard, mut terminal, graphics_caps) = TerminalGuard::enter(config.image_protocol)?;
@@ -1057,7 +1066,7 @@ async fn run_with_persona_and_theme(
     let (proxy_nudge_tx, proxy_nudge_rx) = mpsc::unbounded_channel::<SyncCommand>();
     let sync_ctrl = SyncController::from_channels(proxy_focus_tx, proxy_nudge_tx, false);
 
-    let mut ui = UiState::from_config_with_theme_override(&config, theme_override);
+    let mut ui = UiState::from_config_with_options(&config, theme_override, no_nerd_fonts);
     if let Ok(sz) = terminal.size() {
         ui.term_width = sz.width;
         ui.term_height = sz.height;
@@ -1127,7 +1136,6 @@ async fn run_with_persona_and_theme(
 
         if ui.editor_requested {
             ui.editor_requested = false;
-            event_reader.pause();
             let active = std::mem::take(&mut ui.active_pixel_graphics);
             if !active.is_empty() {
                 use std::io::Write;
@@ -1160,11 +1168,15 @@ async fn run_with_persona_and_theme(
                 let _ = terminal.backend_mut().flush();
             }
             guard.pixel_tracker.clear();
-            guard.restore();
-            let result = composer::external_edit(ui.composer.text());
-            guard.reenter(ui.hover.capture_enabled)?;
-            terminal.clear()?;
-            event_reader.resume();
+            guard.suspend_extensions();
+            let draft_before = ui.composer.text().to_string();
+            let result = run_with_suspended_tui(
+                &mut terminal,
+                &mut guard.chrome,
+                Some(&event_reader),
+                || composer::external_edit(&draft_before),
+            );
+            guard.resume_extensions(ui.hover.capture_enabled);
             loop_state.dirty = true;
             force_immediate_draw = true;
 
@@ -1202,8 +1214,12 @@ async fn run_with_persona_and_theme(
             } else if next_spinner_at.is_none() {
                 next_spinner_at = Some(now + SPINNER_TICK_INTERVAL);
             }
+            let toast_or_leader = earliest_deadline(
+                ui.toasts.next_expiry(),
+                ui.leader.map(|l| l.expiry(WHICH_KEY_TIMEOUT)),
+            );
             let ui_deadline = if let Some(sp_at) = next_spinner_at {
-                earliest_deadline(Some(sp_at), ui.toasts.next_expiry())
+                earliest_deadline(Some(sp_at), toast_or_leader)
             } else {
                 next_ui_deadline(&app, &ui, now)
             };
@@ -1227,6 +1243,13 @@ async fn run_with_persona_and_theme(
                     let before = ui.toasts.len();
                     ui.toasts.tick(tick_now);
                     if ui.toasts.len() != before {
+                        loop_state.dirty = true;
+                    }
+                    if ui
+                        .leader
+                        .is_some_and(|l| l.is_expired(tick_now, WHICH_KEY_TIMEOUT))
+                    {
+                        ui.leader = None;
                         loop_state.dirty = true;
                     }
                     if has_active_spinner(&app, &ui) {
@@ -1774,6 +1797,18 @@ mod tests {
             ttl: Duration::from_millis(40),
         });
         assert_eq!(next_ui_deadline(&app, &ui, now), Some(soon_expiry));
+
+        // Leader popup expiry is wired into `next_ui_deadline` (0% idle CPU when cleared).
+        app.syncing = false;
+        ui.toasts.clear();
+        assert_eq!(next_ui_deadline(&app, &ui, now), None);
+        ui.leader = Some(bitefoundry_tui_chrome::LeaderState::new('g', now));
+        assert_eq!(
+            next_ui_deadline(&app, &ui, now),
+            Some(now + WHICH_KEY_TIMEOUT)
+        );
+        ui.leader = None;
+        assert_eq!(next_ui_deadline(&app, &ui, now), None);
         app.sync_ctrl.request(SyncCommand::Shutdown);
     }
 
@@ -1782,7 +1817,7 @@ mod tests {
         fn assert_copy<T: Copy>() {}
         assert_copy::<LayoutSnapshot>();
 
-        let (mut app, ui) = crate::ui::app::tests::make_test_app();
+        let (mut app, mut ui) = crate::ui::app::tests::make_test_app();
         let snap1 = LayoutSnapshot::capture(&app, &ui);
         let snap1_copy = snap1;
         assert_eq!(snap1, snap1_copy);
@@ -1799,6 +1834,18 @@ mod tests {
         app.set_active_conv_key(Some("chat:beta".to_string()));
         let snap3 = LayoutSnapshot::capture(&app, &ui);
         assert_ne!(snap2, snap3);
+
+        // Toggling zoom or opening a leader popup forces immediate hitmap refresh.
+        ui.zoomed_pane = Some(ui::app::Focus::Chat);
+        let snap4 = LayoutSnapshot::capture(&app, &ui);
+        assert_ne!(snap3, snap4);
+
+        ui.leader = Some(bitefoundry_tui_chrome::LeaderState::new(
+            'g',
+            Instant::now(),
+        ));
+        let snap5 = LayoutSnapshot::capture(&app, &ui);
+        assert_ne!(snap4, snap5);
         app.sync_ctrl.request(SyncCommand::Shutdown);
     }
 }

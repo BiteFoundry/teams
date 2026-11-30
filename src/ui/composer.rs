@@ -1444,13 +1444,7 @@ pub fn external_edit(current: &str) -> std::io::Result<String> {
 
     std::fs::write(&path, current)?;
 
-    let editor = std::env::var("EDITOR")
-        .or_else(|_| std::env::var("VISUAL"))
-        .map(|value| value.trim().to_string())
-        .ok()
-        .filter(|value| !value.is_empty())
-        .unwrap_or_else(default_editor);
-
+    let editor = bitefoundry_tui_chrome::resolve_external_editor();
     let (program, args) = resolve_editor_command(&editor);
 
     let status = Command::new(&program).args(&args).arg(&path).status();
@@ -1505,16 +1499,6 @@ fn parse_editor_command(raw: &str) -> Vec<String> {
         args.push(current);
     }
     args
-}
-
-fn default_editor() -> String {
-    if cfg!(windows) {
-        "notepad".to_string()
-    } else if cfg!(target_os = "macos") {
-        "open -W -t".to_string()
-    } else {
-        "vi".to_string()
-    }
 }
 
 #[cfg(test)]

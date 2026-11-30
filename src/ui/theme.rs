@@ -230,6 +230,25 @@ impl Theme {
             _ => ("○", self.fg_muted),
         }
     }
+
+    /// Icon-set-aware variant of [`Self::presence_indicator`] that degrades cleanly to
+    /// 7-bit ASCII glyphs under `--no-nerd-fonts`, `BITEFOUNDRY_ASCII=1`, or `TERM=dumb`.
+    pub fn presence_indicator_for_icons(
+        &self,
+        availability: Option<&str>,
+        icons: &bitefoundry_tui_chrome::IconSet,
+    ) -> (&'static str, Color) {
+        if !icons.is_ascii() {
+            return self.presence_indicator(availability);
+        }
+        match availability {
+            Some("Available" | "AvailableIdle") => (icons.active_dot, self.success),
+            Some("Busy" | "BusyIdle") => (icons.bullet, self.error),
+            Some("DoNotDisturb") => (icons.error, self.error),
+            Some("Away" | "BeRightBack") => ("~", self.warning),
+            _ => ("o", self.fg_muted),
+        }
+    }
 }
 
 #[cfg(test)]

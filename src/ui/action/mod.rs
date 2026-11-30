@@ -5,10 +5,13 @@ mod messages;
 mod mouse;
 mod navigation;
 mod overlays;
+pub mod registry;
 mod workspace;
 
 #[cfg(test)]
 mod tests;
+
+pub use registry::{leader_title, TeamsActionId, TeamsActionScope, TEAMS_ACTIONS};
 
 use super::app::{AppState, Focus, NarrowPane, UiState};
 use super::hitmap::MessageScope;
@@ -24,6 +27,8 @@ pub enum Action {
     Focus(Focus),
     NextFocus,
     PrevFocus,
+    ToggleZoom,
+    Unzoom,
     ToggleNavRail,
     ToggleAutoThreadPane,
     ToggleNarrowPane,
@@ -76,6 +81,16 @@ pub enum Action {
     ScrollPageDown,
     ScrollTop,
     ScrollBottom,
+    PreviewScrollDown,
+    PreviewScrollUp,
+    PreviewScrollHalfPageDown,
+    PreviewScrollHalfPageUp,
+    BeginLeader(char),
+    LeaderChord(char),
+    CancelLeader,
+    GoSidebar,
+    GoChat,
+    GoThread,
     MouseScroll {
         delta: i32,
         column: u16,
@@ -144,6 +159,8 @@ pub enum Action {
         msg_index: usize,
     },
     CopySelectedMessage,
+    CopySelectedDeepLink,
+    CopySelectedId,
     CopyFocused,
     CopyText(String),
     RequestDeleteMessage {

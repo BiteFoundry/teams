@@ -1,8 +1,65 @@
 //! Terminal event (key / mouse) -> `Action` conversion.
 
-use ratatui::crossterm::event::{KeyEvent, MouseEvent};
+use std::time::Instant;
 
-use crate::ui::{action::Action, app::Focus, hitmap::HitMap, keymap::Keymap};
+use bitefoundry_tui_chrome::WHICH_KEY_TIMEOUT;
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseEvent};
+
+use crate::ui::{
+    action::Action,
+    app::{Focus, UiState},
+    hitmap::HitMap,
+    keymap::Keymap,
+};
+
+/// Leader-aware key event resolver that handles active `which-key` leader states
+/// (including expiry, `Esc` cancel, and Korean 2-beolsik IME chord normalization)
+/// before falling back to [`key_to_action_for_tab`].
+pub fn resolve_key_with_leader(key: KeyEvent, ui: &mut UiState) -> Option<Action> {
+    if !bitefoundry_tui_chrome::is_actionable_key(key) {
+        return None;
+    }
+
+    let now = Instant::now();
+    if let Some(leader) = ui.leader {
+        if leader.is_expired(now, WHICH_KEY_TIMEOUT)
+            || !ui.overlays.is_empty()
+            || ui.accepts_text_input()
+        {
+            ui.leader = None;
+        } else {
+            let norm = bitefoundry_tui_chrome::normalize_ime_key(key);
+            if norm.code == KeyCode::Esc {
+                return Some(Action::CancelLeader);
+            }
+            if matches!(norm.code, KeyCode::Char('c' | 'C'))
+                && norm.modifiers.contains(KeyModifiers::CONTROL)
+            {
+                ui.leader = None;
+                return Some(Action::Quit);
+            }
+            let has_ctrl_or_alt = norm
+                .modifiers
+                .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT);
+            if !has_ctrl_or_alt {
+                if let KeyCode::Char(ch) = norm.code {
+                    return Some(Action::LeaderChord(ch));
+                }
+            }
+            // Any non-chord key cancels the pending leader and falls through normally.
+            ui.leader = None;
+        }
+    }
+
+    key_to_action_for_tab(
+        key,
+        ui.focus(),
+        ui.active_nav_tab,
+        &ui.keymap,
+        ui.accepts_text_input(),
+    )
+    .or_else(|| (key.code == KeyCode::BackTab).then_some(Action::PrevFocus))
+}
 
 /// Maps a crossterm `KeyEvent` to an `Action` respecting text input focus.
 pub fn key_to_action(

@@ -11,7 +11,7 @@ where
 {
     let mut iter = args.into_iter();
     let _bin = iter.next();
-    // Skip leading global `--theme <VALUE>` / `--theme=<VALUE>` flags before the subcommand.
+    // Skip leading global `--theme <VALUE>` / `--theme=<VALUE>` / `--no-nerd-fonts` flags before the subcommand.
     let first = loop {
         match iter.next() {
             Some(arg) => match arg.as_ref().to_str() {
@@ -19,6 +19,7 @@ where
                     let _ = iter.next();
                     continue;
                 }
+                Some("--no-nerd-fonts") => continue,
                 Some(s) if s.starts_with("--theme=") => continue,
                 _ => break Some(arg),
             },
@@ -84,6 +85,19 @@ mod tests {
     fn detects_multi_thread_commands_only_for_tui_serve_mcp() {
         assert!(needs_multi_thread_runtime(["teams"]));
         assert!(needs_multi_thread_runtime(["teams", "--theme", "dracula"]));
+        assert!(needs_multi_thread_runtime(["teams", "--no-nerd-fonts"]));
+        assert!(needs_multi_thread_runtime([
+            "teams",
+            "--no-nerd-fonts",
+            "tui"
+        ]));
+        assert!(!needs_multi_thread_runtime([
+            "teams",
+            "--no-nerd-fonts",
+            "read",
+            "chat:1",
+            "-p"
+        ]));
         assert!(needs_multi_thread_runtime(["teams", "--theme=dracula"]));
         assert!(needs_multi_thread_runtime([
             "teams", "--theme", "nord", "tui"

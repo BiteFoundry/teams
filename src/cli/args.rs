@@ -34,6 +34,9 @@ pub struct Cli {
     /// Color theme name override for this session (e.g. default, midnight-dark, catppuccin-mocha, tokyo-night, nord, dracula, or custom .toml stem)
     #[arg(long, global = true, value_name = "THEME")]
     pub theme: Option<String>,
+    /// Use pure 7-bit ASCII glyphs instead of Unicode icons (also enabled by BITEFOUNDRY_ASCII=1 or TERM=dumb)
+    #[arg(long, global = true)]
+    pub no_nerd_fonts: bool,
     #[command(subcommand)]
     pub command: Option<Command>,
 }
@@ -469,6 +472,12 @@ pub enum Command {
         /// Return complete conversation and message objects instead of the compact default
         #[arg(long, requires = "json", conflicts_with = "compact")]
         full: bool,
+        /// Render styled ANSI terminal output using the TUI message renderer (respects NO_COLOR=1)
+        #[arg(short = 'p', long = "print", conflicts_with = "json")]
+        print: bool,
+        /// Pipe styled ANSI output through $PAGER (implies --print)
+        #[arg(long, conflicts_with = "json")]
+        pager: bool,
     },
     /// Read a team channel root post and its thread replies
     Thread {
@@ -488,6 +497,12 @@ pub enum Command {
         /// Return complete conversation and message objects instead of the compact default
         #[arg(long, requires = "json", conflicts_with = "compact")]
         full: bool,
+        /// Render styled ANSI terminal output using the TUI thread renderer (respects NO_COLOR=1)
+        #[arg(short = 'p', long = "print", conflicts_with = "json")]
+        print: bool,
+        /// Pipe styled ANSI output through $PAGER (implies --print)
+        #[arg(long, conflicts_with = "json")]
+        pager: bool,
     },
     /// Send a Markdown message
     #[command(

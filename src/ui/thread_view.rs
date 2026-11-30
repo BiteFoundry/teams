@@ -244,21 +244,34 @@ fn draw_header(
     };
     let header_style = Style::default().bg(header_bg);
 
+    let zoomed = ui.zoomed_pane == Some(Focus::Thread);
     let target_label = if ui.composer_target_thread {
         "[Target: Thread]"
     } else {
         "[Target: Channel]"
     };
-    let close_label = "[✕]";
+    let unzoom_label = "[z] Unzoom";
+    let close_label = if ui.icons.is_ascii() { "[x]" } else { "[✕]" };
 
     let target_w = UnicodeWidthStr::width(target_label) as u16;
+    let unzoom_w = if zoomed {
+        UnicodeWidthStr::width(unzoom_label) as u16 + 1
+    } else {
+        0
+    };
     let close_w = UnicodeWidthStr::width(close_label) as u16;
-    let buttons_w = target_w + 1 + close_w;
+    let buttons_w = unzoom_w + target_w + 1 + close_w;
 
-    let raw_title = match reply_count {
-        Some(1) => "Thread · 1 reply".to_string(),
-        Some(n) => format!("Thread · {n} replies"),
+    let sep = if ui.icons.is_ascii() { " - " } else { " · " };
+    let base_title = match reply_count {
+        Some(1) => format!("Thread{sep}1 reply"),
+        Some(n) => format!("Thread{sep}{n} replies"),
         None => "Thread".to_string(),
+    };
+    let raw_title = if zoomed {
+        format!("[{} ZOOM] {base_title}", ui.icons.zoom)
+    } else {
+        base_title
     };
 
     let title_style = if theme.no_color {
@@ -311,18 +324,25 @@ fn draw_header(
         } else {
             Style::default().fg(theme.fg_muted).bg(header_bg)
         };
+        let mut bx = area.x + 1 + title_w + pad;
+        if zoomed {
+            let uz_w = UnicodeWidthStr::width(unzoom_label) as u16;
+            spans.push(Span::styled(unzoom_label, target_style));
+            spans.push(Span::styled(" ", header_style));
+            hitmap.add_line(bx, area.y, uz_w, HitTarget::Button(ButtonId::ZoomToggle));
+            bx += uz_w + 1;
+        }
         spans.push(Span::styled(target_label, target_style));
         spans.push(Span::styled(" ", header_style));
         spans.push(Span::styled(close_label, close_style));
 
-        let target_x = area.x + 1 + title_w + pad;
         hitmap.add_line(
-            target_x,
+            bx,
             area.y,
             target_w,
             HitTarget::Button(ButtonId::ComposerTargetToggle),
         );
-        let close_x = target_x + target_w + 1;
+        let close_x = bx + target_w + 1;
         hitmap.add_line(
             close_x,
             area.y,

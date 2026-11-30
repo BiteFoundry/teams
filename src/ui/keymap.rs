@@ -239,15 +239,46 @@ impl Keymap {
             M::NONE,
             Action::ToggleUnreadFilter,
         );
+        // List-focus preview scroll (S2.2): scroll right-hand chat preview without leaving Nav
+        map.bind(
+            Some(Focus::Nav),
+            Char('J'),
+            M::NONE,
+            Action::PreviewScrollDown,
+        );
+        map.bind(
+            Some(Focus::Nav),
+            Char('K'),
+            M::NONE,
+            Action::PreviewScrollUp,
+        );
+        map.bind(
+            Some(Focus::Nav),
+            Char('d'),
+            M::CONTROL,
+            Action::PreviewScrollHalfPageDown,
+        );
+        map.bind(
+            Some(Focus::Nav),
+            Char('u'),
+            M::CONTROL,
+            Action::PreviewScrollHalfPageUp,
+        );
 
         // --- Chat & Thread focus message actions ---
         for focus in [Focus::Nav, Focus::Chat, Focus::Thread] {
             map.bind(Some(focus), Char('1'), M::NONE, Action::SelectNavTab(0));
             map.bind(Some(focus), Char('2'), M::NONE, Action::SelectNavTab(1));
             map.bind(Some(focus), Char('3'), M::NONE, Action::SelectNavTab(2));
+            // Single-key pane zoom (S2.1)
+            map.bind(Some(focus), Char('z'), M::NONE, Action::ToggleZoom);
+            map.bind(Some(focus), Char('Z'), M::NONE, Action::ToggleZoom);
+            // which-key leader chords (S2.4): g (Go) and y (Yank), plus G (bottom)
+            map.bind(Some(focus), Char('g'), M::NONE, Action::BeginLeader('g'));
+            map.bind(Some(focus), Char('G'), M::NONE, Action::ScrollBottom);
+            map.bind(Some(focus), Char('y'), M::NONE, Action::BeginLeader('y'));
         }
         for focus in [Focus::Chat, Focus::Thread] {
-            map.bind(Some(focus), Char('y'), M::NONE, Action::CopySelectedMessage);
             map.bind(
                 Some(focus),
                 Delete,

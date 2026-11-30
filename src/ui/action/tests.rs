@@ -2253,3 +2253,402 @@ fn click_tracker_enforces_450ms_window_and_jitter() {
         ClickKind::Single
     );
 }
+
+#[tokio::test]
+async fn wave_s2_pane_zoom_with_z_korean_ime_and_esc_unzoom() {
+    use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    use ratatui::{backend::TestBackend, Terminal};
+
+    let (mut app, mut ui) = test_app_and_ui();
+    ui.focus = Focus::Chat;
+    app.active_conv_key = Some("chat:c1".to_string());
+    assert_eq!(ui.zoomed_pane, None);
+
+    // 'z' zooms Chat
+    let act = crate::ui::event::resolve_key_with_leader(
+        KeyEvent::new(KeyCode::Char('z'), KeyModifiers::NONE),
+        &mut ui,
+    );
+    assert_eq!(act, Some(Action::ToggleZoom));
+    dispatch(act.unwrap(), &mut app, &mut ui);
+    assert_eq!(ui.zoomed_pane, Some(Focus::Chat));
+
+    // Render zoomed Chat: nav is hidden, chat fills full width, ZOOM + [z] Unzoom visible.
+    let mut term = Terminal::new(TestBackend::new(120, 30)).unwrap();
+    term.draw(|f| {
+        crate::ui::draw(f, &mut app, &mut ui);
+    })
+    .unwrap();
+    assert_eq!(ui.nav_area, ratatui::layout::Rect::default());
+    assert_eq!(ui.chat_scroll.area.width, 120);
+    let rendered: String = term
+        .backend()
+        .buffer()
+        .content
+        .iter()
+        .map(|c| c.symbol())
+        .collect();
+    assert!(rendered.contains("ZOOM"), "rendered:\n{rendered}");
+    assert!(rendered.contains("[z] Unzoom"), "rendered:\n{rendered}");
+
+    // Esc exits zoom cleanly when no overlay/leader is open.
+    let esc = crate::ui::event::resolve_key_with_leader(
+        KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE),
+        &mut ui,
+    );
+    assert_eq!(esc, Some(Action::CloseOverlay));
+    dispatch(esc.unwrap(), &mut app, &mut ui);
+    assert_eq!(ui.zoomed_pane, None);
+
+    // Korean 2-beolsik 'ㅋ' -> 'z' toggles zoom on, and Shift+'ㅋ' -> 'Z' toggles zoom off!
+    let ko_z = crate::ui::event::resolve_key_with_leader(
+        KeyEvent::new(KeyCode::Char('ㅋ'), KeyModifiers::NONE),
+        &mut ui,
+    );
+    assert_eq!(ko_z, Some(Action::ToggleZoom));
+    dispatch(ko_z.unwrap(), &mut app, &mut ui);
+    assert_eq!(ui.zoomed_pane, Some(Focus::Chat));
+
+    let ko_shift_z = crate::ui::event::resolve_key_with_leader(
+        KeyEvent::new(KeyCode::Char('ㅋ'), KeyModifiers::SHIFT),
+        &mut ui,
+    );
+    assert_eq!(ko_shift_z, Some(Action::ToggleZoom));
+    dispatch(ko_shift_z.unwrap(), &mut app, &mut ui);
+    assert_eq!(ui.zoomed_pane, None);
+
+    // While typing in Composer, 'z' inserts text instead of toggling zoom.
+    ui.set_focus(Focus::Composer);
+    let in_comp = crate::ui::event::resolve_key_with_leader(
+        KeyEvent::new(KeyCode::Char('z'), KeyModifiers::NONE),
+        &mut ui,
+    );
+    assert_eq!(in_comp, Some(Action::Input('z')));
+
+    app.sync_ctrl.request(SyncCommand::Shutdown);
+}
+
+#[tokio::test]
+async fn wave_s2_list_focus_preview_scroll_and_korean_ime() {
+    use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+    let (mut app, mut ui) = test_app_and_ui();
+    ui.set_focus(Focus::Nav);
+    ui.chat_scroll.area = ratatui::layout::Rect::new(29, 1, 90, 20);
+    ui.chat_scroll.total_lines = 100;
+    ui.chat_scroll.bottom();
+    assert_eq!(ui.chat_scroll.scroll_up, 0);
+
+    // Shift+K scrolls preview UP 3 lines without leaving Nav
+    let k_up = crate::ui::event::resolve_key_with_leader(
+        KeyEvent::new(KeyCode::Char('K'), KeyModifiers::SHIFT),
+        &mut ui,
+    );
+    assert_eq!(k_up, Some(Action::PreviewScrollUp));
+    dispatch(k_up.unwrap(), &mut app, &mut ui);
+    assert_eq!(ui.focus(), Focus::Nav);
+    assert_eq!(ui.chat_scroll.scroll_up, 3);
+
+    // Korean Shift+ㅏ -> K scrolls UP another 3 lines (total 6)
+    let ko_k = crate::ui::event::resolve_key_with_leader(
+        KeyEvent::new(KeyCode::Char('ㅏ'), KeyModifiers::SHIFT),
+        &mut ui,
+    );
+    assert_eq!(ko_k, Some(Action::PreviewScrollUp));
+    dispatch(ko_k.unwrap(), &mut app, &mut ui);
+    assert_eq!(ui.focus(), Focus::Nav);
+    assert_eq!(ui.chat_scroll.scroll_up, 6);
+
+    // Shift+J and Korean Shift+ㅓ -> J scroll DOWN 3 lines each (back to 0)
+    let j_dn = crate::ui::event::resolve_key_with_leader(
+        KeyEvent::new(KeyCode::Char('J'), KeyModifiers::SHIFT),
+        &mut ui,
+    );
+    assert_eq!(j_dn, Some(Action::PreviewScrollDown));
+    dispatch(j_dn.unwrap(), &mut app, &mut ui);
+    assert_eq!(ui.focus(), Focus::Nav);
+    assert_eq!(ui.chat_scroll.scroll_up, 3);
+
+    let ko_j = crate::ui::event::resolve_key_with_leader(
+        KeyEvent::new(KeyCode::Char('ㅓ'), KeyModifiers::SHIFT),
+        &mut ui,
+    );
+    assert_eq!(ko_j, Some(Action::PreviewScrollDown));
+    dispatch(ko_j.unwrap(), &mut app, &mut ui);
+    assert_eq!(ui.focus(), Focus::Nav);
+    assert_eq!(ui.chat_scroll.scroll_up, 0);
+
+    // Ctrl+U and Korean Ctrl+ㅕ scroll UP by half viewport (20 / 2 = 10)
+    let ctrl_u = crate::ui::event::resolve_key_with_leader(
+        KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL),
+        &mut ui,
+    );
+    assert_eq!(ctrl_u, Some(Action::PreviewScrollHalfPageUp));
+    dispatch(ctrl_u.unwrap(), &mut app, &mut ui);
+    assert_eq!(ui.focus(), Focus::Nav);
+    assert_eq!(ui.chat_scroll.scroll_up, 10);
+
+    let ko_ctrl_u = crate::ui::event::resolve_key_with_leader(
+        KeyEvent::new(KeyCode::Char('ㅕ'), KeyModifiers::CONTROL),
+        &mut ui,
+    );
+    assert_eq!(ko_ctrl_u, Some(Action::PreviewScrollHalfPageUp));
+    dispatch(ko_ctrl_u.unwrap(), &mut app, &mut ui);
+    assert_eq!(ui.focus(), Focus::Nav);
+    assert_eq!(ui.chat_scroll.scroll_up, 20);
+
+    // Ctrl+D and Korean Ctrl+ㅇ scroll DOWN by half viewport (10 each)
+    let ctrl_d = crate::ui::event::resolve_key_with_leader(
+        KeyEvent::new(KeyCode::Char('d'), KeyModifiers::CONTROL),
+        &mut ui,
+    );
+    assert_eq!(ctrl_d, Some(Action::PreviewScrollHalfPageDown));
+    dispatch(ctrl_d.unwrap(), &mut app, &mut ui);
+    assert_eq!(ui.focus(), Focus::Nav);
+    assert_eq!(ui.chat_scroll.scroll_up, 10);
+
+    let ko_ctrl_d = crate::ui::event::resolve_key_with_leader(
+        KeyEvent::new(KeyCode::Char('ㅇ'), KeyModifiers::CONTROL),
+        &mut ui,
+    );
+    assert_eq!(ko_ctrl_d, Some(Action::PreviewScrollHalfPageDown));
+    dispatch(ko_ctrl_d.unwrap(), &mut app, &mut ui);
+    assert_eq!(ui.focus(), Focus::Nav);
+    assert_eq!(ui.chat_scroll.scroll_up, 0);
+
+    app.sync_ctrl.request(SyncCommand::Shutdown);
+}
+
+#[tokio::test]
+async fn wave_s2_which_key_leader_chords_and_popup_rendering() {
+    use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    use ratatui::{backend::TestBackend, Terminal};
+
+    let (mut app, mut ui) = test_app_and_ui();
+    ui.set_focus(Focus::Chat);
+    ui.chat_scroll.area = ratatui::layout::Rect::new(29, 1, 90, 20);
+    ui.chat_scroll.total_lines = 100;
+    ui.chat_scroll.bottom();
+
+    // Press 'g' -> opens `g · Go` leader state & renders docked popup
+    let g_act = crate::ui::event::resolve_key_with_leader(
+        KeyEvent::new(KeyCode::Char('g'), KeyModifiers::NONE),
+        &mut ui,
+    );
+    assert_eq!(g_act, Some(Action::BeginLeader('g')));
+    dispatch(g_act.unwrap(), &mut app, &mut ui);
+    assert_eq!(ui.leader.map(|l| l.leader), Some('g'));
+
+    let mut term = Terminal::new(TestBackend::new(120, 30)).unwrap();
+    term.draw(|f| {
+        crate::ui::draw(f, &mut app, &mut ui);
+    })
+    .unwrap();
+    let popup_text: String = term
+        .backend()
+        .buffer()
+        .content
+        .iter()
+        .map(|c| c.symbol())
+        .collect();
+    assert!(popup_text.contains("g · Go"), "popup:\n{popup_text}");
+    assert!(popup_text.contains("Go to Sidebar"), "popup:\n{popup_text}");
+    assert!(popup_text.contains("[Esc] Cancel"), "popup:\n{popup_text}");
+
+    // Follow up with 's' -> focuses Sidebar (`Focus::Nav`) and clears leader
+    let s_act = crate::ui::event::resolve_key_with_leader(
+        KeyEvent::new(KeyCode::Char('s'), KeyModifiers::NONE),
+        &mut ui,
+    );
+    assert_eq!(s_act, Some(Action::LeaderChord('s')));
+    dispatch(s_act.unwrap(), &mut app, &mut ui);
+    assert_eq!(ui.focus(), Focus::Nav);
+    assert!(ui.leader.is_none());
+
+    // Korean 'ㅎ' + 'ㅊ' -> `gc` -> focuses Chat
+    let ko_g = crate::ui::event::resolve_key_with_leader(
+        KeyEvent::new(KeyCode::Char('ㅎ'), KeyModifiers::NONE),
+        &mut ui,
+    );
+    dispatch(ko_g.unwrap(), &mut app, &mut ui);
+    let ko_c = crate::ui::event::resolve_key_with_leader(
+        KeyEvent::new(KeyCode::Char('ㅊ'), KeyModifiers::NONE),
+        &mut ui,
+    );
+    dispatch(ko_c.unwrap(), &mut app, &mut ui);
+    assert_eq!(ui.focus(), Focus::Chat);
+    assert!(ui.leader.is_none());
+
+    // `gg` jumps to top, `G` jumps to bottom
+    ui.chat_scroll.area = ratatui::layout::Rect::new(29, 1, 90, 20);
+    ui.chat_scroll.total_lines = 100;
+    ui.chat_scroll.bottom();
+    let g1 = crate::ui::event::resolve_key_with_leader(
+        KeyEvent::new(KeyCode::Char('g'), KeyModifiers::NONE),
+        &mut ui,
+    );
+    dispatch(g1.unwrap(), &mut app, &mut ui);
+    let g2 = crate::ui::event::resolve_key_with_leader(
+        KeyEvent::new(KeyCode::Char('g'), KeyModifiers::NONE),
+        &mut ui,
+    );
+    dispatch(g2.unwrap(), &mut app, &mut ui);
+    assert!(!ui.chat_scroll.follow_tail);
+    assert!(ui.chat_scroll.scroll_up > 0);
+
+    let big_g = crate::ui::event::resolve_key_with_leader(
+        KeyEvent::new(KeyCode::Char('G'), KeyModifiers::SHIFT),
+        &mut ui,
+    );
+    assert_eq!(big_g, Some(Action::ScrollBottom));
+    dispatch(big_g.unwrap(), &mut app, &mut ui);
+    assert!(ui.chat_scroll.follow_tail);
+    assert_eq!(ui.chat_scroll.scroll_up, 0);
+
+    // Press 'y' -> renders `y · Yank` popup, Esc cancels cleanly
+    let y_act = crate::ui::event::resolve_key_with_leader(
+        KeyEvent::new(KeyCode::Char('y'), KeyModifiers::NONE),
+        &mut ui,
+    );
+    dispatch(y_act.unwrap(), &mut app, &mut ui);
+    assert_eq!(ui.leader.map(|l| l.leader), Some('y'));
+    term.draw(|f| {
+        crate::ui::draw(f, &mut app, &mut ui);
+    })
+    .unwrap();
+    let yank_text: String = term
+        .backend()
+        .buffer()
+        .content
+        .iter()
+        .map(|c| c.symbol())
+        .collect();
+    assert!(yank_text.contains("y · Yank"), "popup:\n{yank_text}");
+    assert!(yank_text.contains("Copy deep link"), "popup:\n{yank_text}");
+
+    let esc = crate::ui::event::resolve_key_with_leader(
+        KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE),
+        &mut ui,
+    );
+    assert_eq!(esc, Some(Action::CancelLeader));
+    dispatch(esc.unwrap(), &mut app, &mut ui);
+    assert!(ui.leader.is_none());
+
+    // Registry SSOT sanity checks
+    assert!(!TEAMS_ACTIONS.help_groups().is_empty());
+    assert!(!TEAMS_ACTIONS.hint_items(TeamsActionScope::Chat).is_empty());
+    assert!(!TEAMS_ACTIONS
+        .palette_items(TeamsActionScope::Chat, "zoom")
+        .is_empty());
+
+    app.sync_ctrl.request(SyncCommand::Shutdown);
+}
+
+#[tokio::test]
+async fn wave_s2_delete_message_requires_destructive_uppercase_y() {
+    use bitefoundry_tui_chrome::ConfirmFriction;
+
+    let (mut app, mut ui) = test_app_and_ui();
+    app.active_conv_key = Some("chat:c1".to_string());
+    app.messages = vec![crate::models::MessageItem {
+        msg_key: "chat:c1|m-del".to_string(),
+        conv_key: "chat:c1".to_string(),
+        msg_id: "m-del".to_string(),
+        parent_msg_id: None,
+        reply_to_id: None,
+        reply_to_author: None,
+        reply_to_preview: None,
+        subject: None,
+        author_id: Some("me".to_string()),
+        author_name: "Me".to_string(),
+        is_me: true,
+        created_at: "2026-11-19T09:00:00".to_string(),
+        last_modified_at: None,
+        deleted: false,
+        importance: "normal".to_string(),
+        message_type: "message".to_string(),
+        body_html: "<p>Delete me</p>".to_string(),
+        body_plain: "Delete me".to_string(),
+        attachments: vec![],
+        mentions: vec![],
+        reactions: vec![],
+        reply_count: 0,
+        web_url: None,
+    }];
+    ui.set_focus(Focus::Chat);
+    ui.chat_scroll.selected_idx = Some(0);
+
+    dispatch(Action::RequestDeleteSelectedMessage, &mut app, &mut ui);
+    assert_eq!(ui.overlays.len(), 1);
+    let Overlay::Confirm(ref dialog) = ui.overlays[0] else {
+        panic!("expected Confirm overlay");
+    };
+    assert_eq!(dialog.spec.friction, ConfirmFriction::DestructiveUppercaseY);
+    assert!(!dialog.spec.blast_radius.is_empty());
+
+    // Enter and lowercase 'y' MUST keep modal open!
+    dispatch(Action::Activate, &mut app, &mut ui);
+    assert_eq!(ui.overlays.len(), 1);
+    dispatch(Action::Input('y'), &mut app, &mut ui);
+    assert_eq!(ui.overlays.len(), 1);
+
+    // Esc cancels cleanly.
+    dispatch(Action::CloseOverlay, &mut app, &mut ui);
+    assert!(ui.overlays.is_empty());
+
+    app.sync_ctrl.request(SyncCommand::Shutdown);
+}
+
+#[tokio::test]
+async fn wave_s2_four_color_tiers_and_ascii_icons_render_matrix_cleanly() {
+    use bitefoundry_tui_chrome::ASCII_ICONS;
+    use ratatui::{backend::TestBackend, Terminal};
+
+    let (mut app, mut ui) = test_app_and_ui();
+    app.syncing = true;
+    app.sync_summary = "Syncing".to_string();
+    app.my_presence = Some(crate::models::PresenceStatus {
+        user_id: "me".to_string(),
+        availability: "Available".to_string(),
+        activity: "Available".to_string(),
+    });
+
+    let themes = [
+        ("TrueColor", crate::ui::theme::Theme::midnight_dark()),
+        ("Ansi256", crate::ui::theme::Theme::ansi256()),
+        ("Ansi16", crate::ui::theme::Theme::ansi16()),
+        ("NoColor", crate::ui::theme::Theme::no_color()),
+    ];
+
+    for (name, theme) in themes {
+        for ascii in [false, true] {
+            ui.theme = theme.clone();
+            ui.icons = if ascii {
+                ASCII_ICONS
+            } else {
+                bitefoundry_tui_chrome::UNICODE_ICONS
+            };
+            ui.zoomed_pane = if ascii { Some(Focus::Chat) } else { None };
+            let mut term = Terminal::new(TestBackend::new(100, 28)).unwrap();
+            term.draw(|f| {
+                crate::ui::draw(f, &mut app, &mut ui);
+            })
+            .unwrap_or_else(|e| panic!("draw failed for {name} ascii={ascii}: {e}"));
+            let text: String = term
+                .backend()
+                .buffer()
+                .content
+                .iter()
+                .map(|c| c.symbol())
+                .collect();
+            if ascii {
+                assert!(
+                    text.contains("[Z] ZOOM"),
+                    "{name} ASCII mode must render ASCII zoom icon: {text}"
+                );
+            }
+        }
+    }
+
+    app.sync_ctrl.request(SyncCommand::Shutdown);
+}

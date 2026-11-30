@@ -7,32 +7,32 @@ expression: rendered
   PINNED                    │── 2026-11-19 ──
 ▎ [Group] Release Squad  (3)│▎ ● Elena Park  09:12                             r reply · t thread · + react · [H: HTML]
   ● Elena Park           (1)│▎   ◆ v2.4.0 Canary Rollout - US-East & EU-West
-  UNREAD                    │▎   Canary deployed to 25% of traffic. P99 gateway latency dropped from 48ms to 19ms after
-  ● Priya Pa╭ Microsoft Teams TUI Help · Esc Close ────────────────────────────────────────────────────────╮
-  RECENT    │ Navigation & Switching                         Messages & Threads                            │
-  ● Marcus C│  Ctrl+K               Omni-Switcher (chats,     ↑/↓, j/k             Select messages /       │
-  [Meeting] │channels, commands)                            navigate list                                  │
-            │  1/2/3 · Alt+1..3     Chats / Teams / Activity  PgUp / PgDn          Scroll history (stays in│
-            │(@mentions)                                    Composer)                                      │
-            │  u (Nav) / U / Alt+u  Jump to next / previous   Ctrl+↑ / Ctrl+↓      Scroll 3 lines from     │ck the v2.4
-            │unread                                         Composer                                       │
-            │  ` / Alt+← / Alt+→    Last conversation /       o / s                Load older (50) / deep  │
-            │history back-fwd                               history sync                                   │
-            │  Alt+↑ / Alt+↓        Previous / next           t / + / e            Open channel thread /   │
-            │conversation in list                           add reaction                                   │ 10:00 UTC.
-            │ Composing & Search    Collapse / expand team   Window & Preferences  Reply / copy / delete   │
-            │  i / Enter            Focus Composer / send     Ctrl+D               Toggle density (Cozy /  │
-            │message (Nav)          Pin conversation /      Compact)               Extract links / toggle  │
-            │  Shift+Enter / Ctrl+E Newline / external        Ctrl+N / Ctrl+U      New chat / room info &  │takeholders.
-            │$EDITOR Shift+Tab      Cycle pane focus        members / d / m        Preview image / HTML /  │
-            │  Ctrl+W / Alt+Bksp    Delete word backward      Ctrl+P / Ctrl+,      Set presence / settings │
-            │  Ctrl+V / Ctrl+Shift+XPaste image/text / clear  Ctrl+B               Toggle left navigation  │
-            │pending images                                 rail                                           │
-            │  Alt+T / Ctrl+S       Toggle thread target /    F5 / R               Refresh conversations   │
-            │channel subject                                  ? / Ctrl+Q           Help / quit (confirms   │
-            │  Ctrl+F / Ctrl+O / Ctrl+TFile picker (zoxide) unsent draft)                                  │
+  UNREAD    ╭ Microsoft Teams TUI Help · Esc Close ────────────────────────────────────────────────────────╮ 19ms after
+  ● Priya Pa│ Navigation & Go (g)                            Composing & Search                            │
+  RECENT    │  Ctrl+K         Omni-Switcher (chats, channe…   i              Focus Composer                │
+  ● Marcus C│  g s            Go to Sidebar / Chats           Ctrl+E         Open External $EDITOR         │
+  [Meeting] │  g c            Go to Chat messages             Alt+T          Toggle Composer Target (Thre… │
+            │  g t            Go to Thread drawer             Ctrl+S         Toggle Channel Subject        │
+            │  g g            Jump to top of stream           Ctrl+Shift+X   Clear Pending Images          │
+            │  G              Jump to bottom of stream        /              Search Messages               │ck the v2.4
+            │  1              Switch to Chats Tab             Ctrl+F         Browse & Attach File (File P… │
+            │  2              Switch to Teams Tab             Ctrl+O         Send File                     │
+            │  3              Switch to Activity Tab          Ctrl+T         View Attachments              │
+            │  u / Alt+u      Jump to Next Unread                                                          │
+            │  U              Jump to Previous Unread        View & Workspace                              │ 10:00 UTC.
+            │  `              Toggle Last Conversation        z              Toggle Pane Zoom              │
+            │  Tab            Cycle pane focus                Ctrl+B         Toggle Left Navigation Rail   │
+            │                                                 Ctrl+D         Toggle Message Density (Cozy… │
+            │ Messages & Yank (y)                             T              Theme: Switch Theme           │takeholders.
+            │  y m            Copy message text               Ctrl+N         New Chat                      │
+            │  y y            Copy message text (quick)       Ctrl+U         Room Info & Members           │
+            │  y l            Copy deep link / URL            Ctrl+P         Change Presence               │
+            │  y i            Copy message / conversation …   Ctrl+,         Settings                      │
+            │  J              Scroll preview down 3 lines     F5 / R         Refresh Conversations         │
+            │  K              Scroll preview up 3 lines       Esc            Close Thread Drawer           │
+            │  Ctrl+D         Scroll preview half-page down   ?              Keyboard Shortcuts Help       │
+            │  Ctrl+U         Scroll preview half-page up     Ctrl+Q         Quit Teams                    │
             ╰──────────────────────────────────────────────────────────────────────────────────────────────╯
-                            │
                             │
                             │
                             │─ New post in #platform-release [Subject] ──────────────────────────────────────── [+File]─

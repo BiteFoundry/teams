@@ -21,7 +21,7 @@ use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
     style::Style,
     text::{Line, Span},
-    widgets::{Block, BorderType, Borders, Paragraph, Wrap},
+    widgets::{Block, BorderType, Borders, Paragraph},
     Frame,
 };
 
@@ -198,6 +198,13 @@ impl Overlay {
 
     pub fn confirm(message: impl Into<String>, on_confirm: Option<Action>) -> Self {
         Overlay::Confirm(ConfirmDialog::new(message, on_confirm))
+    }
+
+    pub fn confirm_spec(
+        spec: bitefoundry_tui_chrome::ConfirmSpec,
+        on_confirm: Option<Action>,
+    ) -> Self {
+        Overlay::Confirm(ConfirmDialog::from_spec(spec, on_confirm))
     }
 
     pub fn handle(&mut self, action: &Action, app: &AppState, ui: &UiState) -> OverlayOutcome {
@@ -451,70 +458,12 @@ fn handle_theme_picker(
 #[derive(Debug, Clone, Copy, Default)]
 pub struct HelpOverlay;
 
-const HELP_SECTIONS: [(&str, &[(&str, &str)]); 4] = [
-    (
-        "Navigation & Switching",
-        &[
-            ("Ctrl+K", "Omni-Switcher (chats, channels, commands)"),
-            ("1/2/3 · Alt+1..3", "Chats / Teams / Activity (@mentions)"),
-            ("u (Nav) / U / Alt+u", "Jump to next / previous unread"),
-            ("` / Alt+← / Alt+→", "Last conversation / history back-fwd"),
-            ("Alt+↑ / Alt+↓", "Previous / next conversation in list"),
-            ("←/→ or h/l (Nav)", "Collapse / expand team or open chat"),
-            ("p / f (Nav)", "Pin conversation / filter unread only"),
-            ("Tab / Shift+Tab", "Cycle pane focus"),
-        ],
-    ),
-    (
-        "Messages & Threads",
-        &[
-            ("↑/↓, j/k", "Select messages / navigate list"),
-            ("PgUp / PgDn", "Scroll history (stays in Composer)"),
-            ("Ctrl+↑ / Ctrl+↓", "Scroll 3 lines from Composer"),
-            ("o / s", "Load older (50) / deep history sync"),
-            ("t / + / e", "Open channel thread / add reaction"),
-            ("r / y / Del", "Reply / copy / delete message"),
-            ("u / h", "Extract links / toggle inline href URLs"),
-            ("v / H / d / m", "Preview image / HTML / download / menu"),
-        ],
-    ),
-    (
-        "Composing & Search",
-        &[
-            ("i / Enter", "Focus Composer / send message"),
-            ("Shift+Enter / Ctrl+E", "Newline / external $EDITOR"),
-            ("Ctrl+W / Alt+Bksp", "Delete word backward"),
-            (
-                "Ctrl+V / Ctrl+Shift+X",
-                "Paste image/text / clear pending images",
-            ),
-            ("Alt+T / Ctrl+S", "Toggle thread target / channel subject"),
-            (
-                "Ctrl+F / Ctrl+O / Ctrl+T",
-                "File picker (zoxide) / path / tray",
-            ),
-            ("/", "Search messages"),
-        ],
-    ),
-    (
-        "Window & Preferences",
-        &[
-            ("Ctrl+D", "Toggle density (Cozy / Compact)"),
-            ("Ctrl+N / Ctrl+U", "New chat / room info & members"),
-            ("Ctrl+P / Ctrl+,", "Set presence / settings"),
-            ("Ctrl+B", "Toggle left navigation rail"),
-            ("F5 / R", "Refresh conversations"),
-            ("? / Ctrl+Q", "Help / quit (confirms unsent draft)"),
-        ],
-    ),
-];
-
 fn draw_help(frame: &mut Frame, area: Rect, ui: &UiState, hitmap: &mut HitMap) {
     let theme = &ui.theme;
     let rect = centered_rect(
         area,
         area.width.saturating_sub(6).min(96),
-        area.height.saturating_sub(3).min(24),
+        area.height.saturating_sub(3).min(26),
     );
     bitefoundry_tui_chrome::clear_box_area(frame.buffer_mut(), rect);
     hitmap.add(rect, HitTarget::OverlayBody);
@@ -529,36 +478,57 @@ fn draw_help(frame: &mut Frame, area: Rect, ui: &UiState, hitmap: &mut HitMap) {
         .border_style(theme.border_style(true));
     let inner = block.inner(rect);
     frame.render_widget(block, rect);
+    if inner.width == 0 || inner.height == 0 {
+        return;
+    }
 
     let columns = Layout::default()
         .direction(Direction::Horizontal)
         .constraints([Constraint::Percentage(50), Constraint::Percentage(50)])
         .split(inner);
 
-    for (index, (title, entries)) in HELP_SECTIONS.iter().enumerate() {
-        let target = columns[index % 2];
+    let groups = crate::ui::action::TEAMS_ACTIONS.help_groups();
+    let mid = groups.len().div_ceil(2);
+    for (col_idx, group_slice) in [
+        &groups[..mid.min(groups.len())],
+        &groups[mid.min(groups.len())..],
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let target = columns[col_idx];
         if target.width == 0 {
             continue;
         }
-        let y_offset = if index < 2 { 0 } else { target.height / 2 };
-        let mut lines = Vec::with_capacity(entries.len() + 1);
-        lines.push(Line::from(Span::styled(
-            format!(" {title}"),
-            theme.title(true),
-        )));
-        for (key, desc) in entries.iter() {
-            lines.push(Line::from(vec![
-                Span::styled(format!("  {key:<21}"), theme.accent_style()),
-                Span::raw(desc.to_string()),
-            ]));
+        let mut lines: Vec<Line> = Vec::new();
+        for (g_idx, (title, entries)) in group_slice.iter().enumerate() {
+            if g_idx > 0 {
+                lines.push(Line::default());
+            }
+            lines.push(Line::from(Span::styled(
+                format!(" {title}"),
+                theme.title(true),
+            )));
+            for action in entries {
+                if action.keys.is_empty() {
+                    continue;
+                }
+                let key_str = action.keys.join(" ");
+                let key_col = crate::ui::chrome::truncate_width(&key_str, 14);
+                let pad =
+                    15usize.saturating_sub(unicode_width::UnicodeWidthStr::width(key_col.as_str()));
+                let desc_budget = (target.width as usize).saturating_sub(18).max(8);
+                let desc = crate::ui::chrome::truncate_width(action.label, desc_budget);
+                lines.push(Line::from(vec![
+                    Span::styled(
+                        format!("  {key_col}{}", " ".repeat(pad)),
+                        theme.accent_style(),
+                    ),
+                    Span::raw(desc),
+                ]));
+            }
         }
-        let sub = Rect::new(
-            target.x,
-            target.y + y_offset,
-            target.width,
-            target.height.saturating_sub(y_offset),
-        );
-        frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), sub);
+        frame.render_widget(Paragraph::new(lines), target);
     }
 }
 

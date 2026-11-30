@@ -1,12 +1,16 @@
 //! Focus, layout, navigation pane, message selection, and scrolling actions.
 
 use std::collections::HashSet;
+use std::time::Instant;
+
+use bitefoundry_tui_chrome::{LeaderState, WHICH_KEY_TIMEOUT};
 
 use crate::models::ConversationTarget;
 
 use super::super::app::{self, AppState, Focus, NarrowPane, UiState};
 use super::super::hitmap::MessageScope;
 use super::super::nav_pane::{self, NavRow, TAB_CHATS, TAB_COUNT};
+use super::registry::{TeamsActionScope, TEAMS_ACTIONS};
 use super::{dispatch, mouse, Action};
 
 pub(super) fn try_dispatch(
@@ -21,6 +25,86 @@ pub(super) fn try_dispatch(
         }
         Action::NextFocus => cycle_focus(app, ui, true),
         Action::PrevFocus => cycle_focus(app, ui, false),
+        Action::ToggleZoom => {
+            if ui.zoomed_pane.is_some() {
+                ui.zoomed_pane = None;
+            } else {
+                let target = if ui.focus() == Focus::Thread
+                    && ui.thread_drawer_open
+                    && app.active_thread.is_some()
+                {
+                    Focus::Thread
+                } else {
+                    if ui.focus() == Focus::Nav {
+                        ui.set_focus(Focus::Chat);
+                        ui.narrow_pane = NarrowPane::Chat;
+                    }
+                    Focus::Chat
+                };
+                ui.zoomed_pane = Some(target);
+            }
+        }
+        Action::Unzoom => {
+            ui.zoomed_pane = None;
+        }
+        Action::BeginLeader(ch) => {
+            let scope = TeamsActionScope::from_focus(ui.focus());
+            if TEAMS_ACTIONS.is_leader(ch, scope) {
+                ui.leader = Some(LeaderState::new(ch, Instant::now()));
+            }
+        }
+        Action::CancelLeader => {
+            ui.leader = None;
+        }
+        Action::LeaderChord(chord) => {
+            if let Some(leader) = ui.leader.take() {
+                if !leader.is_expired(Instant::now(), WHICH_KEY_TIMEOUT) {
+                    let scope = TeamsActionScope::from_focus(ui.focus());
+                    if let Some(action_id) =
+                        TEAMS_ACTIONS.resolve_leader_chord(leader.leader, chord, scope)
+                    {
+                        let quit = dispatch(action_id.to_action(), app, ui);
+                        return Ok(quit);
+                    }
+                }
+            }
+        }
+        Action::GoSidebar => {
+            ui.zoomed_pane = None;
+            ui.show_nav_rail = true;
+            ui.narrow_pane = NarrowPane::List;
+            ui.set_focus(Focus::Nav);
+        }
+        Action::GoChat => {
+            if ui.zoomed_pane == Some(Focus::Thread) {
+                ui.zoomed_pane = Some(Focus::Chat);
+            }
+            ui.narrow_pane = NarrowPane::Chat;
+            ui.set_focus(Focus::Chat);
+        }
+        Action::GoThread => {
+            if ui.thread_drawer_open && app.active_thread.is_some() {
+                if ui.zoomed_pane == Some(Focus::Chat) {
+                    ui.zoomed_pane = Some(Focus::Thread);
+                }
+                ui.narrow_pane = NarrowPane::Thread;
+                ui.set_focus(Focus::Thread);
+            } else if let Some(idx) = selected_chat_index(app, ui) {
+                if app
+                    .active_target
+                    .as_ref()
+                    .is_some_and(ConversationTarget::is_channel)
+                {
+                    app.open_thread(ui, idx);
+                    ui.narrow_pane = NarrowPane::Thread;
+                    ui.set_focus(Focus::Thread);
+                } else {
+                    ui.info("No open thread for this conversation");
+                }
+            } else {
+                ui.info("No open thread");
+            }
+        }
         Action::ToggleNavRail => {
             ui.show_nav_rail = !ui.show_nav_rail;
             app.config.show_nav_rail = ui.show_nav_rail;
@@ -312,6 +396,20 @@ pub(super) fn try_dispatch(
                 ui.chat_scroll.bottom();
             }
         },
+        Action::PreviewScrollDown => {
+            scroll_chat_with_autoload(app, ui, 3);
+        }
+        Action::PreviewScrollUp => {
+            scroll_chat_with_autoload(app, ui, -3);
+        }
+        Action::PreviewScrollHalfPageDown => {
+            let half = (ui.chat_scroll.area.height / 2).max(1) as i32;
+            scroll_chat_with_autoload(app, ui, half);
+        }
+        Action::PreviewScrollHalfPageUp => {
+            let half = (ui.chat_scroll.area.height / 2).max(1) as i32;
+            scroll_chat_with_autoload(app, ui, -half);
+        }
         Action::MouseScroll { delta, column, row } => {
             mouse::handle_mouse_scroll(app, ui, delta, column, row);
         }

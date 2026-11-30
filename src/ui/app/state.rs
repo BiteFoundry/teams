@@ -4,6 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use bitefoundry_theme::ThemePickerLayout;
+use bitefoundry_tui_chrome::{IconSet, LeaderState};
 use bitefoundry_tui_mouse::{
     ClickTracker, DragSelectionState, HoverState, PaneDividerDrag, ScrollbarDrag,
 };
@@ -381,6 +382,9 @@ pub struct UiState {
     pub inline_images: bool,
     pub show_hrefs: bool,
     pub thread_drawer_open: bool,
+    pub zoomed_pane: Option<Focus>,
+    pub leader: Option<LeaderState>,
+    pub icons: IconSet,
     pub narrow_pane: NarrowPane,
     pub editor_requested: bool,
     pub notify: bool,
@@ -467,6 +471,9 @@ impl UiState {
             inline_images: true,
             show_hrefs: false,
             thread_drawer_open: false,
+            zoomed_pane: None,
+            leader: None,
+            icons: IconSet::unicode(),
             narrow_pane: NarrowPane::List,
             editor_requested: false,
             notify: true,
@@ -515,7 +522,18 @@ impl UiState {
         config: &AppConfig,
         cli_theme_override: Option<&str>,
     ) -> Self {
+        let mut s = Self::from_config_with_options(config, cli_theme_override, false);
+        s.icons = IconSet::unicode();
+        s
+    }
+
+    pub fn from_config_with_options(
+        config: &AppConfig,
+        cli_theme_override: Option<&str>,
+        no_nerd_fonts: bool,
+    ) -> Self {
         let mut s = Self::new();
+        s.icons = IconSet::resolve(no_nerd_fonts);
         s.show_nav_rail = config.show_nav_rail;
         s.auto_thread_pane = config.auto_thread_pane;
         s.notify = config.notify;
@@ -544,6 +562,10 @@ impl UiState {
         s.pinned_convs = config.pinned_convs.iter().cloned().collect();
         s.graphics_caps = img_preview::detect_graphics_caps(config.image_protocol);
         s
+    }
+
+    pub fn is_zoomed(&self) -> bool {
+        self.zoomed_pane.is_some()
     }
 
     #[inline]
