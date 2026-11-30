@@ -437,11 +437,12 @@ dependencies = [
 
 [[package]]
 name = "bitefoundry-tui-chrome"
-version = "0.1.0"
-source = "git+https://github.com/BiteFoundry/bitefoundry-tui-chrome?rev=6ffc34adc7d486f2399b80ddb300399099d04b74#6ffc34adc7d486f2399b80ddb300399099d04b74"
+version = "0.2.0"
+source = "git+https://github.com/BiteFoundry/bitefoundry-tui-chrome?rev=5f56b4b9a2c979ac6e8182a9956f2ebbcc96bf50#5f56b4b9a2c979ac6e8182a9956f2ebbcc96bf50"
 dependencies = [
  "bitefoundry-theme",
  "bitefoundry-tui-mouse",
+ "libc",
  "ratatui",
  "unicode-width",
  "windows-sys 0.60.2",
@@ -3724,11 +3725,13 @@ dependencies = [
  "ratatui",
  "reqwest",
  "rusqlite",
+ "rustc-hash",
  "rustls",
  "scraper",
  "serde",
  "serde_json",
  "sha2",
+ "smallvec",
  "tempfile",
  "tokio",
  "toml",

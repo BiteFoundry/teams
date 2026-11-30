@@ -86,7 +86,7 @@ fn make_test_msg(conv_key: &str, msg_id: &str, created_at: &str, body: &str) -> 
     }
 }
 
-pub(in crate::ui) fn make_test_app() -> (AppState, UiState) {
+pub(crate) fn make_test_app() -> (AppState, UiState) {
     let cfg = AppConfig::default();
     let auth = AuthManager::new(cfg.clone()).unwrap();
     let graph = GraphClient::new(cfg.clone(), auth.clone()).unwrap();

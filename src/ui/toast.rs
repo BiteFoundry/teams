@@ -43,7 +43,7 @@ impl Toast {
     }
 
     pub fn expired(&self, now: Instant) -> bool {
-        now.duration_since(self.created) >= self.ttl
+        now.saturating_duration_since(self.created) >= self.ttl
     }
 }
 
@@ -101,9 +101,14 @@ impl ToastQueue {
     }
 
     pub fn tick(&mut self, now: Instant) {
-        while self.toasts.front().is_some_and(|toast| toast.expired(now)) {
-            self.toasts.pop_front();
-        }
+        self.toasts.retain(|toast| !toast.expired(now));
+    }
+
+    pub fn next_expiry(&self) -> Option<Instant> {
+        self.toasts
+            .iter()
+            .map(|toast| toast.created + toast.ttl)
+            .min()
     }
 
     pub fn clear(&mut self) {
@@ -231,6 +236,37 @@ mod tests {
         // Different message of same kind is also added.
         queue.error("Another error");
         assert_eq!(queue.len(), 3);
+    }
+
+    #[test]
+    fn toasts_next_expiry_tracks_earliest_deadline() {
+        let mut queue = ToastQueue::new();
+        assert!(queue.next_expiry().is_none());
+
+        let t0 = Instant::now();
+        let later = Toast {
+            message: "later".to_string(),
+            kind: ToastKind::Info,
+            created: t0,
+            ttl: Duration::from_secs(6),
+        };
+        let earlier = Toast {
+            message: "earlier".to_string(),
+            kind: ToastKind::Success,
+            created: t0,
+            ttl: Duration::from_secs(2),
+        };
+        queue.push(later);
+        queue.push(earlier);
+        assert_eq!(queue.next_expiry(), Some(t0 + Duration::from_secs(2)));
+
+        queue.tick(t0 + Duration::from_secs(2));
+        assert_eq!(queue.len(), 1);
+        assert_eq!(queue.next_expiry(), Some(t0 + Duration::from_secs(6)));
+
+        queue.tick(t0 + Duration::from_secs(6));
+        assert!(queue.is_empty());
+        assert!(queue.next_expiry().is_none());
     }
 
     #[test]

@@ -10,7 +10,7 @@ mod requests_shared;
 mod state;
 
 #[cfg(test)]
-pub(super) mod tests;
+pub(crate) mod tests;
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
@@ -56,6 +56,7 @@ pub struct AppState {
     pub teams: Vec<TeamSummary>,
     pub teams_gen: u64,
     pub active_conv_key: Option<String>,
+    pub active_conv_epoch: u64,
     pub active_target: Option<ConversationTarget>,
     pub messages: Vec<MessageItem>,
     pub messages_gen: u64,
@@ -157,6 +158,7 @@ impl AppState {
             teams: Vec::new(),
             teams_gen: 0,
             active_conv_key: None,
+            active_conv_epoch: 0,
             active_target: None,
             messages: Vec::new(),
             messages_gen: 0,
@@ -257,6 +259,14 @@ impl AppState {
                 .active_thread
                 .as_ref()
                 .and_then(|t| t.replies.get(msg_index)),
+        }
+    }
+
+    #[inline]
+    pub fn set_active_conv_key(&mut self, key: Option<String>) {
+        if self.active_conv_key != key {
+            self.active_conv_key = key;
+            self.active_conv_epoch = self.active_conv_epoch.wrapping_add(1);
         }
     }
 

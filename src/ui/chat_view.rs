@@ -17,6 +17,8 @@ use ratatui::{
     widgets::{Block, Paragraph, Wrap},
     Frame,
 };
+use rustc_hash::{FxHashMap, FxHasher};
+use smallvec::{smallvec, SmallVec};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use crate::{
@@ -41,7 +43,7 @@ pub struct RenderedLine {
     pub line: Line<'static>,
     pub target: Option<HitTarget>,
     /// `(col_offset, width, target)` registered after `target` so inline chips win hit-tests.
-    pub inline_targets: Vec<(u16, u16, HitTarget)>,
+    pub inline_targets: SmallVec<[(u16, u16, HitTarget); 2]>,
 }
 
 impl RenderedLine {
@@ -49,7 +51,7 @@ impl RenderedLine {
         Self {
             line,
             target: None,
-            inline_targets: Vec::new(),
+            inline_targets: SmallVec::new(),
         }
     }
 
@@ -57,19 +59,19 @@ impl RenderedLine {
         Self {
             line,
             target: Some(target),
-            inline_targets: Vec::new(),
+            inline_targets: SmallVec::new(),
         }
     }
 
     pub fn with_inline(
         line: Line<'static>,
         target: Option<HitTarget>,
-        inline_targets: Vec<(u16, u16, HitTarget)>,
+        inline_targets: impl Into<SmallVec<[(u16, u16, HitTarget); 2]>>,
     ) -> Self {
         Self {
             line,
             target,
-            inline_targets,
+            inline_targets: inline_targets.into(),
         }
     }
 }
@@ -196,15 +198,16 @@ pub fn draw(
 
     let cached = build_stream_cached(app, ui, message_area.width as usize);
     ui.chat_scroll.message_ranges = Arc::clone(&cached.ranges);
-    if cached.lines.is_empty() {
+    let total_lines = cached.total_lines();
+    if total_lines == 0 {
         ui.chat_scroll.total_lines = 0;
         return;
     }
 
     let height = message_area.height as usize;
-    apply_prepend_anchor(ui, cached.lines.len(), height);
-    apply_append_anchor(ui, cached.lines.len(), height);
-    ui.chat_scroll.total_lines = cached.lines.len();
+    apply_prepend_anchor(ui, total_lines, height);
+    apply_append_anchor(ui, total_lines, height);
+    ui.chat_scroll.total_lines = total_lines;
     ui.chat_scroll.clamp_to_viewport(height);
     if std::mem::take(&mut ui.pending_reveal_selection) {
         if let Some(idx) = ui.chat_scroll.selected_idx {
@@ -254,10 +257,10 @@ pub fn draw(
         })
     });
 
-    render_scrolled_lines_with_selection(
+    render_scrolled_stream_with_selection(
         frame,
         message_area,
-        &cached.lines,
+        &cached,
         offset,
         height,
         selection,
@@ -412,6 +415,102 @@ pub(crate) fn render_scrolled_lines_with_selection(
             }
         }
     }
+    frame.render_widget(Paragraph::new(visible), area);
+}
+
+#[inline]
+fn remap_hit_target_msg_index(target: HitTarget, msg_index: usize) -> HitTarget {
+    match target {
+        HitTarget::Message { scope, .. } => HitTarget::Message { scope, msg_index },
+        HitTarget::Reaction {
+            scope,
+            reaction_index,
+            ..
+        } => HitTarget::Reaction {
+            scope,
+            msg_index,
+            reaction_index,
+        },
+        HitTarget::Attachment {
+            scope,
+            attach_index,
+            ..
+        } => HitTarget::Attachment {
+            scope,
+            msg_index,
+            attach_index,
+        },
+        HitTarget::OpenThread { .. } => HitTarget::OpenThread { msg_index },
+        HitTarget::InlineAction { scope, action, .. } => HitTarget::InlineAction {
+            scope,
+            msg_index,
+            action,
+        },
+        other => other,
+    }
+}
+
+fn render_scrolled_stream_with_selection(
+    frame: &mut Frame,
+    area: Rect,
+    stream: &ChatStream,
+    offset: usize,
+    height: usize,
+    selection: Option<VisibleSelection<'_>>,
+    hitmap: &mut HitMap,
+) {
+    let width = area.width as usize;
+    let total = stream.total_lines();
+    let end = offset.saturating_add(height).min(total);
+    let mut visible: Vec<Line> = Vec::with_capacity(end.saturating_sub(offset));
+
+    stream.for_each_visible_line(offset, height, |global_idx, rendered, msg_index_opt| {
+        let row = global_idx - offset;
+        let y = area.y + row as u16;
+        let remap = |t: HitTarget| match msg_index_opt {
+            Some(idx) => remap_hit_target_msg_index(t, idx),
+            None => t,
+        };
+        if let Some(sel) = selection
+            .as_ref()
+            .filter(|sel| global_idx >= sel.range.0 && global_idx < sel.range.1)
+        {
+            let mut decorated = rendered.clone();
+            apply_selection_to_line(
+                &mut decorated,
+                global_idx == sel.range.0,
+                sel.scope,
+                sel.msg_index,
+                width,
+                sel.theme,
+                sel.show_thread_action,
+            );
+            visible.push(decorated.line);
+            if let Some(target) = decorated.target {
+                hitmap.add_line(area.x, y, area.width, remap(target));
+            }
+            for &(col_off, w, target) in &decorated.inline_targets {
+                let x = area.x.saturating_add(col_off);
+                if x < area.x + area.width {
+                    let clamped = w.min((area.x + area.width).saturating_sub(x));
+                    hitmap.add_line(x, y, clamped, remap(target));
+                }
+            }
+        } else {
+            visible.push(rendered.line.clone());
+            if let Some(target) = rendered.target {
+                hitmap.add_line(area.x, y, area.width, remap(target));
+            }
+            for &(col_off, w, target) in &rendered.inline_targets {
+                let x = area.x.saturating_add(col_off);
+                if x < area.x + area.width {
+                    let clamped = w.min((area.x + area.width).saturating_sub(x));
+                    hitmap.add_line(x, y, clamped, remap(target));
+                }
+            }
+        }
+    });
+
     frame.render_widget(Paragraph::new(visible), area);
 }
 
@@ -766,34 +865,365 @@ fn compute_chat_lines_sig(
     }
 }
 
+const MSG_RENDER_CACHE_MAX: usize = 2048;
+
+const FLAG_SHOW_HREFS: u8 = 1 << 0;
+const FLAG_INLINE_IMAGES: u8 = 1 << 1;
+const FLAG_IS_CHANNEL: u8 = 1 << 2;
+const FLAG_IS_GROUPED: u8 = 1 << 3;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+struct MsgRenderKey {
+    msg_id_hash: u64,
+    rev_hash: u64,
+    env_sig: u64,
+    width: u16,
+    density: u8,
+    flags: u8,
+}
+
+#[derive(Clone)]
+struct RenderedMsg {
+    lines: Arc<[RenderedLine]>,
+    inline_images: SmallVec<[(String, AttachmentInfo); 1]>,
+}
+
+struct MsgRenderCache {
+    entries: FxHashMap<MsgRenderKey, (u64, u64, RenderedMsg)>,
+    frame_clock: u64,
+    access_seq: u64,
+}
+
+impl MsgRenderCache {
+    fn new() -> Self {
+        Self {
+            entries: FxHashMap::default(),
+            frame_clock: 0,
+            access_seq: 0,
+        }
+    }
+
+    fn bump_frame(&mut self) -> u64 {
+        self.frame_clock = self.frame_clock.wrapping_add(1);
+        self.frame_clock
+    }
+
+    fn next_seq(&mut self) -> u64 {
+        self.access_seq = self.access_seq.wrapping_add(1);
+        self.access_seq
+    }
+
+    fn get(&mut self, key: &MsgRenderKey, frame: u64) -> Option<RenderedMsg> {
+        let seq = self.next_seq();
+        let entry = self.entries.get_mut(key)?;
+        entry.0 = frame;
+        entry.1 = seq;
+        Some(entry.2.clone())
+    }
+
+    fn insert(&mut self, key: MsgRenderKey, frame: u64, val: RenderedMsg) {
+        let seq = self.next_seq();
+        self.entries.insert(key, (frame, seq, val));
+        if self.entries.len() > MSG_RENDER_CACHE_MAX {
+            self.evict_half(frame);
+        }
+    }
+
+    fn evict_half(&mut self, current_frame: u64) {
+        let target_keep = MSG_RENDER_CACHE_MAX / 2;
+        if self.entries.len() <= target_keep {
+            return;
+        }
+        let current_frame_count = self
+            .entries
+            .values()
+            .filter(|(f, _, _)| *f == current_frame)
+            .count();
+        let old_count = self.entries.len() - current_frame_count;
+        if old_count > 0
+            && current_frame_count > target_keep
+            && current_frame_count <= MSG_RENDER_CACHE_MAX
+        {
+            self.entries.retain(|_, (f, _, _)| *f == current_frame);
+            return;
+        }
+
+        let mut seqs: Vec<u64> = self.entries.values().map(|(_, seq, _)| *seq).collect();
+        let pivot_idx = seqs.len().saturating_sub(target_keep);
+        let (_, pivot, _) = seqs.select_nth_unstable(pivot_idx);
+        let cutoff = *pivot;
+        self.entries.retain(|_, (_, seq, _)| *seq >= cutoff);
+    }
+
+    #[cfg(test)]
+    fn clear(&mut self) {
+        self.entries.clear();
+    }
+}
+
+fn compute_env_sig(
+    theme: &Theme,
+    my_user_id: &str,
+    my_display_name: Option<&str>,
+    inline_images: bool,
+    thumb_dims: (u16, u16),
+    cell_px: (u16, u16),
+) -> u64 {
+    let mut h = DualHasher::new(0x454e_565f_5349_4701);
+    hash_theme_sig(&mut h, theme);
+    h.write_str(my_user_id);
+    match my_display_name {
+        Some(dn) => {
+            h.write_hash(&1u8);
+            h.write_str(dn);
+        }
+        None => h.write_hash(&0u8),
+    }
+    if inline_images {
+        h.write_hash(&thumb_dims);
+        h.write_hash(&cell_px);
+        h.write_hash(&AppState::inline_image_bg(theme));
+    }
+    let (a, b) = h.finish();
+    a ^ b.rotate_left(17)
+}
+
+fn resolve_author_presence_str<'a>(
+    msg: &MessageItem,
+    presences: Option<&'a HashMap<String, PresenceStatus>>,
+    my_presence: Option<&'a PresenceStatus>,
+) -> Option<&'a str> {
+    if msg.is_me {
+        if let Some(p) = my_presence {
+            return Some(p.availability.as_str());
+        }
+    }
+    msg.author_id
+        .as_deref()
+        .and_then(|id| presences.and_then(|m| m.get(id)))
+        .map(|p| p.availability.as_str())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn compute_msg_render_key(
+    msg: &MessageItem,
+    env_sig: u64,
+    width: usize,
+    density: DensityMode,
+    show_hrefs: bool,
+    inline_images: bool,
+    is_channel: bool,
+    is_grouped: bool,
+    author_presence: Option<&str>,
+    image_cache: Option<&HashMap<String, RenderedTerminalImage>>,
+    thumb_dims: (u16, u16),
+    cell_px: (u16, u16),
+    bg_rgb: (u8, u8, u8),
+) -> MsgRenderKey {
+    let mut id_h = FxHasher::default();
+    msg.conv_key.hash(&mut id_h);
+    msg.msg_id.hash(&mut id_h);
+    msg.msg_key.hash(&mut id_h);
+    let msg_id_hash = id_h.finish();
+
+    let mut rev_h = FxHasher::default();
+    msg.deleted.hash(&mut rev_h);
+    msg.parent_msg_id.is_none().hash(&mut rev_h);
+    msg.author_name.hash(&mut rev_h);
+    msg.is_me.hash(&mut rev_h);
+    author_presence.hash(&mut rev_h);
+    msg.created_at.hash(&mut rev_h);
+    msg.last_modified_at.is_some().hash(&mut rev_h);
+    msg.importance.hash(&mut rev_h);
+    msg.subject.hash(&mut rev_h);
+    msg.reply_to_author.hash(&mut rev_h);
+    msg.reply_to_preview.hash(&mut rev_h);
+    msg.body_html.hash(&mut rev_h);
+    msg.body_plain.hash(&mut rev_h);
+    msg.reply_count.hash(&mut rev_h);
+    msg.attachments.len().hash(&mut rev_h);
+    for att in &msg.attachments {
+        att.id.hash(&mut rev_h);
+        att.content_type.hash(&mut rev_h);
+        att.content_url.hash(&mut rev_h);
+        att.name.hash(&mut rev_h);
+        att.content_json.hash(&mut rev_h);
+        att.thumbnail_url.hash(&mut rev_h);
+    }
+    msg.mentions.len().hash(&mut rev_h);
+    for m in &msg.mentions {
+        m.id.hash(&mut rev_h);
+        m.user_id.hash(&mut rev_h);
+        m.display_name.hash(&mut rev_h);
+    }
+    msg.reactions.len().hash(&mut rev_h);
+    for r in &msg.reactions {
+        r.reaction_type.hash(&mut rev_h);
+        r.count.hash(&mut rev_h);
+        r.me_reacted.hash(&mut rev_h);
+    }
+    if inline_images && !msg.deleted {
+        if let Some(cache) = image_cache.filter(|c| !c.is_empty()) {
+            let eff = crate::parser::effective_attachments(msg);
+            for att in eff.iter() {
+                if img_preview::is_image_mime_or_name(&att.content_type, att.name.as_deref()) {
+                    let key = AppState::image_cache_key(
+                        &msg.msg_id,
+                        &att.id,
+                        thumb_dims.0,
+                        thumb_dims.1,
+                        cell_px,
+                        bg_rgb,
+                    );
+                    if let Some(rendered) = cache.get(&key) {
+                        1u8.hash(&mut rev_h);
+                        rendered.width_px.hash(&mut rev_h);
+                        rendered.height_px.hash(&mut rev_h);
+                        rendered.format_label.hash(&mut rev_h);
+                        rendered.lines.len().hash(&mut rev_h);
+                    } else {
+                        0u8.hash(&mut rev_h);
+                    }
+                }
+            }
+        }
+    }
+
+    let mut flags = 0u8;
+    if show_hrefs {
+        flags |= FLAG_SHOW_HREFS;
+    }
+    if inline_images {
+        flags |= FLAG_INLINE_IMAGES;
+    }
+    if is_channel {
+        flags |= FLAG_IS_CHANNEL;
+    }
+    if is_grouped {
+        flags |= FLAG_IS_GROUPED;
+    }
+    let density_byte = match density {
+        DensityMode::Cozy => 0,
+        DensityMode::Compact => 1,
+    };
+
+    MsgRenderKey {
+        msg_id_hash,
+        rev_hash: rev_h.finish(),
+        env_sig,
+        width: width.min(u16::MAX as usize) as u16,
+        density: density_byte,
+        flags,
+    }
+}
+
+fn collect_msg_inline_images(msg: &MessageItem) -> SmallVec<[(String, AttachmentInfo); 1]> {
+    let mut out = SmallVec::new();
+    if msg.deleted {
+        return out;
+    }
+    let eff = crate::parser::effective_attachments(msg);
+    for att in eff.iter() {
+        if img_preview::is_image_mime_or_name(&att.content_type, att.name.as_deref()) {
+            out.push((msg.msg_id.clone(), att.clone()));
+        }
+    }
+    out
+}
+
+#[derive(Clone)]
+enum StreamSegment {
+    Static(RenderedLine),
+    Message {
+        msg_index: usize,
+        lines: Arc<[RenderedLine]>,
+    },
+}
+
 #[derive(Clone)]
 struct ChatStream {
     signature: ChatLinesSignature,
-    lines: Arc<Vec<RenderedLine>>,
+    segments: Arc<[StreamSegment]>,
+    /// Cumulative line counts per segment: `prefix_sums[i]` = total lines in `segments[0..=i]`.
+    prefix_sums: Arc<[usize]>,
     ranges: Arc<[(usize, usize)]>,
     inline_images: Arc<[(usize, String, AttachmentInfo)]>,
 }
 
-fn collect_inline_image_attachments(
-    messages: &[MessageItem],
-    start_index: usize,
-    out: &mut Vec<(usize, String, AttachmentInfo)>,
-) {
-    for (msg_idx, msg) in messages.iter().enumerate().skip(start_index) {
-        if msg.deleted {
-            continue;
+impl ChatStream {
+    #[inline]
+    fn total_lines(&self) -> usize {
+        self.prefix_sums.last().copied().unwrap_or(0)
+    }
+
+    /// Slices only the visible viewport `offset..(offset + height)` in O(log S) via
+    /// binary search (`partition_point`) over `prefix_sums` without cloning a flat `Vec`.
+    fn for_each_visible_line(
+        &self,
+        offset: usize,
+        height: usize,
+        mut f: impl FnMut(usize, &RenderedLine, Option<usize>),
+    ) {
+        let total = self.total_lines();
+        let end = offset.saturating_add(height).min(total);
+        if offset >= end {
+            return;
         }
-        let eff = crate::parser::effective_attachments(msg);
-        for att in eff.iter() {
-            if img_preview::is_image_mime_or_name(&att.content_type, att.name.as_deref()) {
-                out.push((msg_idx, msg.msg_id.clone(), att.clone()));
+        let mut seg_idx = self.prefix_sums.partition_point(|&cum| cum <= offset);
+        let mut global_idx = offset;
+        while global_idx < end && seg_idx < self.segments.len() {
+            let seg_start = if seg_idx == 0 {
+                0
+            } else {
+                self.prefix_sums[seg_idx - 1]
+            };
+            let local_start = global_idx.saturating_sub(seg_start);
+            match &self.segments[seg_idx] {
+                StreamSegment::Static(line) => {
+                    if local_start == 0 {
+                        f(global_idx, line, None);
+                        global_idx += 1;
+                    }
+                }
+                StreamSegment::Message { msg_index, lines } => {
+                    let take = (end - global_idx).min(lines.len().saturating_sub(local_start));
+                    for line in &lines[local_start..local_start + take] {
+                        f(global_idx, line, Some(*msg_index));
+                        global_idx += 1;
+                    }
+                }
+            }
+            seg_idx += 1;
+        }
+    }
+
+    #[cfg(test)]
+    fn flatten_lines(&self) -> Vec<RenderedLine> {
+        let mut out = Vec::with_capacity(self.total_lines());
+        for seg in self.segments.iter() {
+            match seg {
+                StreamSegment::Static(line) => out.push(line.clone()),
+                StreamSegment::Message { msg_index, lines } => {
+                    for line in lines.iter() {
+                        let mut remapped = line.clone();
+                        remapped.target = remapped
+                            .target
+                            .map(|t| remap_hit_target_msg_index(t, *msg_index));
+                        for (_, _, t) in &mut remapped.inline_targets {
+                            *t = remap_hit_target_msg_index(*t, *msg_index);
+                        }
+                        out.push(remapped);
+                    }
+                }
             }
         }
+        out
     }
 }
 
 thread_local! {
     static CHAT_LINES_CACHE: RefCell<Option<ChatStream>> = const { RefCell::new(None) };
+    static MSG_RENDER_CACHE: RefCell<MsgRenderCache> = RefCell::new(MsgRenderCache::new());
     #[cfg(test)]
     static RENDERED_MESSAGE_BODIES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
@@ -808,7 +1238,7 @@ pub fn build_lines(app: &AppState, ui: &UiState, width: usize) -> Vec<RenderedLi
 }
 
 fn build_stream_cached(app: &mut AppState, ui: &UiState, width: usize) -> ChatStream {
-    let tail_message_updated = std::mem::take(&mut app.tail_message_updated);
+    let _ = std::mem::take(&mut app.tail_message_updated);
     let hyperlinks = hyperlinks_enabled();
     let width = width.max(12);
     let mut view = ChatRender::from_app(app, ui);
@@ -852,33 +1282,39 @@ fn build_stream_cached(app: &mut AppState, ui: &UiState, width: usize) -> ChatSt
 
     let thumb_cols = width.saturating_sub(4).clamp(24, 72) as u16;
     let thumb_rows = 16u16;
+    let thumb_dims = (thumb_cols, thumb_rows);
+    let thumbs = if ui.inline_images {
+        Some(&app.image_cache)
+    } else {
+        None
+    };
+    let bg_rgb = AppState::inline_image_bg(&ui.theme);
+    let env_sig = compute_env_sig(
+        &ui.theme,
+        &app.my_user_id,
+        my_display_name,
+        ui.inline_images,
+        thumb_dims,
+        ui.graphics_caps.cell_px,
+    );
 
-    let mut out = Vec::new();
-    let mut ranges = Vec::with_capacity(view.messages.len());
+    let msg_count = view.messages.len();
+    let mut segments: Vec<StreamSegment> = Vec::with_capacity(msg_count * 2 + 2);
+    let mut prefix_sums: Vec<usize> = Vec::with_capacity(msg_count * 2 + 2);
+    let mut ranges: Vec<(usize, usize)> = Vec::with_capacity(msg_count);
     let mut inline_images: Vec<(usize, String, AttachmentInfo)> = Vec::new();
-    if let Some(cached) = previous.filter(|cached| {
-        tail_message_updated
-            && cached.signature.prefix == signature.prefix
-            && cached.ranges.len() > 1
-    }) {
-        if let Ok(lines) = Arc::try_unwrap(cached.lines) {
-            let prefix_len = cached.ranges.len() - 1;
-            ranges.extend_from_slice(&cached.ranges[..prefix_len]);
-            inline_images.extend(
-                cached
-                    .inline_images
-                    .iter()
-                    .filter(|(idx, _, _)| *idx < prefix_len)
-                    .cloned(),
-            );
-            out = lines;
-            // The date divider and spacing belong to the following message.
-            out.truncate(ranges[ranges.len() - 1].1);
-        }
-    }
-    let start_index = ranges.len();
-    collect_inline_image_attachments(view.messages, start_index, &mut inline_images);
-    if ranges.is_empty() && app.active_conv_key.is_some() {
+    let mut cum_lines = 0usize;
+
+    let push_static = |line: RenderedLine,
+                       segments: &mut Vec<StreamSegment>,
+                       prefix_sums: &mut Vec<usize>,
+                       cum_lines: &mut usize| {
+        segments.push(StreamSegment::Static(line));
+        *cum_lines += 1;
+        prefix_sums.push(*cum_lines);
+    };
+
+    if app.active_conv_key.is_some() {
         if let Some(banner) = build_history_banner_line(
             app.loading_older,
             app.oldest_reached,
@@ -887,37 +1323,159 @@ fn build_stream_cached(app: &mut AppState, ui: &UiState, width: usize) -> ChatSt
             &ui.theme,
             width,
         ) {
-            out.push(banner);
+            push_static(banner, &mut segments, &mut prefix_sums, &mut cum_lines);
         }
     }
 
-    let thumbs = if ui.inline_images {
-        Some(&app.image_cache)
-    } else {
-        None
-    };
+    let first_unread = find_first_unread(view.messages, active_unread_ts);
+    let mut last_date_key: Option<String> = None;
 
-    let ranges = build_chat_body_lines(
-        &mut out,
-        &view,
-        ui.density,
-        active_unread_ts,
-        &app.my_user_id,
-        my_display_name,
-        Some(&app.presences),
-        app.my_presence.as_ref(),
-        &ui.theme,
-        width,
-        thumbs,
-        (thumb_cols, thumb_rows),
-        ui.graphics_caps.cell_px,
-        ui.show_hrefs,
-        ranges,
-    );
+    MSG_RENDER_CACHE.with_borrow_mut(|msg_cache| {
+        let frame = msg_cache.bump_frame();
+        for (msg_index, msg) in view.messages.iter().enumerate() {
+            let mut just_emitted_divider = false;
+            let date_key = format_date_key(&msg.created_at);
+            if last_date_key.as_deref() != Some(date_key.as_str()) {
+                if ui.density == DensityMode::Cozy && msg_index > 0 {
+                    push_static(
+                        RenderedLine::plain(Line::raw("")),
+                        &mut segments,
+                        &mut prefix_sums,
+                        &mut cum_lines,
+                    );
+                }
+                let date_label = format_date(&msg.created_at);
+                push_static(
+                    RenderedLine::plain(Line::from(Span::styled(
+                        format!("── {date_label} ──"),
+                        Style::default()
+                            .fg(ui.theme.date_separator)
+                            .add_modifier(Modifier::BOLD),
+                    ))),
+                    &mut segments,
+                    &mut prefix_sums,
+                    &mut cum_lines,
+                );
+                last_date_key = Some(date_key);
+                just_emitted_divider = true;
+            }
+
+            let is_first_after_unread = if let Some((unread_idx, unread_count)) = first_unread {
+                if msg_index == unread_idx {
+                    let rule_label = if unread_count == 1 {
+                        "─── 1 unread message ───".to_string()
+                    } else {
+                        format!("─── {unread_count} unread messages ───")
+                    };
+                    let rule_w = UnicodeWidthStr::width(rule_label.as_str());
+                    let left_pad = width.saturating_sub(rule_w) / 2;
+                    let centered = format!("{}{}", " ".repeat(left_pad), rule_label);
+                    push_static(
+                        RenderedLine::plain(Line::from(Span::styled(
+                            truncate(&centered, width),
+                            Style::default()
+                                .fg(ui.theme.unread_divider)
+                                .add_modifier(Modifier::BOLD),
+                        ))),
+                        &mut segments,
+                        &mut prefix_sums,
+                        &mut cum_lines,
+                    );
+                    just_emitted_divider = true;
+                    true
+                } else {
+                    false
+                }
+            } else {
+                false
+            };
+
+            let is_grouped = msg_index > 0
+                && messages_groupable(&view.messages[msg_index - 1], msg, is_first_after_unread);
+
+            if ui.density == DensityMode::Cozy
+                && !is_grouped
+                && !just_emitted_divider
+                && msg_index > 0
+            {
+                push_static(
+                    RenderedLine::plain(Line::raw("")),
+                    &mut segments,
+                    &mut prefix_sums,
+                    &mut cum_lines,
+                );
+            }
+
+            let author_presence =
+                resolve_author_presence_str(msg, Some(&app.presences), app.my_presence.as_ref());
+            let key = compute_msg_render_key(
+                msg,
+                env_sig,
+                width,
+                ui.density,
+                ui.show_hrefs,
+                ui.inline_images,
+                view.is_channel,
+                is_grouped,
+                author_presence,
+                thumbs,
+                thumb_dims,
+                ui.graphics_caps.cell_px,
+                bg_rgb,
+            );
+
+            let rendered = if let Some(hit) = msg_cache.get(&key, frame) {
+                hit
+            } else {
+                let mut msg_lines = Vec::new();
+                let ctx = MessageRenderCtx {
+                    scope: MessageScope::Chat,
+                    is_channel: view.is_channel,
+                    density: ui.density,
+                    is_grouped,
+                    selected: false,
+                    theme: &ui.theme,
+                    width,
+                    my_user_id: &app.my_user_id,
+                    my_display_name,
+                    presences: Some(&app.presences),
+                    my_presence: app.my_presence.as_ref(),
+                    image_cache: thumbs,
+                    thumb_dims,
+                    cell_px: ui.graphics_caps.cell_px,
+                    show_hrefs: ui.show_hrefs,
+                };
+                // Render with canonical msg_index = 0; viewport pass remaps HitTargets to `msg_index`.
+                render_message_item_with_ctx(&mut msg_lines, msg, 0, &ctx);
+                let built = RenderedMsg {
+                    lines: Arc::from(msg_lines),
+                    inline_images: collect_msg_inline_images(msg),
+                };
+                msg_cache.insert(key, frame, built.clone());
+                built
+            };
+
+            for (msg_id, att) in &rendered.inline_images {
+                inline_images.push((msg_index, msg_id.clone(), att.clone()));
+            }
+            let start_line = cum_lines;
+            let len = rendered.lines.len();
+            if len > 0 {
+                cum_lines += len;
+                segments.push(StreamSegment::Message {
+                    msg_index,
+                    lines: rendered.lines,
+                });
+                prefix_sums.push(cum_lines);
+            }
+            ranges.push((start_line, cum_lines));
+        }
+    });
 
     let cached = ChatStream {
         signature,
-        lines: Arc::new(out),
+        segments: Arc::from(segments),
+        prefix_sums: Arc::from(prefix_sums),
         ranges: Arc::from(ranges),
         inline_images: Arc::from(inline_images),
     };
@@ -1354,7 +1912,7 @@ fn render_message_cozy(
     // Reaction badges row(s) (`    [👍 2] [❤️ 1]`) — flow-wrapped across lines
     if !msg.reactions.is_empty() {
         let mut spans = vec![Span::raw("    ")];
-        let mut inline_targets = Vec::new();
+        let mut inline_targets: SmallVec<[(u16, u16, HitTarget); 2]> = SmallVec::new();
         let mut col = 4u16;
         for (r_idx, r) in msg.reactions.iter().enumerate() {
             let emoji = reaction_emoji(&r.reaction_type);
@@ -1423,7 +1981,7 @@ fn render_message_cozy(
                 ),
             ]),
             Some(target),
-            vec![(4, label_w, HitTarget::OpenThread { msg_index })],
+            smallvec![(4, label_w, HitTarget::OpenThread { msg_index })],
         ));
     }
 }
@@ -1561,10 +2119,14 @@ fn render_message_compact(
         }
 
         // Compact suffix: `[👍2] [❤️1] · ↳ 4` (flow-wrapped so `↳ N` never disappears)
-        type SuffixRow = (Vec<Span<'static>>, Vec<(u16, u16, HitTarget)>, u16);
+        type SuffixRow = (
+            Vec<Span<'static>>,
+            SmallVec<[(u16, u16, HitTarget); 2]>,
+            u16,
+        );
         let mut suffix_rows: Vec<SuffixRow> = Vec::new();
         let mut cur_spans: Vec<Span<'static>> = Vec::new();
-        let mut cur_targets: Vec<(u16, u16, HitTarget)> = Vec::new();
+        let mut cur_targets: SmallVec<[(u16, u16, HitTarget); 2]> = SmallVec::new();
         let mut scol = 0u16;
 
         for (r_idx, r) in msg.reactions.iter().enumerate() {
@@ -1799,7 +2361,7 @@ fn render_message_body_and_attachments(
                 out.push(RenderedLine::with_inline(
                     Line::from(spans),
                     Some(bctx.target),
-                    vec![(
+                    smallvec![(
                         bctx.indent_col,
                         chip_w,
                         HitTarget::Attachment {
@@ -1846,7 +2408,7 @@ fn render_message_body_and_attachments(
                 out.push(RenderedLine::with_inline(
                     Line::from(spans),
                     Some(bctx.target),
-                    vec![(
+                    smallvec![(
                         bctx.indent_col,
                         chip_w,
                         HitTarget::Attachment {
@@ -1944,7 +2506,7 @@ fn render_message_body_and_attachments(
         out.push(RenderedLine::with_inline(
             Line::from(spans),
             Some(bctx.target),
-            vec![(
+            smallvec![(
                 bctx.indent_col,
                 chip_w,
                 HitTarget::Attachment {
@@ -3221,24 +3783,179 @@ mod tests {
                     }
                 )));
                 let fast_stream = CHAT_LINES_CACHE.take().unwrap();
+                MSG_RENDER_CACHE.with_borrow_mut(MsgRenderCache::clear);
                 RENDERED_MESSAGE_BODIES.set(0);
                 assert_eq!(fast, snapshot(&mut app, &mut ui));
                 assert_eq!(RENDERED_MESSAGE_BODIES.get(), 1580);
                 CHAT_LINES_CACHE.with_borrow(|cache| {
                     let full = cache.as_ref().unwrap();
                     assert_eq!(fast_stream.ranges, full.ranges);
-                    assert_eq!(fast_stream.lines, full.lines);
+                    assert_eq!(fast_stream.flatten_lines(), full.flatten_lines());
                 });
             }
         }
 
-        let old_lines =
-            CHAT_LINES_CACHE.with_borrow(|cache| Arc::downgrade(&cache.as_ref().unwrap().lines));
+        let old_segments =
+            CHAT_LINES_CACHE.with_borrow(|cache| Arc::downgrade(&cache.as_ref().unwrap().segments));
         app.active_conv_key = Some("chat:other".into());
         app.messages.truncate(1);
         snapshot(&mut app, &mut ui);
-        assert!(old_lines.upgrade().is_none());
+        assert!(old_segments.upgrade().is_none());
         app.sync_ctrl.request(crate::sync::SyncCommand::Shutdown);
+    }
+
+    #[tokio::test]
+    async fn middle_edit_reaction_hover_and_search_use_incremental_msg_cache() {
+        use crate::ui::app::tests::make_test_app;
+        use ratatui::{backend::TestBackend, Terminal};
+
+        CHAT_LINES_CACHE.take();
+        MSG_RENDER_CACHE.with_borrow_mut(MsgRenderCache::clear);
+
+        let (mut app, mut ui) = make_test_app();
+        let conv = "chat:incremental-500";
+        app.set_active_conv_key(Some(conv.into()));
+        app.messages = (0..500)
+            .map(|i| {
+                let mut msg = sample_msg(&format!("msg-{i:04}"), None, 0);
+                msg.conv_key = conv.into();
+                msg.msg_key = MessageItem::make_msg_key(conv, &msg.msg_id);
+                msg.body_html = format!("<p>Incremental message row {i}</p>");
+                msg.body_plain = format!("Incremental message row {i}");
+                msg
+            })
+            .collect();
+        ui.inline_images = false;
+        ui.chat_scroll.selected_idx = Some(250);
+        ui.pending_reveal_selection = true;
+
+        let render_once = |app: &mut AppState, ui: &mut UiState| {
+            let area = Rect::new(0, 0, 80, 24);
+            let mut terminal = Terminal::new(TestBackend::new(area.width, area.height)).unwrap();
+            let mut hitmap = HitMap::new();
+            terminal
+                .draw(|frame| draw(frame, area, app, ui, &mut hitmap))
+                .unwrap();
+            let hits: Vec<_> = hitmap.regions().copied().collect();
+            (terminal.backend().buffer().clone(), hits)
+        };
+
+        // Cold initial render renders all 500 message bodies.
+        RENDERED_MESSAGE_BODIES.set(0);
+        let _ = render_once(&mut app, &mut ui);
+        assert_eq!(RENDERED_MESSAGE_BODIES.get(), 500);
+
+        // Editing 1 middle message re-renders ONLY that 1 message body.
+        app.messages[250].body_html = "<p>Edited middle row 250</p>".into();
+        app.messages[250].body_plain = "Edited middle row 250".into();
+        app.messages[250].last_modified_at = Some("2026-11-15T06:05:00Z".into());
+        app.bump_messages_gen();
+        RENDERED_MESSAGE_BODIES.set(0);
+        let edited_view = render_once(&mut app, &mut ui);
+        assert_eq!(RENDERED_MESSAGE_BODIES.get(), 1);
+
+        // Reacting to 1 middle message re-renders ONLY that 1 message body.
+        app.messages[250].reactions[0].count += 1;
+        app.bump_messages_gen();
+        RENDERED_MESSAGE_BODIES.set(0);
+        let reacted_view = render_once(&mut app, &mut ui);
+        assert_eq!(RENDERED_MESSAGE_BODIES.get(), 1);
+        assert_ne!(edited_view.0, reacted_view.0);
+
+        // Mouse hovering, typing a search query, changing selection, and scrolling
+        // invalidate 0 cached message bodies.
+        RENDERED_MESSAGE_BODIES.set(0);
+        ui.hover.set_coords(24, 10);
+        let _ = render_once(&mut app, &mut ui);
+        app.search_query = "middle row 250".into();
+        let _ = render_once(&mut app, &mut ui);
+        ui.chat_scroll.selected_idx = Some(251);
+        let _ = render_once(&mut app, &mut ui);
+        ui.chat_scroll.scroll_up(15);
+        let _ = render_once(&mut app, &mut ui);
+        assert_eq!(RENDERED_MESSAGE_BODIES.get(), 0);
+
+        // Verify incremental cached render matches a completely cold render bit-for-bit.
+        let incremental_snap = render_once(&mut app, &mut ui);
+        CHAT_LINES_CACHE.take();
+        MSG_RENDER_CACHE.with_borrow_mut(MsgRenderCache::clear);
+        RENDERED_MESSAGE_BODIES.set(0);
+        let cold_snap = render_once(&mut app, &mut ui);
+        assert_eq!(RENDERED_MESSAGE_BODIES.get(), 500);
+        assert_eq!(incremental_snap, cold_snap);
+
+        // Prepending 10 older messages re-renders ONLY the 10 new messages (500 cached hits),
+        // and remaps HitTarget msg_index accurately on visible lines.
+        let mut prepended: Vec<MessageItem> = (0..10)
+            .map(|i| {
+                let mut msg = sample_msg(&format!("older-{i:04}"), None, 0);
+                msg.conv_key = conv.into();
+                msg.msg_key = MessageItem::make_msg_key(conv, &msg.msg_id);
+                msg.created_at = "2026-11-14T06:00:00Z".into();
+                msg.body_html = format!("<p>Older row {i}</p>");
+                msg.body_plain = format!("Older row {i}");
+                msg
+            })
+            .collect();
+        prepended.append(&mut app.messages);
+        app.messages = prepended;
+        app.bump_messages_gen();
+        ui.chat_scroll.bottom();
+        ui.chat_scroll.selected_idx = Some(509);
+        RENDERED_MESSAGE_BODIES.set(0);
+        let after_prepend = render_once(&mut app, &mut ui);
+        // 10 prepended messages + msg-0000's date/grouping unchanged -> 10 bodies rendered.
+        assert_eq!(RENDERED_MESSAGE_BODIES.get(), 10);
+        assert!(after_prepend.1.iter().any(|(_, hit)| matches!(
+            hit,
+            HitTarget::Message {
+                scope: MessageScope::Chat,
+                msg_index: 509,
+            }
+        )));
+        app.sync_ctrl.request(crate::sync::SyncCommand::Shutdown);
+    }
+
+    #[test]
+    fn msg_render_cache_evicts_half_when_exceeding_2048_entries() {
+        let mut cache = MsgRenderCache::new();
+        let make_key = |i: u64| MsgRenderKey {
+            msg_id_hash: i,
+            rev_hash: i,
+            env_sig: 1,
+            width: 80,
+            density: 0,
+            flags: 0,
+        };
+        let empty_val = RenderedMsg {
+            lines: Arc::from([]),
+            inline_images: SmallVec::new(),
+        };
+
+        for i in 0..(MSG_RENDER_CACHE_MAX as u64) {
+            let frame = cache.bump_frame();
+            cache.insert(make_key(i), frame, empty_val.clone());
+        }
+        assert_eq!(cache.entries.len(), MSG_RENDER_CACHE_MAX);
+
+        // Touch the very first key so it becomes the most recently used.
+        let touch_frame = cache.bump_frame();
+        assert!(cache.get(&make_key(0), touch_frame).is_some());
+
+        // Inserting one more key triggers LRU half-eviction to 1024 entries.
+        let overflow_frame = cache.bump_frame();
+        cache.insert(
+            make_key(MSG_RENDER_CACHE_MAX as u64),
+            overflow_frame,
+            empty_val,
+        );
+        assert_eq!(cache.entries.len(), MSG_RENDER_CACHE_MAX / 2);
+        // Key 0 (recently touched) and newest key survive; oldest untouched key 1 is evicted.
+        assert!(cache.entries.contains_key(&make_key(0)));
+        assert!(cache
+            .entries
+            .contains_key(&make_key(MSG_RENDER_CACHE_MAX as u64)));
+        assert!(!cache.entries.contains_key(&make_key(1)));
     }
 
     #[test]

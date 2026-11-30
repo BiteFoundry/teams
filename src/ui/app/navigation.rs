@@ -237,7 +237,7 @@ impl AppState {
             None
         };
 
-        self.active_conv_key = Some(new_key.clone());
+        self.set_active_conv_key(Some(new_key.clone()));
         self.active_target = Some(target.clone());
         self.tail_message_updated = false;
         self.active_thread = None;

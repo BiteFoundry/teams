@@ -84,6 +84,11 @@ jobs:
         with:
           tool: cargo-zigbuild
 
+      - name: Install cargo-auditable
+        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2
+        with:
+          tool: cargo-auditable
+
       - name: Cache Rust build # zizmor: ignore[cache-poisoning] - tag-only release build
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
@@ -91,7 +96,7 @@ jobs:
 
       - name: Build release binary (Linux GLIBC 2.28 via cargo-zigbuild)
         if: matrix.os == 'ubuntu-latest'
-        run: cargo zigbuild --release --target "${MATRIX_TARGET}.2.28"
+        run: cargo auditable zigbuild --release --target "${MATRIX_TARGET}.2.28"
 
       - name: Verify Linux GLIBC <= 2.28 compatibility
         if: matrix.os == 'ubuntu-latest'
@@ -108,7 +113,7 @@ jobs:
       - name: Build release binary
         if: matrix.os != 'ubuntu-latest'
         shell: bash
-        run: cargo build --release --target "$MATRIX_TARGET"
+        run: cargo auditable build --release --target "$MATRIX_TARGET"
 
       - name: Stage binary into npm package
         shell: bash
@@ -251,6 +256,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write # create GitHub Release and upload binaries
+      id-token: write # GitHub build provenance OIDC
+      attestations: write # publish artifact provenance attestations
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -268,6 +275,15 @@ jobs:
           set -euo pipefail
           cd release-assets
           sha256sum -- * > SHA256SUMS.txt
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            release-assets/*.tar.gz
+            release-assets/*.zip
+            release-assets/teams.exe
+            release-assets/SHA256SUMS.txt
 
       - name: Prepare release notes body
         shell: bash
