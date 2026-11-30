@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use bitefoundry_tui_chrome::cache::SegmentedLineStreamBuilder;
 use chrono::DateTime;
 use ratatui::{
     style::{Modifier, Style},
@@ -24,8 +25,7 @@ use crate::{
 use super::{
     cache::{
         collect_msg_inline_images, compute_chat_lines_sig, compute_env_sig, compute_msg_render_key,
-        resolve_author_presence_str, ChatStream, RenderedMsg, StreamSegment, CHAT_LINES_CACHE,
-        MSG_RENDER_CACHE,
+        resolve_author_presence_str, ChatStream, RenderedMsg, CHAT_LINES_CACHE, MSG_RENDER_CACHE,
     },
     message::{render_message_item_with_ctx, MessageRenderCtx},
     render::build_history_banner_line,
@@ -104,20 +104,10 @@ pub(super) fn build_stream_cached(app: &mut AppState, ui: &UiState, width: usize
     );
 
     let msg_count = view.messages.len();
-    let mut segments: Vec<StreamSegment> = Vec::with_capacity(msg_count * 2 + 2);
-    let mut prefix_sums: Vec<usize> = Vec::with_capacity(msg_count * 2 + 2);
+    let mut stream_builder: SegmentedLineStreamBuilder<RenderedLine, Option<usize>> =
+        SegmentedLineStreamBuilder::with_capacity(msg_count * 2 + 2);
     let mut ranges: Vec<(usize, usize)> = Vec::with_capacity(msg_count);
     let mut inline_images: Vec<(usize, String, AttachmentInfo)> = Vec::new();
-    let mut cum_lines = 0usize;
-
-    let push_static = |line: RenderedLine,
-                       segments: &mut Vec<StreamSegment>,
-                       prefix_sums: &mut Vec<usize>,
-                       cum_lines: &mut usize| {
-        segments.push(StreamSegment::Static(line));
-        *cum_lines += 1;
-        prefix_sums.push(*cum_lines);
-    };
 
     if app.active_conv_key.is_some() {
         if let Some(banner) = build_history_banner_line(
@@ -128,7 +118,7 @@ pub(super) fn build_stream_cached(app: &mut AppState, ui: &UiState, width: usize
             &ui.theme,
             width,
         ) {
-            push_static(banner, &mut segments, &mut prefix_sums, &mut cum_lines);
+            stream_builder.push_line(None, banner);
         }
     }
 
@@ -142,24 +132,17 @@ pub(super) fn build_stream_cached(app: &mut AppState, ui: &UiState, width: usize
             let date_key = format_date_key(&msg.created_at);
             if last_date_key.as_deref() != Some(date_key.as_str()) {
                 if ui.density == DensityMode::Cozy && msg_index > 0 {
-                    push_static(
-                        RenderedLine::plain(Line::raw("")),
-                        &mut segments,
-                        &mut prefix_sums,
-                        &mut cum_lines,
-                    );
+                    stream_builder.push_line(None, RenderedLine::plain(Line::raw("")));
                 }
                 let date_label = format_date(&msg.created_at);
-                push_static(
+                stream_builder.push_line(
+                    None,
                     RenderedLine::plain(Line::from(Span::styled(
                         format!("── {date_label} ──"),
                         Style::default()
                             .fg(ui.theme.date_separator)
                             .add_modifier(Modifier::BOLD),
                     ))),
-                    &mut segments,
-                    &mut prefix_sums,
-                    &mut cum_lines,
                 );
                 last_date_key = Some(date_key);
                 just_emitted_divider = true;
@@ -175,16 +158,14 @@ pub(super) fn build_stream_cached(app: &mut AppState, ui: &UiState, width: usize
                     let rule_w = UnicodeWidthStr::width(rule_label.as_str());
                     let left_pad = width.saturating_sub(rule_w) / 2;
                     let centered = format!("{}{}", " ".repeat(left_pad), rule_label);
-                    push_static(
+                    stream_builder.push_line(
+                        None,
                         RenderedLine::plain(Line::from(Span::styled(
                             truncate(&centered, width),
                             Style::default()
                                 .fg(ui.theme.unread_divider)
                                 .add_modifier(Modifier::BOLD),
                         ))),
-                        &mut segments,
-                        &mut prefix_sums,
-                        &mut cum_lines,
                     );
                     just_emitted_divider = true;
                     true
@@ -203,12 +184,7 @@ pub(super) fn build_stream_cached(app: &mut AppState, ui: &UiState, width: usize
                 && !just_emitted_divider
                 && msg_index > 0
             {
-                push_static(
-                    RenderedLine::plain(Line::raw("")),
-                    &mut segments,
-                    &mut prefix_sums,
-                    &mut cum_lines,
-                );
+                stream_builder.push_line(None, RenderedLine::plain(Line::raw("")));
             }
 
             let author_presence =
@@ -263,24 +239,15 @@ pub(super) fn build_stream_cached(app: &mut AppState, ui: &UiState, width: usize
             for (msg_id, att) in &rendered.inline_images {
                 inline_images.push((msg_index, msg_id.clone(), att.clone()));
             }
-            let start_line = cum_lines;
-            let len = rendered.lines.len();
-            if len > 0 {
-                cum_lines += len;
-                segments.push(StreamSegment::Message {
-                    msg_index,
-                    lines: rendered.lines,
-                });
-                prefix_sums.push(cum_lines);
-            }
-            ranges.push((start_line, cum_lines));
+            let start_line = stream_builder.total_lines();
+            let end_line = stream_builder.push_segment(Some(msg_index), rendered.lines);
+            ranges.push((start_line, end_line));
         }
     });
 
     let cached = ChatStream {
         signature,
-        segments: Arc::from(segments),
-        prefix_sums: Arc::from(prefix_sums),
+        stream: stream_builder.build(),
         ranges: Arc::from(ranges),
         inline_images: Arc::from(inline_images),
     };

@@ -1,7 +1,7 @@
 //! Mouse hit-testing, click/double-click routing, drag selection, pane divider resize,
 //! scrollbar click/drag, hover tracking, wheel scrolling, attachment clicks, and context menus.
 
-use bitefoundry_tui_mouse::{extract_selection_text, ScrollbarAction};
+use bitefoundry_tui_mouse::extract_selection_text;
 use ratatui::layout::Position;
 
 use crate::parser::effective_attachments;
@@ -488,24 +488,8 @@ fn handle_scrollbar_click(
     app: &AppState,
     ui: &mut UiState,
 ) {
-    match geom.click_action(row) {
-        ScrollbarAction::ThumbGrab { grab_offset } => {
-            ui.scrollbar_drag.start(id, geom, grab_offset);
-        }
-        ScrollbarAction::PageUp => {
-            let next = geom.scroll_offset.saturating_sub(geom.page_step());
-            apply_scrollbar_offset(id, next, app, ui);
-        }
-        ScrollbarAction::PageDown => {
-            let next = geom
-                .scroll_offset
-                .saturating_add(geom.page_step())
-                .min(geom.max_scroll());
-            apply_scrollbar_offset(id, next, app, ui);
-        }
-        ScrollbarAction::JumpTo(offset) => {
-            apply_scrollbar_offset(id, offset, app, ui);
-        }
+    if let Some(offset) = ui.scrollbar_drag.handle_click(id, geom, row) {
+        apply_scrollbar_offset(id, offset, app, ui);
     }
 }
 

@@ -1,4 +1,4 @@
-use super::composer::{encode_base64, format_osc52_sequence, save_pasted_png_in_dir};
+use super::composer::{format_osc52_sequence, save_pasted_png_in_dir};
 use super::messages::open_url_decision;
 use super::*;
 use crate::models::ConversationTarget;
@@ -53,16 +53,11 @@ fn open_url_sink_allows_only_http_https_and_mailto() {
 }
 
 #[test]
-fn encode_base64_matches_rfc4648_vectors() {
-    assert_eq!(encode_base64(b""), "");
-    assert_eq!(encode_base64(b"f"), "Zg==");
-    assert_eq!(encode_base64(b"fo"), "Zm8=");
-    assert_eq!(encode_base64(b"foo"), "Zm9v");
-    assert_eq!(encode_base64(b"hello world"), "aGVsbG8gd29ybGQ=");
-}
-
-#[test]
 fn format_osc52_sequence_plain_and_tmux() {
+    assert_eq!(format_osc52_sequence("", false), "\x1b]52;c;\x07");
+    assert_eq!(format_osc52_sequence("f", false), "\x1b]52;c;Zg==\x07");
+    assert_eq!(format_osc52_sequence("fo", false), "\x1b]52;c;Zm8=\x07");
+    assert_eq!(format_osc52_sequence("foo", false), "\x1b]52;c;Zm9v\x07");
     assert_eq!(
         format_osc52_sequence("hello", false),
         "\x1b]52;c;aGVsbG8=\x07"
@@ -932,15 +927,9 @@ async fn html_preview_entry_points_onclick_raw_toggle_and_native_axum_serving() 
         Overlay::HtmlPreview(preview) => {
             assert!(preview.session.js_active);
             let theme = HtmlPreviewOverlay::html_theme(&ui.theme);
-            let ctrl = preview
-                .session
-                .render(preview.last_content_area.width, &theme, false)
-                .controls[0]
-                .clone();
-            (
-                preview.last_content_area.x + ctrl.col_start + 1,
-                preview.last_content_area.y + (ctrl.line as u16),
-            )
+            let area = preview.last_layout.viewport;
+            let ctrl = preview.session.render(area.width, &theme, false).controls[0].clone();
+            (area.x + ctrl.col_start + 1, area.y + (ctrl.line as u16))
         }
         _ => unreachable!(),
     };
@@ -1254,28 +1243,38 @@ async fn overlay_item_click_activates_list_overlays_and_file_picker_guards_files
 
     let picker =
         super::super::overlays::file_picker::FilePickerOverlay::open_dir(tmp.path().to_path_buf());
+    let dir_idx = picker
+        .entries
+        .iter()
+        .position(|e| e.name == "alpha_dir")
+        .expect("alpha_dir entry");
+    let file_idx = picker
+        .entries
+        .iter()
+        .position(|e| e.name == "notes.txt")
+        .expect("notes.txt entry");
     ui.push_overlay(Overlay::FilePicker(picker));
     ui.hitmap.clear();
     ui.hitmap
-        .add_line(5, 5, 30, HitTarget::OverlayItem { index: 0 }); // alpha_dir
+        .add_line(5, 5, 30, HitTarget::OverlayItem { index: dir_idx }); // alpha_dir
     ui.hitmap
-        .add_line(5, 6, 30, HitTarget::OverlayItem { index: 1 }); // notes.txt
+        .add_line(5, 6, 30, HitTarget::OverlayItem { index: file_idx }); // notes.txt
 
-    // First click on file (index 1): selects only, does NOT close/send.
+    // First click on file: selects only, does NOT close/send.
     dispatch(Action::Click { column: 10, row: 6 }, &mut app, &mut ui);
     assert!(matches!(
         ui.overlays.last(),
-        Some(Overlay::FilePicker(p)) if p.selected == 1
+        Some(Overlay::FilePicker(p)) if p.selected == file_idx
     ));
 
-    // Second click on same file (index 1): activates & closes FilePicker.
+    // Second click on same file: activates & closes FilePicker.
     dispatch(Action::Click { column: 10, row: 6 }, &mut app, &mut ui);
     assert!(
         ui.overlays.is_empty(),
         "Second click on file must activate FilePicker"
     );
 
-    // Reopen and single-click directory (index 0): enters directory immediately.
+    // Reopen and single-click directory: enters directory immediately.
     let picker2 =
         super::super::overlays::file_picker::FilePickerOverlay::open_dir(tmp.path().to_path_buf());
     ui.push_overlay(Overlay::FilePicker(picker2));

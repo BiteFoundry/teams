@@ -1,11 +1,15 @@
 //! SQLite schema initialization, WAL pragmas, and FTS5 setup.
 
 use anyhow::{Context, Result};
+use bitefoundry_sqlite::{
+    apply_reader_pragmas, apply_writer_pragmas, column_exists, ensure_fts5_table, set_user_version,
+    user_version, FtsTokenizer, SqlitePoolConfig,
+};
 use rusqlite::Connection;
 
-const FIRST_PURE_TEAMS_SCHEMA_VERSION: i32 = 52;
-const SCHEMA_USER_VERSION_UNICODE61: i32 = 58;
-const SCHEMA_USER_VERSION_TRIGRAM: i32 = 59;
+const FIRST_PURE_TEAMS_SCHEMA_VERSION: i64 = 52;
+const SCHEMA_USER_VERSION_UNICODE61: i64 = 58;
+const SCHEMA_USER_VERSION_TRIGRAM: i64 = 59;
 
 /// Normalizes an RFC3339 timestamp to a fixed-width UTC comparison key with 9 fractional digits
 /// (`YYYY-MM-DDTHH:MM:SS.NNNNNNNNNZ`). Empty or non-RFC3339 values are returned trimmed as-is.
@@ -25,35 +29,13 @@ pub fn normalize_timestamp_sort_key(raw: &str) -> String {
 /// Initializes SQLite PRAGMAs, tables, indexes, and FTS5 virtual table.
 /// Returns `true` if `messages_fts` uses the `trigram` tokenizer, `false` if using `unicode61`.
 pub fn init_connection(conn: &Connection, is_memory: bool) -> Result<bool> {
-    conn.set_prepared_statement_cache_capacity(64);
+    apply_writer_pragmas(conn, &SqlitePoolConfig::default())
+        .context("Failed to configure SQLite PRAGMAs")?;
+    let mut prev_user_version: i64 = 0;
     if !is_memory {
-        let _ = conn.execute_batch(
-            "
-            PRAGMA journal_mode = WAL;
-            PRAGMA journal_size_limit = 67108864;
-            ",
-        );
-    }
-    conn.execute_batch(
-        "
-        PRAGMA synchronous = NORMAL;
-        PRAGMA foreign_keys = ON;
-        PRAGMA busy_timeout = 5000;
-        PRAGMA temp_store = MEMORY;
-        PRAGMA cache_size = -8000;
-        ",
-    )
-    .context("Failed to configure SQLite PRAGMAs")?;
-    let mut prev_user_version: i32 = 0;
-    if !is_memory {
-        let _ = conn.execute_batch("PRAGMA mmap_size = 67108864;");
-        let user_version: i32 = conn
-            .query_row("PRAGMA user_version;", [], |row| row.get(0))
-            .unwrap_or(0);
-        prev_user_version = user_version;
-        if user_version == SCHEMA_USER_VERSION_TRIGRAM
-            || user_version == SCHEMA_USER_VERSION_UNICODE61
-        {
+        let ver = user_version(conn).unwrap_or(0);
+        prev_user_version = ver;
+        if ver == SCHEMA_USER_VERSION_TRIGRAM || ver == SCHEMA_USER_VERSION_UNICODE61 {
             let intact: bool = conn
                 .query_row(
                     "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='messages_fts')
@@ -67,10 +49,10 @@ pub fn init_connection(conn: &Connection, is_memory: bool) -> Result<bool> {
                 )
                 .unwrap_or(false);
             if intact {
-                return Ok(user_version == SCHEMA_USER_VERSION_TRIGRAM);
+                return Ok(ver == SCHEMA_USER_VERSION_TRIGRAM);
             }
         }
-        if user_version < FIRST_PURE_TEAMS_SCHEMA_VERSION {
+        if ver < FIRST_PURE_TEAMS_SCHEMA_VERSION {
             conn.execute_batch(
                 "
                 DROP TABLE IF EXISTS mail_fts;
@@ -193,13 +175,7 @@ pub fn init_connection(conn: &Connection, is_memory: bool) -> Result<bool> {
     )
     .context("Failed to create base SQLite schema")?;
 
-    let has_mentions_col: bool = conn
-        .query_row(
-            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('messages') WHERE name = 'has_mentions')",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap_or(false);
+    let has_mentions_col = column_exists(conn, "messages", "has_mentions").unwrap_or(false);
     if !has_mentions_col {
         conn.execute_batch(
             "
@@ -210,13 +186,8 @@ pub fn init_connection(conn: &Connection, is_memory: bool) -> Result<bool> {
         .context("Failed to migrate messages.has_mentions column")?;
     }
 
-    let has_created_at_sort_col: bool = conn
-        .query_row(
-            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('messages') WHERE name = 'created_at_sort')",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap_or(false);
+    let has_created_at_sort_col =
+        column_exists(conn, "messages", "created_at_sort").unwrap_or(false);
     let root_idx_uses_sort: bool = conn
         .query_row(
             "SELECT COALESCE(sql, '') FROM sqlite_master WHERE type = 'index' AND name = 'idx_messages_conv_root_created_id'",
@@ -300,30 +271,21 @@ pub fn init_connection(conn: &Connection, is_memory: bool) -> Result<bool> {
         .context("Failed to ensure created_at_sort indexes")?;
     }
 
-    let messages_trigram = ensure_fts5_table(
+    let tokenizer = ensure_fts5_table(
         conn,
         "messages_fts",
-        "
-        CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(
-            msg_key UNINDEXED,
-            conv_key UNINDEXED,
-            author_name,
-            body_plain,
-            subject,
-            tokenize='trigram'
-        );
-        ",
-        "
-        CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(
-            msg_key UNINDEXED,
-            conv_key UNINDEXED,
-            author_name,
-            body_plain,
-            subject,
-            tokenize='unicode61'
-        );
-        ",
-    )?;
+        &[
+            "msg_key UNINDEXED",
+            "conv_key UNINDEXED",
+            "author_name",
+            "body_plain",
+            "subject",
+        ],
+        None,
+        None,
+    )
+    .context("Failed to create FTS5 virtual table (messages_fts)")?;
+    let messages_trigram = tokenizer == FtsTokenizer::Trigram;
 
     if !is_memory && prev_user_version < SCHEMA_USER_VERSION_UNICODE61 {
         let tx = conn
@@ -349,8 +311,7 @@ pub fn init_connection(conn: &Connection, is_memory: bool) -> Result<bool> {
         } else {
             SCHEMA_USER_VERSION_UNICODE61
         };
-        conn.execute_batch(&format!("PRAGMA user_version = {version};"))
-            .context("Failed to set SQLite user_version")?;
+        set_user_version(conn, version).context("Failed to set SQLite user_version")?;
     }
 
     Ok(messages_trigram)
@@ -358,49 +319,11 @@ pub fn init_connection(conn: &Connection, is_memory: bool) -> Result<bool> {
 
 /// Configures a read-only WAL reader connection for concurrent UI reads.
 pub fn init_reader_connection(conn: &Connection) -> Result<()> {
-    conn.set_prepared_statement_cache_capacity(64);
-    conn.execute_batch(
-        "
-        PRAGMA query_only = ON;
-        PRAGMA busy_timeout = 5000;
-        PRAGMA temp_store = MEMORY;
-        PRAGMA cache_size = -4000;
-        ",
-    )
-    .context("Failed to configure SQLite reader PRAGMAs")?;
-    let _ = conn.execute_batch("PRAGMA mmap_size = 67108864;");
-    Ok(())
-}
-
-/// Releases unused SQLite page-cache memory back to the OS (`PRAGMA shrink_memory`).
-pub fn shrink_connection_memory(conn: &Connection) {
-    let _ = conn.execute_batch("PRAGMA shrink_memory;");
-}
-
-fn ensure_fts5_table(
-    conn: &Connection,
-    table_name: &str,
-    trigram_sql: &str,
-    unicode61_sql: &str,
-) -> Result<bool> {
-    if conn.execute_batch(trigram_sql).is_err() {
-        conn.execute_batch(unicode61_sql).with_context(|| {
-            format!("Failed to create FTS5 virtual table ({table_name}, unicode61)")
-        })?;
-        return Ok(false);
-    }
-
-    let sql_def: Option<String> = conn
-        .query_row(
-            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?1",
-            [table_name],
-            |row| row.get(0),
-        )
-        .ok();
-    let uses_trigram = sql_def
-        .map(|s| s.to_ascii_lowercase().contains("trigram"))
-        .unwrap_or(true);
-    Ok(uses_trigram)
+    let cfg = SqlitePoolConfig {
+        cache_size_kib: -4000,
+        ..SqlitePoolConfig::default()
+    };
+    apply_reader_pragmas(conn, &cfg).context("Failed to configure SQLite reader PRAGMAs")
 }
 
 #[cfg(test)]
@@ -425,12 +348,7 @@ mod tests {
     ];
 
     fn table_exists(conn: &Connection, name: &str) -> bool {
-        conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1)",
-            [name],
-            |row| row.get(0),
-        )
-        .unwrap()
+        bitefoundry_sqlite::table_exists(conn, name).unwrap()
     }
 
     fn index_exists(conn: &Connection, name: &str) -> bool {
@@ -451,7 +369,7 @@ mod tests {
         let first_trigram = {
             let conn = Connection::open(&db_path).unwrap();
             let trigram = init_connection(&conn, false).unwrap();
-            let ver: i32 = conn
+            let ver: i64 = conn
                 .query_row("PRAGMA user_version;", [], |row| row.get(0))
                 .unwrap();
             assert_eq!(
@@ -575,7 +493,7 @@ mod tests {
         {
             let conn = Connection::open(&db_path).unwrap();
             let trigram = init_connection(&conn, false).unwrap();
-            let ver: i32 = conn
+            let ver: i64 = conn
                 .query_row("PRAGMA user_version;", [], |row| row.get(0))
                 .unwrap();
             assert_eq!(
@@ -672,7 +590,7 @@ mod tests {
 
         let conn = Connection::open(&db_path).unwrap();
         let trigram = init_connection(&conn, false).unwrap();
-        let ver: i32 = conn
+        let ver: i64 = conn
             .query_row("PRAGMA user_version;", [], |row| row.get(0))
             .unwrap();
         assert_eq!(

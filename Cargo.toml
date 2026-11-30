@@ -27,8 +27,8 @@ path = "src/main.rs"
 
 [features]
 default = ["html-js", "svg-graphics", "desktop-notify"]
-html-js = ["bitefoundry-html/js"]
-svg-graphics = ["bitefoundry-html/graphics", "bitefoundry-media/svg-graphics"]
+html-js = ["bitefoundry-html/js", "bitefoundry-tui-preview/html-js"]
+svg-graphics = ["bitefoundry-html/graphics", "bitefoundry-media/svg-graphics", "bitefoundry-tui-preview/html-graphics"]
 desktop-notify = ["dep:notify-rust"]
 
 [dependencies]
@@ -36,14 +36,17 @@ anyhow = "1"
 arboard = { version = "3", features = ["image-data"] }
 axum = "0.8"
 base64 = "0.22"
-bitefoundry-html = { git = "https://github.com/BiteFoundry/bitefoundry-html", rev = "2d77a5fa18fce862a4990303f5152960d8faf3bb", default-features = false, features = ["serve"] }
+bitefoundry-auth = { git = "https://github.com/BiteFoundry/bitefoundry-auth", rev = "92634517c8bc053b1fc7aeab394c4e24ff2131db", features = ["m365"] }
+bitefoundry-html = { git = "https://github.com/BiteFoundry/bitefoundry-html", rev = "041d61bad059feea62bb33a3b5f404ad738db995", default-features = false, features = ["serve"] }
 bitefoundry-mcp = { git = "https://github.com/BiteFoundry/bitefoundry-mcp", rev = "57b15ce0ba3cb10e686d2f56aab55bf8b4d6d445" }
-bitefoundry-media = { git = "https://github.com/BiteFoundry/bitefoundry-media", rev = "d8e4ef6e18fba3683abf5b9c5b525898d715c243", default-features = false, features = ["serde"] }
-bitefoundry-runtime = { git = "https://github.com/BiteFoundry/bitefoundry-runtime", rev = "e6f4b4835e551da63c58b958a993efd32eacf17c", features = ["tls", "sync", "cli"] }
+bitefoundry-media = { git = "https://github.com/BiteFoundry/bitefoundry-media", rev = "0aea64d18ff26bc42f0e171756663cd55ff129c4", default-features = false, features = ["serde"] }
+bitefoundry-runtime = { git = "https://github.com/BiteFoundry/bitefoundry-runtime", rev = "179d1a5084b3f789991e9f36b83fac24bd659ed6", features = ["daemon", "tls", "sync", "cli"] }
 bitefoundry-serve = { git = "https://github.com/BiteFoundry/bitefoundry-serve", rev = "94f01d38ab0931657aa637ec66e98a5481bc0bab" }
-bitefoundry-theme = { git = "https://github.com/BiteFoundry/bitefoundry-theme", rev = "6f5fdf49425cf64dcb73d7933ab1427428c6c827" }
-bitefoundry-tui-chrome = { git = "https://github.com/BiteFoundry/bitefoundry-tui-chrome", rev = "05981255a1870935fed7821e7f87415fc7315d4e" }
-bitefoundry-tui-mouse = { git = "https://github.com/BiteFoundry/bitefoundry-tui-mouse", rev = "a33e362d5a7493818e39432fa5b0aabe18b3ffd1" }
+bitefoundry-sqlite = { git = "https://github.com/BiteFoundry/bitefoundry-sqlite", rev = "6bf1e1343c6548a0320afe2f0f5696d27b5cb0d1", features = ["bundled"] }
+bitefoundry-theme = { git = "https://github.com/BiteFoundry/bitefoundry-theme", rev = "c5a7f5d9cfe15a2b18516af13eb2d63040be41a0" }
+bitefoundry-tui-chrome = { git = "https://github.com/BiteFoundry/bitefoundry-tui-chrome", rev = "c6fbacc91b5e8c248e2992a2c3f69fe13d1574d4" }
+bitefoundry-tui-mouse = { git = "https://github.com/BiteFoundry/bitefoundry-tui-mouse", rev = "0a8830f39057c39bc6f95cf3cae90ffd8c547ffd" }
+bitefoundry-tui-preview = { git = "https://github.com/BiteFoundry/bitefoundry-tui-preview", rev = "45d684af998db203a9739805d078bc903a723b27", default-features = false }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
 clap = { version = "4", features = ["derive"] }
 dirs = "6"
@@ -69,15 +72,6 @@ unicode-width = "0.2"
 url = "2"
 urlencoding = "2"
 uuid = { version = "1", features = ["v4"] }
-
-[target.'cfg(windows)'.dependencies]
-keyring = { version = "3", features = ["windows-native"] }
-
-[target.'cfg(target_os = "macos")'.dependencies]
-keyring = { version = "3", features = ["apple-native"] }
-
-[target.'cfg(target_os = "linux")'.dependencies]
-keyring = { version = "3", features = ["async-secret-service", "async-io", "crypto-rust"] }
 
 [dev-dependencies]
 insta = "1.49"

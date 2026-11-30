@@ -221,7 +221,7 @@ pub(super) fn copy_to_clipboard(text: &str, ui: &mut UiState) {
 }
 
 /// Copies drag-selected text to both the system clipboard (`arboard`) and OSC 52
-/// (via `bitefoundry_tui_mouse::encode_osc52` / `encode_osc52_tmux`), then shows
+/// (via `bitefoundry_tui_mouse::encode_osc52_auto`), then shows
 /// a `"Copied selection (N chars)"` toast.
 pub(super) fn copy_selection_to_clipboard(text: &str, ui: &mut UiState) {
     if text.is_empty() {
@@ -232,11 +232,7 @@ pub(super) fn copy_selection_to_clipboard(text: &str, ui: &mut UiState) {
     {
         let _ = linux_cli_copy_clipboard(text);
     }
-    let seq = if has_nonempty_env("TMUX") {
-        bitefoundry_tui_mouse::encode_osc52_tmux(text)
-    } else {
-        bitefoundry_tui_mouse::encode_osc52(text)
-    };
+    let seq = bitefoundry_tui_mouse::encode_osc52_auto(text);
     #[cfg(not(test))]
     {
         use std::io::Write;
@@ -507,44 +503,18 @@ fn truncate_utf8_bytes(s: &str, max_bytes: usize) -> &str {
     &s[..end]
 }
 
-pub(super) fn encode_base64(input: &[u8]) -> String {
-    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
-    for chunk in input.chunks(3) {
-        let b0 = chunk[0] as u32;
-        let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
-        let b2 = if chunk.len() > 2 { chunk[2] as u32 } else { 0 };
-        let triple = (b0 << 16) | (b1 << 8) | b2;
-
-        out.push(TABLE[((triple >> 18) & 0x3f) as usize] as char);
-        out.push(TABLE[((triple >> 12) & 0x3f) as usize] as char);
-        if chunk.len() > 1 {
-            out.push(TABLE[((triple >> 6) & 0x3f) as usize] as char);
-        } else {
-            out.push('=');
-        }
-        if chunk.len() > 2 {
-            out.push(TABLE[(triple & 0x3f) as usize] as char);
-        } else {
-            out.push('=');
-        }
-    }
-    out
-}
-
+#[cfg(test)]
 pub(crate) fn format_osc52_sequence(text: &str, in_tmux: bool) -> String {
-    let clipped = truncate_utf8_bytes(text, OSC52_MAX_RAW_BYTES);
-    let encoded = encode_base64(clipped.as_bytes());
-    if in_tmux {
-        format!("\x1bPtmux;\x1b\x1b]52;c;{encoded}\x07\x1b\\")
-    } else {
-        format!("\x1b]52;c;{encoded}\x07")
-    }
+    bitefoundry_tui_mouse::encode_osc52_with_tmux(
+        truncate_utf8_bytes(text, OSC52_MAX_RAW_BYTES),
+        in_tmux,
+    )
 }
 
 fn emit_osc52(text: &str) -> bool {
     use std::io::Write;
-    let seq = format_osc52_sequence(text, has_nonempty_env("TMUX"));
+    let seq =
+        bitefoundry_tui_mouse::encode_osc52_auto(truncate_utf8_bytes(text, OSC52_MAX_RAW_BYTES));
     let mut stdout = std::io::stdout().lock();
     stdout.write_all(seq.as_bytes()).is_ok() && stdout.flush().is_ok()
 }

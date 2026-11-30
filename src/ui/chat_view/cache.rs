@@ -1,13 +1,15 @@
-//! Per-message `FxHashMap` LRU render cache, `DualHasher`, and prefix-sum `ChatStream`.
+//! Per-message `FrameLruCache`, `DualHasher`, `SmallLru`, and prefix-sum `ChatStream`
+//! backed by `bitefoundry-tui-chrome::cache`.
 
 use std::cell::RefCell;
-use std::collections::hash_map::DefaultHasher;
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
+pub(crate) use bitefoundry_tui_chrome::cache::DualHasher;
+use bitefoundry_tui_chrome::cache::{FrameLruCache, SegmentedLineStream, SmallLru};
 use chrono::Local;
-use rustc_hash::{FxHashMap, FxHasher};
+use rustc_hash::{FxBuildHasher, FxHasher};
 use smallvec::SmallVec;
 
 use crate::{
@@ -21,64 +23,19 @@ use crate::{
 use super::render::remap_hit_target_msg_index;
 use super::{CachedStream, ChatRender, RenderedLine};
 
-pub(crate) struct DualHasher {
-    h1: DefaultHasher,
-    h2: DefaultHasher,
-}
-
-impl DualHasher {
-    pub(crate) fn new(domain: u64) -> Self {
-        let mut h1 = DefaultHasher::new();
-        let mut h2 = DefaultHasher::new();
-        domain.hash(&mut h1);
-        (domain ^ 0x9e37_79b9_7f4a_7c15).hash(&mut h2);
-        Self { h1, h2 }
-    }
-
-    pub(crate) fn write_hash<T: Hash>(&mut self, val: &T) {
-        val.hash(&mut self.h1);
-        val.hash(&mut self.h2);
-    }
-
-    pub(crate) fn write_str(&mut self, s: &str) {
-        s.len().hash(&mut self.h1);
-        s.as_bytes().hash(&mut self.h1);
-        s.len().hash(&mut self.h2);
-        s.as_bytes().hash(&mut self.h2);
-    }
-
-    pub(crate) fn finish(&self) -> (u64, u64) {
-        (self.h1.finish(), self.h2.finish())
-    }
-}
-
-pub(crate) struct LineSliceCache {
-    entries: Vec<((u64, u64), CachedStream)>,
-    max_entries: usize,
-}
+pub(crate) struct LineSliceCache(SmallLru<(u64, u64), CachedStream>);
 
 impl LineSliceCache {
     pub(crate) fn new(max_entries: usize) -> Self {
-        Self {
-            entries: Vec::with_capacity(max_entries),
-            max_entries: max_entries.max(1),
-        }
+        Self(SmallLru::new(max_entries))
     }
 
     pub(crate) fn get(&mut self, key: (u64, u64)) -> Option<CachedStream> {
-        let pos = self.entries.iter().position(|(k, _)| *k == key)?;
-        let (_, val) = self.entries.remove(pos);
-        self.entries.push((key, val.clone()));
-        Some(val)
+        self.0.get_cloned(&key)
     }
 
     pub(crate) fn insert(&mut self, key: (u64, u64), val: CachedStream) {
-        if let Some(pos) = self.entries.iter().position(|(k, _)| *k == key) {
-            self.entries.remove(pos);
-        } else if self.entries.len() >= self.max_entries {
-            self.entries.remove(0);
-        }
-        self.entries.push((key, val));
+        self.0.insert(key, val);
     }
 }
 
@@ -223,76 +180,36 @@ pub(super) struct RenderedMsg {
     pub(super) inline_images: SmallVec<[(String, AttachmentInfo); 1]>,
 }
 
-pub(super) struct MsgRenderCache {
-    pub(super) entries: FxHashMap<MsgRenderKey, (u64, u64, RenderedMsg)>,
-    frame_clock: u64,
-    access_seq: u64,
-}
+pub(super) struct MsgRenderCache(FrameLruCache<MsgRenderKey, RenderedMsg, FxBuildHasher>);
 
 impl MsgRenderCache {
     pub(super) fn new() -> Self {
-        Self {
-            entries: FxHashMap::default(),
-            frame_clock: 0,
-            access_seq: 0,
-        }
+        Self(FrameLruCache::with_capacity_and_hasher(
+            MSG_RENDER_CACHE_MAX,
+            FxBuildHasher,
+        ))
     }
 
     pub(super) fn bump_frame(&mut self) -> u64 {
-        self.frame_clock = self.frame_clock.wrapping_add(1);
-        self.frame_clock
-    }
-
-    pub(super) fn next_seq(&mut self) -> u64 {
-        self.access_seq = self.access_seq.wrapping_add(1);
-        self.access_seq
+        self.0.bump_frame()
     }
 
     pub(super) fn get(&mut self, key: &MsgRenderKey, frame: u64) -> Option<RenderedMsg> {
-        let seq = self.next_seq();
-        let entry = self.entries.get_mut(key)?;
-        entry.0 = frame;
-        entry.1 = seq;
-        Some(entry.2.clone())
+        self.0.get_cloned(key, frame)
     }
 
     pub(super) fn insert(&mut self, key: MsgRenderKey, frame: u64, val: RenderedMsg) {
-        let seq = self.next_seq();
-        self.entries.insert(key, (frame, seq, val));
-        if self.entries.len() > MSG_RENDER_CACHE_MAX {
-            self.evict_half(frame);
-        }
+        self.0.insert(key, frame, val);
     }
 
-    pub(super) fn evict_half(&mut self, current_frame: u64) {
-        let target_keep = MSG_RENDER_CACHE_MAX / 2;
-        if self.entries.len() <= target_keep {
-            return;
-        }
-        let current_frame_count = self
-            .entries
-            .values()
-            .filter(|(f, _, _)| *f == current_frame)
-            .count();
-        let old_count = self.entries.len() - current_frame_count;
-        if old_count > 0
-            && current_frame_count > target_keep
-            && current_frame_count <= MSG_RENDER_CACHE_MAX
-        {
-            self.entries.retain(|_, (f, _, _)| *f == current_frame);
-            return;
-        }
-
-        let mut seqs: Vec<u64> = self.entries.values().map(|(_, seq, _)| *seq).collect();
-        let pivot_idx = seqs.len().saturating_sub(target_keep);
-        let (_, pivot, _) = seqs.select_nth_unstable(pivot_idx);
-        let cutoff = *pivot;
-        self.entries.retain(|_, (_, seq, _)| *seq >= cutoff);
+    #[cfg(test)]
+    pub(super) fn len(&self) -> usize {
+        self.0.len()
     }
 
     #[cfg(test)]
     pub(super) fn clear(&mut self) {
-        self.entries.clear();
+        self.0.clear();
     }
 }
 
@@ -319,8 +236,7 @@ pub(super) fn compute_env_sig(
         h.write_hash(&cell_px);
         h.write_hash(&AppState::inline_image_bg(theme));
     }
-    let (a, b) = h.finish();
-    a ^ b.rotate_left(17)
+    h.finish_mixed()
 }
 
 pub(super) fn resolve_author_presence_str<'a>(
@@ -469,20 +385,9 @@ pub(super) fn collect_msg_inline_images(
 }
 
 #[derive(Clone)]
-pub(super) enum StreamSegment {
-    Static(RenderedLine),
-    Message {
-        msg_index: usize,
-        lines: Arc<[RenderedLine]>,
-    },
-}
-
-#[derive(Clone)]
 pub(super) struct ChatStream {
     pub(super) signature: ChatLinesSignature,
-    pub(super) segments: Arc<[StreamSegment]>,
-    /// Cumulative line counts per segment: `prefix_sums[i]` = total lines in `segments[0..=i]`.
-    pub(super) prefix_sums: Arc<[usize]>,
+    pub(super) stream: SegmentedLineStream<RenderedLine, Option<usize>>,
     pub(super) ranges: Arc<[(usize, usize)]>,
     pub(super) inline_images: Arc<[(usize, String, AttachmentInfo)]>,
 }
@@ -490,67 +395,39 @@ pub(super) struct ChatStream {
 impl ChatStream {
     #[inline]
     pub(super) fn total_lines(&self) -> usize {
-        self.prefix_sums.last().copied().unwrap_or(0)
+        self.stream.total_lines()
     }
 
     /// Slices only the visible viewport `offset..(offset + height)` in O(log S) via
-    /// binary search (`partition_point`) over `prefix_sums` without cloning a flat `Vec`.
+    /// [`SegmentedLineStream::for_each_visible_line`] without cloning a flat `Vec`.
     pub(super) fn for_each_visible_line(
         &self,
         offset: usize,
         height: usize,
         mut f: impl FnMut(usize, &RenderedLine, Option<usize>),
     ) {
-        let total = self.total_lines();
-        let end = offset.saturating_add(height).min(total);
-        if offset >= end {
-            return;
-        }
-        let mut seg_idx = self.prefix_sums.partition_point(|&cum| cum <= offset);
-        let mut global_idx = offset;
-        while global_idx < end && seg_idx < self.segments.len() {
-            let seg_start = if seg_idx == 0 {
-                0
-            } else {
-                self.prefix_sums[seg_idx - 1]
-            };
-            let local_start = global_idx.saturating_sub(seg_start);
-            match &self.segments[seg_idx] {
-                StreamSegment::Static(line) => {
-                    if local_start == 0 {
-                        f(global_idx, line, None);
-                        global_idx += 1;
-                    }
-                }
-                StreamSegment::Message { msg_index, lines } => {
-                    let take = (end - global_idx).min(lines.len().saturating_sub(local_start));
-                    for line in &lines[local_start..local_start + take] {
-                        f(global_idx, line, Some(*msg_index));
-                        global_idx += 1;
-                    }
-                }
-            }
-            seg_idx += 1;
-        }
+        self.stream
+            .for_each_visible_line(offset, height, |global_idx, _local_idx, meta, line| {
+                f(global_idx, line, *meta);
+            });
     }
 
     #[cfg(test)]
     pub(super) fn flatten_lines(&self) -> Vec<RenderedLine> {
         let mut out = Vec::with_capacity(self.total_lines());
-        for seg in self.segments.iter() {
-            match seg {
-                StreamSegment::Static(line) => out.push(line.clone()),
-                StreamSegment::Message { msg_index, lines } => {
-                    for line in lines.iter() {
-                        let mut remapped = line.clone();
-                        remapped.target = remapped
-                            .target
-                            .map(|t| remap_hit_target_msg_index(t, *msg_index));
-                        for (_, _, t) in &mut remapped.inline_targets {
-                            *t = remap_hit_target_msg_index(*t, *msg_index);
-                        }
-                        out.push(remapped);
+        for (msg_index_opt, lines) in self.stream.segments() {
+            for line in lines.iter() {
+                if let Some(msg_index) = *msg_index_opt {
+                    let mut remapped = line.clone();
+                    remapped.target = remapped
+                        .target
+                        .map(|t| remap_hit_target_msg_index(t, msg_index));
+                    for (_, _, t) in &mut remapped.inline_targets {
+                        *t = remap_hit_target_msg_index(*t, msg_index);
                     }
+                    out.push(remapped);
+                } else {
+                    out.push(line.clone());
                 }
             }
         }

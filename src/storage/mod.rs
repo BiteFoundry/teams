@@ -6,11 +6,12 @@ pub mod search;
 
 use std::{
     collections::{HashMap, HashSet},
-    path::{Path, PathBuf},
+    path::Path,
     sync::{Arc, Mutex},
 };
 
 use anyhow::Result;
+use bitefoundry_sqlite::{ReadConnGuard, SqlitePool, SqlitePoolConfig};
 
 use crate::models::{
     ConversationSummary, JoinedTeams, MemberInfo, MessageItem, PresenceStatus, ReactionSummary,
@@ -19,86 +20,47 @@ use crate::models::{
 
 pub use repo::UpsertMessagesOutcome;
 
-const MAX_READER_POOL_SIZE: usize = 4;
-
 #[derive(Clone)]
 pub struct Storage {
-    path: PathBuf,
-    conn: Arc<Mutex<rusqlite::Connection>>,
-    readers: Option<Arc<Mutex<Vec<rusqlite::Connection>>>>,
+    pool: SqlitePool,
     trigram_enabled: bool,
-}
-
-enum ReadConnInner<'a> {
-    Pooled {
-        conn: Option<rusqlite::Connection>,
-        pool: &'a Arc<Mutex<Vec<rusqlite::Connection>>>,
-    },
-    Writer(std::sync::MutexGuard<'a, rusqlite::Connection>),
-}
-
-struct ReadConnGuard<'a>(ReadConnInner<'a>);
-
-impl std::ops::Deref for ReadConnGuard<'_> {
-    type Target = rusqlite::Connection;
-
-    fn deref(&self) -> &Self::Target {
-        match &self.0 {
-            ReadConnInner::Pooled { conn, .. } => conn
-                .as_ref()
-                .expect("pooled reader connection available until Drop"),
-            ReadConnInner::Writer(guard) => guard,
-        }
-    }
-}
-
-impl Drop for ReadConnGuard<'_> {
-    fn drop(&mut self) {
-        if let ReadConnInner::Pooled { conn, pool } = &mut self.0 {
-            if let Some(c) = conn.take() {
-                if let Ok(mut guard) = pool.lock() {
-                    if guard.len() < MAX_READER_POOL_SIZE {
-                        guard.push(c);
-                    }
-                }
-            }
-        }
-    }
 }
 
 impl Storage {
     pub fn open(path: &Path) -> Result<Self> {
-        crate::config::ensure_parent(path)?;
-        let conn = rusqlite::Connection::open(path)?;
-        let trigram_enabled = db::init_connection(&conn, false)?;
+        let pool = SqlitePool::open(path)?;
+        let trigram_enabled = {
+            let conn = pool.write_conn();
+            db::init_connection(&conn, false)?
+        };
         Ok(Self {
-            path: path.to_path_buf(),
-            conn: Arc::new(Mutex::new(conn)),
-            readers: Some(Arc::new(Mutex::new(Vec::with_capacity(
-                MAX_READER_POOL_SIZE,
-            )))),
+            pool,
             trigram_enabled,
         })
     }
 
     pub fn open_in_memory() -> Result<Self> {
-        let conn = rusqlite::Connection::open_in_memory()?;
-        let trigram_enabled = db::init_connection(&conn, true)?;
+        let pool = SqlitePool::open_in_memory()?;
+        let trigram_enabled = {
+            let conn = pool.write_conn();
+            db::init_connection(&conn, true)?
+        };
         Ok(Self {
-            path: PathBuf::from(":memory:"),
-            conn: Arc::new(Mutex::new(conn)),
-            readers: None,
+            pool,
             trigram_enabled,
         })
     }
 
     /// Opens an existing database with a single read-only connection without creating an empty DB file.
     pub fn open_readonly(path: &Path) -> Result<Self> {
-        let flags =
-            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX;
-        let conn = rusqlite::Connection::open_with_flags(path, flags)?;
-        db::init_reader_connection(&conn)?;
-        let trigram_enabled: bool = conn
+        let cfg = SqlitePoolConfig {
+            reader_pool_size: 0,
+            cache_size_kib: -4000,
+            ..SqlitePoolConfig::default()
+        };
+        let pool = SqlitePool::open_readonly_with_config(path, cfg)?;
+        let trigram_enabled: bool = pool
+            .write_conn()
             .query_row(
                 "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'messages_fts'",
                 [],
@@ -107,19 +69,17 @@ impl Storage {
             .map(|s| s.to_ascii_lowercase().contains("trigram"))
             .unwrap_or(false);
         Ok(Self {
-            path: path.to_path_buf(),
-            conn: Arc::new(Mutex::new(conn)),
-            readers: None,
+            pool,
             trigram_enabled,
         })
     }
 
     pub fn path(&self) -> &Path {
-        &self.path
+        self.pool.path()
     }
 
     pub fn conn(&self) -> &Arc<Mutex<rusqlite::Connection>> {
-        &self.conn
+        self.pool.writer()
     }
 
     pub fn trigram_enabled(&self) -> bool {
@@ -128,50 +88,15 @@ impl Storage {
 
     /// Releases unused SQLite page-cache memory back to the OS (`PRAGMA shrink_memory`) and runs `PRAGMA optimize`.
     pub fn shrink_memory(&self) {
-        if let Ok(conn) = self.conn.lock() {
-            let _ = conn.execute_batch("PRAGMA optimize;");
-            db::shrink_connection_memory(&conn);
-        }
-        if let Some(pool) = &self.readers {
-            if let Ok(guard) = pool.lock() {
-                for c in guard.iter() {
-                    db::shrink_connection_memory(c);
-                }
-            }
-        }
+        let _ = self.pool.shrink_memory();
     }
 
     fn lock_conn(&self) -> Result<std::sync::MutexGuard<'_, rusqlite::Connection>> {
-        self.conn.lock().map_err(|_| {
-            anyhow::anyhow!("Failed to acquire SQLite connection lock (poisoned mutex)")
-        })
+        Ok(self.pool.write_conn())
     }
 
     fn read_conn(&self) -> Result<ReadConnGuard<'_>> {
-        if let Some(pool) = &self.readers {
-            let existing = {
-                let mut guard = pool.lock().map_err(|_| {
-                    anyhow::anyhow!("Failed to acquire SQLite reader pool lock (poisoned mutex)")
-                })?;
-                guard.pop()
-            };
-            let conn = match existing {
-                Some(c) => c,
-                None => {
-                    let flags = rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY
-                        | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX;
-                    let c = rusqlite::Connection::open_with_flags(&self.path, flags)?;
-                    db::init_reader_connection(&c)?;
-                    c
-                }
-            };
-            Ok(ReadConnGuard(ReadConnInner::Pooled {
-                conn: Some(conn),
-                pool,
-            }))
-        } else {
-            Ok(ReadConnGuard(ReadConnInner::Writer(self.lock_conn()?)))
-        }
+        self.pool.read_conn()
     }
 
     // --- Conversations & Teams ---
@@ -1061,8 +986,8 @@ mod tests {
             });
         }
 
-        let pooled_count = storage.readers.as_ref().unwrap().lock().unwrap().len();
-        assert!((1..=MAX_READER_POOL_SIZE).contains(&pooled_count));
+        let pooled_count = storage.pool.idle_reader_count();
+        assert!((1..=bitefoundry_sqlite::DEFAULT_READER_POOL_SIZE).contains(&pooled_count));
 
         // Subsequent write is visible to pooled readers.
         let m2 = sample_msg(
@@ -1207,7 +1132,7 @@ mod tests {
             wal.list_root_messages(&conv_key, 10, None).unwrap().len(),
             1
         );
-        let pooled_count = wal.readers.as_ref().unwrap().lock().unwrap().len();
+        let pooled_count = wal.pool.idle_reader_count();
         assert!(pooled_count >= 1);
 
         wal.shrink_memory();

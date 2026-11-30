@@ -390,12 +390,12 @@ async fn tail_edit_and_reaction_render_one_body_and_preserve_the_view() {
         }
     }
 
-    let old_segments =
-        CHAT_LINES_CACHE.with_borrow(|cache| Arc::downgrade(&cache.as_ref().unwrap().segments));
+    let old_ranges =
+        CHAT_LINES_CACHE.with_borrow(|cache| Arc::downgrade(&cache.as_ref().unwrap().ranges));
     app.active_conv_key = Some("chat:other".into());
     app.messages.truncate(1);
     snapshot(&mut app, &mut ui);
-    assert!(old_segments.upgrade().is_none());
+    assert!(old_ranges.upgrade().is_none());
     app.sync_ctrl.request(crate::sync::SyncCommand::Shutdown);
 }
 
@@ -531,7 +531,7 @@ fn msg_render_cache_evicts_half_when_exceeding_2048_entries() {
         let frame = cache.bump_frame();
         cache.insert(make_key(i), frame, empty_val.clone());
     }
-    assert_eq!(cache.entries.len(), MSG_RENDER_CACHE_MAX);
+    assert_eq!(cache.len(), MSG_RENDER_CACHE_MAX);
 
     // Touch the very first key so it becomes the most recently used.
     let touch_frame = cache.bump_frame();
@@ -544,13 +544,13 @@ fn msg_render_cache_evicts_half_when_exceeding_2048_entries() {
         overflow_frame,
         empty_val,
     );
-    assert_eq!(cache.entries.len(), MSG_RENDER_CACHE_MAX / 2);
+    assert_eq!(cache.len(), MSG_RENDER_CACHE_MAX / 2);
     // Key 0 (recently touched) and newest key survive; oldest untouched key 1 is evicted.
-    assert!(cache.entries.contains_key(&make_key(0)));
+    assert!(cache.get(&make_key(0), overflow_frame).is_some());
     assert!(cache
-        .entries
-        .contains_key(&make_key(MSG_RENDER_CACHE_MAX as u64)));
-    assert!(!cache.entries.contains_key(&make_key(1)));
+        .get(&make_key(MSG_RENDER_CACHE_MAX as u64), overflow_frame)
+        .is_some());
+    assert!(cache.get(&make_key(1), overflow_frame).is_none());
 }
 
 #[test]

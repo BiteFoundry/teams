@@ -342,113 +342,76 @@ impl Overlay {
     }
 }
 
+fn map_theme_picker_outcome(
+    picker: &bitefoundry_theme::ThemePickerState,
+    outcome: bitefoundry_theme::ThemePickerOutcome,
+) -> OverlayOutcome {
+    match outcome {
+        bitefoundry_theme::ThemePickerOutcome::PreviewChanged(id) => picker
+            .entry_by_id(&id)
+            .map(|e| OverlayOutcome::Dispatch(Action::PreviewTheme(Box::new(e.tokens.clone()))))
+            .unwrap_or(OverlayOutcome::Handled),
+        bitefoundry_theme::ThemePickerOutcome::Confirmed(id) => picker
+            .entry_by_id(&id)
+            .map(|e| {
+                OverlayOutcome::CloseAndDispatch(Action::ApplyTheme {
+                    id: e.id.clone(),
+                    label: e.label.clone(),
+                    tokens: Box::new(e.tokens.clone()),
+                })
+            })
+            .unwrap_or_else(|| OverlayOutcome::CloseAndDispatch(Action::RevertThemePreview)),
+        bitefoundry_theme::ThemePickerOutcome::Cancelled { .. } => {
+            OverlayOutcome::CloseAndDispatch(Action::RevertThemePreview)
+        }
+        bitefoundry_theme::ThemePickerOutcome::FilterChanged
+        | bitefoundry_theme::ThemePickerOutcome::None => OverlayOutcome::Handled,
+    }
+}
+
 fn handle_theme_picker(
     picker: &mut bitefoundry_theme::ThemePickerState,
     action: &Action,
 ) -> OverlayOutcome {
-    match action {
+    use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    let outcome = match action {
         Action::MoveUp | Action::PrevFocus => {
-            if let Some(entry) = picker.move_up() {
-                OverlayOutcome::Dispatch(Action::PreviewTheme(Box::new(entry.tokens.clone())))
-            } else {
-                OverlayOutcome::Handled
-            }
+            picker.handle_key(KeyEvent::new(KeyCode::Up, KeyModifiers::NONE))
         }
         Action::MoveDown | Action::Tab => {
-            if let Some(entry) = picker.move_down() {
-                OverlayOutcome::Dispatch(Action::PreviewTheme(Box::new(entry.tokens.clone())))
-            } else {
-                OverlayOutcome::Handled
-            }
+            picker.handle_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE))
         }
         Action::ScrollPageUp => {
-            if let Some(entry) = picker.page_up(8) {
-                OverlayOutcome::Dispatch(Action::PreviewTheme(Box::new(entry.tokens.clone())))
-            } else {
-                OverlayOutcome::Handled
-            }
+            picker.handle_key(KeyEvent::new(KeyCode::PageUp, KeyModifiers::NONE))
         }
         Action::ScrollPageDown => {
-            if let Some(entry) = picker.page_down(8) {
-                OverlayOutcome::Dispatch(Action::PreviewTheme(Box::new(entry.tokens.clone())))
-            } else {
-                OverlayOutcome::Handled
-            }
+            picker.handle_key(KeyEvent::new(KeyCode::PageDown, KeyModifiers::NONE))
         }
         Action::OpenSearch if !picker.filter_active => {
-            picker.filter_active = true;
-            OverlayOutcome::Handled
+            picker.handle_key(KeyEvent::new(KeyCode::Char('/'), KeyModifiers::NONE))
         }
-        Action::Input('/') if !picker.filter_active => {
-            picker.filter_active = true;
-            OverlayOutcome::Handled
-        }
-        Action::Input('j') if !picker.filter_active => {
-            if let Some(entry) = picker.move_down() {
-                OverlayOutcome::Dispatch(Action::PreviewTheme(Box::new(entry.tokens.clone())))
+        Action::Input(ch) => {
+            if picker.filter_active || matches!(ch, '/' | 'j' | 'k') {
+                picker.handle_key(KeyEvent::new(KeyCode::Char(*ch), KeyModifiers::NONE))
             } else {
-                OverlayOutcome::Handled
+                bitefoundry_theme::ThemePickerOutcome::None
             }
         }
-        Action::Input('k') if !picker.filter_active => {
-            if let Some(entry) = picker.move_up() {
-                OverlayOutcome::Dispatch(Action::PreviewTheme(Box::new(entry.tokens.clone())))
-            } else {
-                OverlayOutcome::Handled
-            }
-        }
-        Action::Input(ch) if picker.filter_active => {
-            if let Some(entry) = picker.push_filter_char(*ch) {
-                OverlayOutcome::Dispatch(Action::PreviewTheme(Box::new(entry.tokens.clone())))
-            } else {
-                OverlayOutcome::Handled
-            }
-        }
-        Action::Paste(text) => {
-            let mut last_tokens = None;
-            for ch in text.chars().filter(|c| !c.is_control()) {
-                if let Some(entry) = picker.push_filter_char(ch) {
-                    last_tokens = Some(entry.tokens.clone());
-                }
-            }
-            if let Some(tokens) = last_tokens {
-                OverlayOutcome::Dispatch(Action::PreviewTheme(Box::new(tokens)))
-            } else {
-                OverlayOutcome::Handled
-            }
-        }
-        Action::Backspace if picker.filter_active || !picker.query.is_empty() => {
-            if let Some(entry) = picker.pop_filter_char() {
-                OverlayOutcome::Dispatch(Action::PreviewTheme(Box::new(entry.tokens.clone())))
-            } else {
-                OverlayOutcome::Handled
-            }
+        Action::Paste(text) => picker.handle_paste(text),
+        Action::Backspace => {
+            picker.handle_key(KeyEvent::new(KeyCode::Backspace, KeyModifiers::NONE))
         }
         Action::Activate => {
-            if let Some(entry) = picker.confirm() {
-                OverlayOutcome::CloseAndDispatch(Action::ApplyTheme {
-                    id: entry.id.clone(),
-                    label: entry.label.clone(),
-                    tokens: Box::new(entry.tokens.clone()),
-                })
-            } else {
-                OverlayOutcome::CloseAndDispatch(Action::RevertThemePreview)
+            if picker.filtered.is_empty() {
+                return OverlayOutcome::CloseAndDispatch(Action::RevertThemePreview);
             }
+            picker.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
         }
-        Action::CloseOverlay => {
-            if picker.filter_active || !picker.query.is_empty() {
-                if let Some(entry) = picker.clear_filter() {
-                    OverlayOutcome::Dispatch(Action::PreviewTheme(Box::new(entry.tokens.clone())))
-                } else {
-                    OverlayOutcome::Handled
-                }
-            } else {
-                OverlayOutcome::CloseAndDispatch(Action::RevertThemePreview)
-            }
-        }
-        Action::Quit | Action::QuitConfirm => OverlayOutcome::NotHandled,
-        _ => OverlayOutcome::Handled,
-    }
+        Action::CloseOverlay => picker.handle_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)),
+        Action::Quit | Action::QuitConfirm => return OverlayOutcome::NotHandled,
+        _ => bitefoundry_theme::ThemePickerOutcome::None,
+    };
+    map_theme_picker_outcome(picker, outcome)
 }
 
 // ---------------------------------------------------------------------------
@@ -547,12 +510,5 @@ pub fn draw_help(frame: &mut Frame, area: Rect, ui: &UiState, hitmap: &mut HitMa
 }
 
 pub fn centered_rect(area: Rect, width: u16, height: u16) -> Rect {
-    let width = width.min(area.width);
-    let height = height.min(area.height);
-    Rect::new(
-        area.x + area.width.saturating_sub(width) / 2,
-        area.y + area.height.saturating_sub(height) / 2,
-        width,
-        height,
-    )
+    bitefoundry_tui_chrome::centered_modal_rect(area, width, height)
 }

@@ -1015,54 +1015,56 @@ async fn main() {
     ));
 
     // Frame 6: File Picker overlay (`Ctrl+F`)
-    let picker = FilePickerOverlay {
-        current_dir: PathBuf::from("/workspace/acme-platform"),
-        entries: vec![
-            FilePickerEntry {
-                name: "charts".into(),
-                path: PathBuf::from("/workspace/acme-platform/charts"),
-                is_dir: true,
-                size: None,
-            },
-            FilePickerEntry {
-                name: "docs".into(),
-                path: PathBuf::from("/workspace/acme-platform/docs"),
-                is_dir: true,
-                size: None,
-            },
-            FilePickerEntry {
-                name: "latency-p99.png".into(),
-                path: PathBuf::from("/workspace/acme-platform/latency-p99.png"),
-                is_dir: false,
-                size: Some(148_200),
-            },
-            FilePickerEntry {
-                name: "release-notes-v2.4.md".into(),
-                path: PathBuf::from("/workspace/acme-platform/release-notes-v2.4.md"),
-                is_dir: false,
-                size: Some(6_420),
-            },
-            FilePickerEntry {
-                name: "v24-load-test.pdf".into(),
-                path: PathBuf::from("/workspace/acme-platform/v24-load-test.pdf"),
-                is_dir: false,
-                size: Some(1_240_000),
-            },
-            FilePickerEntry {
-                name: "rollout-plan.toml".into(),
-                path: PathBuf::from("/workspace/acme-platform/rollout-plan.toml"),
-                is_dir: false,
-                size: Some(2_890),
-            },
-        ],
-        filter: String::new(),
-        selected: 2,
-        mode: PickerMode::Browse,
-        zoxide_dirs: Vec::new(),
-        zoxide_filter: String::new(),
-        zoxide_selected: 0,
-        status: None,
-    };
+    let picker =
+        FilePickerOverlay::from_state(teams_cli::ui::overlays::file_picker::FilePickerState {
+            current_dir: PathBuf::from("/workspace/acme-platform"),
+            entries: vec![
+                FilePickerEntry {
+                    name: "charts".into(),
+                    path: PathBuf::from("/workspace/acme-platform/charts"),
+                    is_dir: true,
+                    size: None,
+                },
+                FilePickerEntry {
+                    name: "docs".into(),
+                    path: PathBuf::from("/workspace/acme-platform/docs"),
+                    is_dir: true,
+                    size: None,
+                },
+                FilePickerEntry {
+                    name: "latency-p99.png".into(),
+                    path: PathBuf::from("/workspace/acme-platform/latency-p99.png"),
+                    is_dir: false,
+                    size: Some(148_200),
+                },
+                FilePickerEntry {
+                    name: "release-notes-v2.4.md".into(),
+                    path: PathBuf::from("/workspace/acme-platform/release-notes-v2.4.md"),
+                    is_dir: false,
+                    size: Some(6_420),
+                },
+                FilePickerEntry {
+                    name: "v24-load-test.pdf".into(),
+                    path: PathBuf::from("/workspace/acme-platform/v24-load-test.pdf"),
+                    is_dir: false,
+                    size: Some(1_240_000),
+                },
+                FilePickerEntry {
+                    name: "rollout-plan.toml".into(),
+                    path: PathBuf::from("/workspace/acme-platform/rollout-plan.toml"),
+                    is_dir: false,
+                    size: Some(2_890),
+                },
+            ],
+            filter: String::new(),
+            selected: 2,
+            mode: PickerMode::Browse,
+            zoxide_dirs: Vec::new(),
+            zoxide_filter: String::new(),
+            zoxide_selected: 0,
+            status: None,
+            enable_zoxide: true,
+        });
     ui.push_overlay(Overlay::FilePicker(picker));
     frames.push(render_and_capture(
         &mut app,

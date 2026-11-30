@@ -906,6 +906,7 @@ impl AppState {
             match kind {
                 ToastKind::Info => ui.toasts.info(text),
                 ToastKind::Success => ui.toasts.success(text),
+                ToastKind::Warning => ui.toasts.warn(text),
                 ToastKind::Error => ui.toasts.error(text),
             }
         }

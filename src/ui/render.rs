@@ -1131,9 +1131,10 @@ fn draw_toasts(frame: &mut Frame, area: Rect, ui: &UiState) {
         width,
         height: 3,
     };
-    let color = match toast.kind {
+    let color = match toast.level {
         ToastKind::Info => ui.theme.toast,
         ToastKind::Success => ui.theme.success,
+        ToastKind::Warning => ui.theme.warning,
         ToastKind::Error => ui.theme.error,
     };
     let surface = if ui.theme.no_color {
