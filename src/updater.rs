@@ -1,5 +1,4 @@
-//! One-click GitHub Release self-updater (`teams update`) with SHA-256 verification
-//! and safe Windows NTFS running-executable replacement.
+//! Teams configuration and entry points for the shared GitHub Releases updater.
 
 use std::time::Duration;
 
@@ -8,14 +7,14 @@ use bitefoundry_runtime::updater::{self as shared, UpdaterConfig};
 
 pub use bitefoundry_runtime::updater::cleanup_stale_old_binary;
 
-use crate::models::UpdateCheckResult;
+use crate::{config::DEFAULT_GITHUB_REPO, models::UpdateCheckResult};
 
 fn updater_config() -> UpdaterConfig {
     UpdaterConfig::new(
         "teams",
         "teams-cli",
         env!("CARGO_PKG_VERSION"),
-        "BiteFoundry/teams",
+        DEFAULT_GITHUB_REPO,
         ["TEAMS_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"],
     )
 }

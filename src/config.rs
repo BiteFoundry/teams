@@ -5,12 +5,11 @@
 use std::{
     collections::HashMap,
     fs,
-    io::Write,
     path::{Path, PathBuf},
-    sync::atomic::{AtomicU64, Ordering},
 };
 
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result};
+use bitefoundry_runtime::write_atomic_config;
 use serde::{Deserialize, Serialize};
 
 pub const APP_DIR_NAME: &str = "teams-cli";
@@ -318,9 +317,9 @@ impl AppConfig {
     }
 
     pub fn save_to(&self, path: &Path) -> Result<()> {
-        ensure_parent(path)?;
         let raw = toml::to_string_pretty(self).context("Failed to serialize config")?;
-        write_atomic(path, raw.as_bytes())
+        write_atomic_config(path, raw.as_bytes())
+            .with_context(|| format!("Failed to save config: {}", path.display()))
     }
 
     /// The config as it should be written to `path`. A field whose value is still the one an
@@ -501,127 +500,6 @@ pub fn ensure_parent(path: &Path) -> Result<()> {
     Ok(())
 }
 
-static ATOMIC_TMP_SEQ: AtomicU64 = AtomicU64::new(0);
-
-/// Atomically writes `data` to `path` using a unique temp file (`create_new(true)`),
-/// flushing before rename and avoiding naked deletion of the destination before the
-/// replacement is ready. Files whose name contains `"credentials"` default to `0o600` on Unix.
-pub fn write_atomic(path: &Path, data: &[u8]) -> Result<()> {
-    let is_secret = path
-        .file_name()
-        .and_then(|n| n.to_str())
-        .map(|n| n.to_ascii_lowercase().contains("credentials"))
-        .unwrap_or(false);
-    write_atomic_with_mode(path, data, is_secret)
-}
-
-/// Atomically writes `data` to `path` with `0o600` permissions at creation time on Unix.
-pub fn write_atomic_0600(path: &Path, data: &[u8]) -> Result<()> {
-    write_atomic_with_mode(path, data, true)
-}
-
-fn write_atomic_with_mode(path: &Path, data: &[u8], mode_0600: bool) -> Result<()> {
-    let resolved_target: PathBuf = match fs::symlink_metadata(path) {
-        Ok(meta) if meta.file_type().is_symlink() => {
-            if mode_0600 {
-                bail!(
-                    "Refusing to write secret file through symlink: {}",
-                    path.display()
-                );
-            }
-            let resolved = fs::canonicalize(path).with_context(|| {
-                format!(
-                    "Refusing to write through broken symlink: {}",
-                    path.display()
-                )
-            })?;
-            if fs::metadata(&resolved).map(|m| m.is_dir()).unwrap_or(false) {
-                bail!(
-                    "Refusing to write file through symlink to directory: {}",
-                    path.display()
-                );
-            }
-            resolved
-        }
-        _ => path.to_path_buf(),
-    };
-    let dest = resolved_target.as_path();
-
-    ensure_parent(dest)?;
-    let parent = dest
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty())
-        .unwrap_or_else(|| Path::new("."));
-    let name = dest.file_name().and_then(|n| n.to_str()).unwrap_or("file");
-    let pid = std::process::id();
-    let seq = ATOMIC_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
-    let tmp = parent.join(format!(".{name}.{pid}.{seq}.tmp"));
-
-    let mut opts = fs::OpenOptions::new();
-    opts.write(true).create_new(true);
-    #[cfg(unix)]
-    if mode_0600 {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.mode(0o600);
-    }
-    #[cfg(not(unix))]
-    let _ = mode_0600;
-
-    let write_res = (|| -> Result<()> {
-        let mut file = opts
-            .open(&tmp)
-            .with_context(|| format!("Failed to create temp file: {}", tmp.display()))?;
-        file.write_all(data)
-            .with_context(|| format!("Failed to write temp file: {}", tmp.display()))?;
-        file.flush()
-            .with_context(|| format!("Failed to flush temp file: {}", tmp.display()))?;
-        Ok(())
-    })();
-
-    if let Err(err) = write_res {
-        let _ = fs::remove_file(&tmp);
-        return Err(err);
-    }
-
-    if let Err(rename_err) = fs::rename(&tmp, dest) {
-        if let Err(replace_err) =
-            replace_existing_with_backup(&tmp, dest, parent, name, pid, seq, rename_err)
-        {
-            let _ = fs::remove_file(&tmp);
-            return Err(replace_err);
-        }
-    }
-    Ok(())
-}
-
-fn replace_existing_with_backup(
-    tmp: &Path,
-    path: &Path,
-    parent: &Path,
-    name: &str,
-    pid: u32,
-    seq: u64,
-    original_err: std::io::Error,
-) -> Result<()> {
-    if path.symlink_metadata().is_err() {
-        return Err(original_err)
-            .with_context(|| format!("Failed to save file: {}", path.display()));
-    }
-    let backup = parent.join(format!(".{name}.{pid}.{seq}.bak"));
-    fs::rename(path, &backup)
-        .with_context(|| format!("Failed to back up existing file: {}", path.display()))?;
-    match fs::rename(tmp, path) {
-        Ok(()) => {
-            let _ = fs::remove_file(&backup);
-            Ok(())
-        }
-        Err(err) => {
-            let _ = fs::rename(&backup, path);
-            Err(err).with_context(|| format!("Atomic file save failed: {}", path.display()))
-        }
-    }
-}
-
 /// Draft key format: `"{conv_key}"` for conversation root or `"{conv_key}#thread:{root_msg_id}"` for thread replies.
 pub fn load_drafts() -> HashMap<String, String> {
     load_drafts_from(&drafts_path()).unwrap_or_default()
@@ -648,7 +526,8 @@ pub fn save_drafts(drafts: &HashMap<String, String>) -> Result<()> {
 
 pub fn save_drafts_to(drafts: &HashMap<String, String>, path: &Path) -> Result<()> {
     let bytes = serde_json::to_vec_pretty(drafts)?;
-    write_atomic(path, &bytes)
+    write_atomic_config(path, &bytes)
+        .with_context(|| format!("Failed to save drafts: {}", path.display()))
 }
 
 fn parse_env_bool(input: &str) -> Option<bool> {
@@ -677,6 +556,7 @@ pub(crate) fn expand_tilde(input: &str) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bitefoundry_auth::write_atomic_0600;
     use std::sync::Mutex;
 
     static ENV_LOCK: Mutex<()> = Mutex::new(());
@@ -900,15 +780,23 @@ mod tests {
     fn test_write_atomic_and_0600_and_missing_config_load() {
         let dir = tempfile::tempdir().unwrap();
         let target = dir.path().join("sub/settings.toml");
-        write_atomic(&target, b"first = 1\n").unwrap();
+        write_atomic_config(&target, b"first = 1\n").unwrap();
         assert_eq!(fs::read(&target).unwrap(), b"first = 1\n");
 
-        write_atomic(&target, b"second = 2\n").unwrap();
+        write_atomic_config(&target, b"second = 2\n").unwrap();
         assert_eq!(fs::read(&target).unwrap(), b"second = 2\n");
 
         let secret = dir.path().join("sub/credentials.json");
         write_atomic_0600(&secret, b"{\"token\":\"abc\"}").unwrap();
         assert_eq!(fs::read(&secret).unwrap(), b"{\"token\":\"abc\"}");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(
+                fs::metadata(&secret).unwrap().permissions().mode() & 0o777,
+                0o600
+            );
+        }
 
         let leftovers: Vec<_> = fs::read_dir(dir.path().join("sub"))
             .unwrap()
@@ -916,7 +804,7 @@ mod tests {
             .filter(|e| {
                 let n = e.file_name();
                 let s = n.to_string_lossy();
-                s.ends_with(".tmp") || s.ends_with(".bak")
+                s.ends_with(".tmp") || s.contains(".tmp.") || s.ends_with(".bak")
             })
             .collect();
         assert!(leftovers.is_empty());
@@ -1130,7 +1018,7 @@ mod tests {
         }
 
         // Non-secret write through symlink writes to real target and preserves symlink.
-        write_atomic(&cfg_link, b"notify = false\n").unwrap();
+        write_atomic_config(&cfg_link, b"notify = false\n").unwrap();
         assert!(fs::symlink_metadata(&cfg_link)
             .unwrap()
             .file_type()
@@ -1144,7 +1032,7 @@ mod tests {
             &dotfiles_dir.join("missing.toml"),
             &dangling_link
         ));
-        let err = write_atomic(&dangling_link, b"x = 1\n").unwrap_err();
+        let err = write_atomic_config(&dangling_link, b"x = 1\n").unwrap_err();
         assert!(err.to_string().contains("broken symlink"), "{err}");
 
         // Symlink to directory must fail.
@@ -1152,28 +1040,41 @@ mod tests {
         fs::create_dir_all(&sub_dir).unwrap();
         let dir_link = cfg_dir.join("dir_link.toml");
         if try_create_dir_symlink(&sub_dir, &dir_link) {
-            let err = write_atomic(&dir_link, b"x = 1\n").unwrap_err();
+            let err = write_atomic_config(&dir_link, b"x = 1\n").unwrap_err();
             assert!(err.to_string().contains("directory"), "{err}");
         }
 
-        // Secret writes (0600 or credentials.json) must refuse symlinks without touching target.
+        // Both credential persistence and the explicit writer must refuse symlinks.
         let real_secret = dotfiles_dir.join("secret.json");
-        fs::write(&real_secret, b"original-secret").unwrap();
+        write_atomic_0600(&real_secret, b"original-secret").unwrap();
         let secret_link = cfg_dir.join("credentials.json");
         assert!(try_create_file_symlink(&real_secret, &secret_link));
 
-        let err_auto = write_atomic(&secret_link, b"overwrite").unwrap_err();
+        let _lock = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _env = env_for(&cfg_dir, &[("TEAMS_DISABLE_KEYRING", "1")]);
+        let tokens = crate::auth::StoredTokens {
+            access_token: "test-token".into(),
+            refresh_token: None,
+            expires_at: 1_900_000_000,
+            client_id: "test-client".into(),
+            tenant_id: "common".into(),
+            user_id: None,
+            user_display_name: None,
+            user_email: None,
+            auth_mode: "pkce".into(),
+        };
+        let err_store = crate::auth::save_stored_tokens(&tokens).unwrap_err();
         assert!(
-            err_auto
+            err_store
                 .to_string()
-                .contains("Refusing to write secret file through symlink"),
-            "{err_auto}"
+                .contains("Refusing to write sensitive file through symlink"),
+            "{err_store}"
         );
         let err_0600 = write_atomic_0600(&secret_link, b"overwrite").unwrap_err();
         assert!(
             err_0600
                 .to_string()
-                .contains("Refusing to write secret file through symlink"),
+                .contains("Refusing to write sensitive file through symlink"),
             "{err_0600}"
         );
         assert_eq!(fs::read(&real_secret).unwrap(), b"original-secret");

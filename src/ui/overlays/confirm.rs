@@ -1,12 +1,8 @@
-//! Intentional-friction confirmation dialog powered by `bitefoundry_tui_chrome`.
-//!
-//! - [`ConfirmFriction::Standard`] accepts `Enter` / `y` / `Y` for safe local confirmations
-//!   (such as quitting with an unsent draft).
-//! - [`ConfirmFriction::DestructiveUppercaseY`] requires uppercase `'Y'` (`Shift+Y` or Korean
-//!   `Shift+ㅛ`) ONLY for irreversible remote actions (such as permanently deleting a message);
-//!   `Enter` and lowercase `'y'` are safely ignored.
+//! Connects the shared confirmation modal to Teams actions and mouse hit targets.
 
-use bitefoundry_tui_chrome::{render_confirm_modal_with_layout, ConfirmOutcome, ConfirmSpec};
+use bitefoundry_tui_chrome::confirm::{
+    render_confirm_modal_with_layout, ConfirmOutcome, ConfirmSpec,
+};
 use ratatui::{
     crossterm::event::{KeyCode, KeyEvent, KeyModifiers},
     layout::Rect,
@@ -27,7 +23,7 @@ pub struct ConfirmDialog {
 }
 
 impl ConfirmDialog {
-    /// Creates a [`ConfirmFriction::Standard`] confirmation dialog for safe local actions.
+    /// Creates a standard confirmation dialog for safe local actions.
     pub fn new(message: impl Into<String>, on_confirm: Option<Action>) -> Self {
         Self {
             spec: ConfirmSpec::standard("Confirm", message),
@@ -40,8 +36,7 @@ impl ConfirmDialog {
         Self { spec, on_confirm }
     }
 
-    /// Creates a [`ConfirmFriction::DestructiveUppercaseY`] confirmation dialog with
-    /// structured blast-radius rows for irreversible remote mutations.
+    /// Creates a confirmation dialog requiring uppercase `Y` for irreversible remote mutations.
     pub fn destructive(
         title: impl Into<String>,
         summary: impl Into<String>,
@@ -55,8 +50,7 @@ impl ConfirmDialog {
         Self { spec, on_confirm }
     }
 
-    /// Evaluates a raw [`KeyEvent`] directly through [`ConfirmSpec::handle_key`], honoring
-    /// Korean 2-beolsik IME normalization and [`ConfirmFriction::DestructiveUppercaseY`].
+    /// Evaluates a raw [`KeyEvent`] through [`ConfirmSpec::handle_key`].
     pub fn handle_key(&mut self, key: KeyEvent) -> OverlayOutcome {
         match self.spec.handle_key(key) {
             ConfirmOutcome::Confirmed => {
@@ -69,29 +63,28 @@ impl ConfirmDialog {
     }
 
     pub fn handle(&mut self, action: &Action) -> OverlayOutcome {
-        match action {
-            Action::Activate => self.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+        let key = match action {
+            Action::Activate => KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
             Action::Input(ch) => {
                 let mods = if ch.is_ascii_uppercase() {
                     KeyModifiers::SHIFT
                 } else {
                     KeyModifiers::NONE
                 };
-                self.handle_key(KeyEvent::new(KeyCode::Char(*ch), mods))
+                KeyEvent::new(KeyCode::Char(*ch), mods)
             }
-            Action::CloseOverlay => {
-                self.handle_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE))
-            }
-            Action::Quit => OverlayOutcome::NotHandled,
+            Action::CloseOverlay => KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE),
+            Action::Quit => return OverlayOutcome::NotHandled,
             Action::QuitConfirm => {
-                if matches!(self.on_confirm, Some(Action::Quit)) {
+                return if matches!(self.on_confirm, Some(Action::Quit)) {
                     OverlayOutcome::Handled
                 } else {
                     OverlayOutcome::NotHandled
-                }
+                };
             }
-            _ => OverlayOutcome::Handled,
-        }
+            _ => return OverlayOutcome::Handled,
+        };
+        self.handle_key(key)
     }
 
     pub fn draw(&self, frame: &mut Frame, area: Rect, ui: &UiState, hitmap: &mut HitMap) {
