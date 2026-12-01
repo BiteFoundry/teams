@@ -13,55 +13,13 @@ concurrency:
 
 permissions: {}
 
-env:
-  CARGO_TERM_COLOR: always
-  CARGO_INCREMENTAL: 0
-  RUST_BACKTRACE: 1
-
 jobs:
   check:
-    name: Check, Lint & Test
-    runs-on: ubuntu-latest
     permissions:
       contents: read
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        with:
-          persist-credentials: false
-
-      - name: Install Rust toolchain
-        run: rustup toolchain install --no-self-update
-
-      - name: Install CI tools
-        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2
-        with:
-          tool: cargo-nextest,cargo-machete
-
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-
-      - name: Format check
-        run: cargo fmt --all -- --check
-
-      - name: Unused dependencies check
-        run: cargo machete --with-metadata
-
-      - name: Check (default features)
-        run: cargo check --locked --profile ci --all-targets
-
-      - name: Check (no-default-features)
-        run: cargo check --locked --profile ci --no-default-features --all-targets
-
-      - name: Clippy (default features)
-        run: cargo clippy --profile ci --all-targets -- -D warnings
-
-      - name: Clippy (no-default-features)
-        run: cargo clippy --profile ci --no-default-features --all-targets -- -D warnings
-
-      - name: Test
-        run: cargo nextest run --cargo-profile ci --all-targets
-
-      - name: Doc tests
-        run: cargo test --profile ci --doc
-
-      - name: Version sync check
-        run: node scripts/sync-version.mjs --check
+    uses: BiteFoundry/.github/.github/workflows/reusable-rust-ci.yml@9af072262b5b4b2683aeaaaa3f873f559e02584a # v1.0.0
+    with:
+      workspace: false
+      check-no-default-features: true
+      profile: ci
+      post-check: sync-version
