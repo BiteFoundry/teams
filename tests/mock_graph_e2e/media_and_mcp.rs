@@ -462,10 +462,22 @@ async fn mcp_cli_read_only_and_output_budget() {
     );
     assert_eq!(truncated["result"]["isError"], false, "{truncated}");
     let text = truncated["result"]["content"][0]["text"].as_str().unwrap();
-    let (kept, notice) = text.split_once("\n\n").unwrap();
-    assert_eq!(kept.chars().count(), 128);
-    assert!(notice.contains("truncated"));
-    assert!(truncated["result"].get("structuredContent").is_none());
+    assert!(text.chars().count() <= 128);
+    let payload: Value = serde_json::from_str(text).expect("truncated output must be valid JSON");
+    assert_eq!(payload, truncated["result"]["structuredContent"]);
+
+    let kept_query = payload["query"].as_str().unwrap();
+    assert!(!kept_query.is_empty());
+    let omitted_query = long_query.trim().strip_prefix(kept_query).unwrap();
+    assert!(!omitted_query.is_empty());
+    assert_eq!(
+        payload["truncated"]["omitted_chars"],
+        json!(omitted_query.chars().count())
+    );
+    assert!(payload["truncated"]["hint"]
+        .as_str()
+        .unwrap()
+        .contains("--max-output-chars"));
 }
 
 #[tokio::test]
