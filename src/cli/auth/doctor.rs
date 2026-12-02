@@ -45,7 +45,7 @@ fn collect_cache_counts(db: &Path) -> Result<(usize, usize)> {
     if !db.try_exists()? {
         return Ok((0, 0));
     }
-    let storage = Storage::open(db)?;
+    let storage = Storage::open_readonly(db)?;
     Ok((
         storage.list_conversations()?.len(),
         storage.list_teams()?.len(),

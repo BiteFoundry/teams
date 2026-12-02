@@ -512,6 +512,28 @@ mod tests {
     use super::*;
     use crate::models::{ChannelSummary, ConversationKind, ConversationTarget, MentionInfo};
 
+    #[test]
+    fn storage_open_keeps_pool_writer_pragmas() {
+        let dir = tempfile::tempdir().unwrap();
+        let storage = Storage::open(&dir.path().join("cache.db")).unwrap();
+        let conn = storage.lock_conn().unwrap();
+        let journal_mode: String = conn
+            .pragma_query_value(None, "journal_mode", |row| row.get(0))
+            .unwrap();
+        let synchronous: i64 = conn
+            .pragma_query_value(None, "synchronous", |row| row.get(0))
+            .unwrap();
+        let cache_size: i64 = conn
+            .pragma_query_value(None, "cache_size", |row| row.get(0))
+            .unwrap();
+        assert_eq!(journal_mode, "wal");
+        assert_eq!(synchronous, 1); // NORMAL
+        assert_eq!(
+            cache_size,
+            i64::from(SqlitePoolConfig::default().cache_size_kib)
+        );
+    }
+
     fn sample_chat(
         id: &str,
         title: &str,

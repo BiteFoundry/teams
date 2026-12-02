@@ -371,6 +371,59 @@ fn test_retry_class_never_replays_writes_after_gateway_errors() {
     }
 }
 
+#[tokio::test]
+async fn test_rename_upload_put_not_retried_on_gateway_error() {
+    use axum::{http::StatusCode, Router};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let hits = Arc::new(AtomicUsize::new(0));
+    let counter = hits.clone();
+    let app = Router::new().fallback(move || {
+        let hits = counter.clone();
+        async move {
+            hits.fetch_add(1, Ordering::SeqCst);
+            (
+                StatusCode::BAD_GATEWAY,
+                [("Retry-After", "0")],
+                "bad gateway",
+            )
+        }
+    });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+
+    let cfg = AppConfig {
+        graph_base_url: format!("http://{addr}/v1.0"),
+        ..Default::default()
+    };
+    let tok = crate::auth::StoredTokens {
+        access_token: "tok".into(),
+        refresh_token: None,
+        expires_at: 9_999_999_999,
+        client_id: "c".into(),
+        tenant_id: "t".into(),
+        user_id: None,
+        user_display_name: None,
+        user_email: None,
+        auth_mode: "access_token".into(),
+    };
+    let client = GraphClient::new(cfg.clone(), AuthManager::from_tokens(cfg, tok)).unwrap();
+
+    let err = client
+        .put_bytes::<serde_json::Value>(
+            "/me/drive/root:/a.txt:/content?@microsoft.graph.conflictBehavior=rename",
+            b"data".to_vec(),
+            Some("application/octet-stream"),
+        )
+        .await
+        .expect_err("a 502 on a rename upload must not be replayed");
+    assert_eq!(hits.load(Ordering::SeqCst), 1);
+    assert!(format!("{err:#}").contains("): 502"), "{err:#}");
+}
+
 #[test]
 fn test_retry_after_cap_at_30_secs() {
     let mut headers = reqwest::header::HeaderMap::new();

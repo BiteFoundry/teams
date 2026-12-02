@@ -2,8 +2,8 @@
 
 use anyhow::{Context, Result};
 use bitefoundry_sqlite::{
-    apply_reader_pragmas, apply_writer_pragmas, column_exists, ensure_fts5_table, set_user_version,
-    user_version, FtsTokenizer, SqlitePoolConfig,
+    apply_reader_pragmas, column_exists, ensure_fts5_table, set_user_version, user_version,
+    FtsTokenizer, SqlitePoolConfig,
 };
 use rusqlite::Connection;
 
@@ -304,12 +304,11 @@ fn ensure_messages_fts(conn: &Connection, is_memory: bool, prev_user_version: i6
     Ok(messages_trigram)
 }
 
-/// Initializes SQLite PRAGMAs, tables, indexes, and FTS5 virtual table.
+/// Initializes tables, indexes, and FTS5 virtual table. Connection PRAGMAs (journal mode,
+/// cache size, …) stay as the opening `SqlitePool` set them, including its network-filesystem
+/// `DELETE` journal fallback.
 /// Returns `true` if `messages_fts` uses the `trigram` tokenizer, `false` if using `unicode61`.
 pub fn init_connection(conn: &Connection, is_memory: bool) -> Result<bool> {
-    apply_writer_pragmas(conn, &SqlitePoolConfig::default())
-        .context("Failed to configure SQLite PRAGMAs")?;
-
     let mut prev_user_version: i64 = 0;
     if !is_memory {
         let (ver, fast_path) = check_fast_path_version(conn);
@@ -402,10 +401,6 @@ mod tests {
                     SCHEMA_USER_VERSION_UNICODE61
                 }
             );
-            let cache_size: i32 = conn
-                .query_row("PRAGMA cache_size;", [], |row| row.get(0))
-                .unwrap();
-            assert_eq!(cache_size, -8000);
 
             for required in [
                 "conversations",
@@ -457,6 +452,31 @@ mod tests {
             .query_row("PRAGMA cache_size;", [], |row| row.get(0))
             .unwrap();
         assert_eq!(reader_cache, -4000);
+    }
+
+    #[test]
+    fn init_connection_preserves_pool_journal_settings() {
+        // A network-filesystem pool opens with a DELETE journal; schema setup must keep it.
+        let dir = tempdir().unwrap();
+        let conn = Connection::open(dir.path().join("nfs.db")).unwrap();
+        conn.execute_batch(
+            "PRAGMA journal_mode = DELETE; PRAGMA synchronous = FULL; PRAGMA cache_size = -1234;",
+        )
+        .unwrap();
+        init_connection(&conn, false).unwrap();
+
+        let journal_mode: String = conn
+            .pragma_query_value(None, "journal_mode", |row| row.get(0))
+            .unwrap();
+        let synchronous: i64 = conn
+            .pragma_query_value(None, "synchronous", |row| row.get(0))
+            .unwrap();
+        let cache_size: i64 = conn
+            .pragma_query_value(None, "cache_size", |row| row.get(0))
+            .unwrap();
+        assert_eq!(journal_mode, "delete");
+        assert_eq!(synchronous, 2); // FULL
+        assert_eq!(cache_size, -1234);
     }
 
     #[test]

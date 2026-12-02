@@ -68,7 +68,8 @@ pub(crate) struct GraphDeltaPage<T> {
 pub(super) enum RetryClass {
     /// GET / PUT / PATCH / DELETE and read-only `$batch`: retry 429, 502, 503 and 504.
     Idempotent,
-    /// Plain POST writes (send, reply, create chat, createLink…): retry 429 and 503 only.
+    /// Plain POST writes (send, reply, create chat, createLink…) and rename-on-conflict
+    /// uploads: retry 429 and 503 only.
     NonIdempotent,
 }
 
@@ -226,6 +227,12 @@ impl GraphClient {
         content_type: Option<&str>,
     ) -> Result<T> {
         let url = self.resolve_url(path_or_url);
+        // A replayed rename-on-conflict upload creates a second, renamed file.
+        let retry = if path_or_url.contains("conflictBehavior=rename") {
+            RetryClass::NonIdempotent
+        } else {
+            RetryClass::Idempotent
+        };
         let resp = self
             .execute_with_retry(
                 Method::PUT,
@@ -234,7 +241,10 @@ impl GraphClient {
                     data: Arc::from(bytes),
                     content_type: content_type.map(str::to_string),
                 },
-                ExecuteOptions::media(true),
+                ExecuteOptions {
+                    retry,
+                    ..ExecuteOptions::media(true)
+                },
             )
             .await?;
         let resp_bytes = resp

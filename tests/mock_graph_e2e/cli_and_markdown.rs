@@ -52,6 +52,41 @@ async fn doctor_reports_an_unopenable_cache_in_json_and_text() {
 }
 
 #[tokio::test]
+async fn doctor_reads_a_corrupt_cache_without_quarantining_it() {
+    let env = CliEnv::new("http://127.0.0.1:1");
+    let cache_dir = env.data_dir.join("me-user-1");
+    std::fs::create_dir_all(&cache_dir).unwrap();
+    let cache = cache_dir.join("cache.db");
+    let zeroed = vec![0u8; 4096];
+    std::fs::write(&cache, &zeroed).unwrap();
+
+    let output = env.run(&["doctor", "--json"]).await;
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let error = report["db_error"]
+        .as_str()
+        .expect("db_error must be reported");
+    assert!(error.contains("not a database"), "{error}");
+    assert!(report["cache_counts"].is_null());
+
+    assert_eq!(
+        std::fs::read(&cache).unwrap(),
+        zeroed,
+        "cache.db must be unchanged"
+    );
+    let quarantined: Vec<String> = std::fs::read_dir(&cache_dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|name| name.contains(".corrupt-"))
+        .collect();
+    assert!(quarantined.is_empty(), "{quarantined:?}");
+}
+
+#[tokio::test]
 async fn e2e_built_cli_hyphen_inputs_markdown_lists_and_partial_edit_mock_graph() {
     #[derive(Default)]
     struct CliMockState {
