@@ -1,8 +1,6 @@
 //! Frame rendering orchestration, pane dividers, hover scrollbars, and compact top bar.
 
-use bitefoundry_tui_mouse::{
-    divider_hit_rect, render_drag_drop_overlay, render_selection_highlight, ScrollbarGeom,
-};
+use bitefoundry_tui_mouse::{divider_hit_rect, render_drag_drop_overlay, ScrollbarGeom};
 use ratatui::{
     layout::Rect,
     style::{Modifier, Style},
@@ -105,9 +103,12 @@ pub fn draw(frame: &mut Frame, app: &mut AppState, ui: &mut UiState) -> Option<(
     draw_drag_drop_overlay(frame, ui);
     draw_overlays(frame, area, app, ui, &mut hitmap);
 
-    if let Some((pane, anchor, cursor)) = ui.drag_selection.active_range() {
-        render_selection_highlight(frame.buffer_mut(), pane, anchor, cursor, Style::default());
-    }
+    let sel_scroll = ui
+        .drag_selection
+        .pane()
+        .map_or(0, |p| ui.selection_scroll_offset(p));
+    ui.drag_selection
+        .record_and_highlight(frame.buffer_mut(), sel_scroll, Style::default());
 
     ui.hitmap = hitmap;
     cursor_pos

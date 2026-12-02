@@ -34,6 +34,10 @@ impl AppState {
         }
 
         let prev_key = self.active_conv_key.clone();
+        // Drop a committed selection, but keep a drag the switching click itself just armed.
+        if ui.drag_selection.has_selection() {
+            ui.drag_selection.clear();
+        }
         self.stash_and_reset_draft(ui);
         record_conversation_history(ui, prev_key, &new_key, record_history);
 

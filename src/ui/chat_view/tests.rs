@@ -1592,3 +1592,33 @@ fn track_d_cozy_long_korean_author_and_subject_and_compact_reactions_preserve_me
         "Compact subject lost characters: {stripped_compact}"
     );
 }
+
+#[test]
+fn rich_headings_render_without_raw_markdown_hash_prefixes() {
+    use crate::models::RichSpan;
+    use ratatui::style::Modifier;
+
+    let blocks: Vec<RichBlock> = (1..=3)
+        .map(|level| RichBlock::Heading {
+            level,
+            spans: vec![RichSpan::plain(format!("Heading level {level}"))],
+        })
+        .collect();
+    let theme = Theme::midnight_dark();
+    let mut out = Vec::new();
+    render_rich_blocks(&mut out, &blocks, "  ", false, None, &theme, 60, false);
+
+    assert_eq!(out.len(), 3);
+    for (i, r) in out.iter().enumerate() {
+        let text: String = r.line.spans.iter().map(|s| s.content.as_ref()).collect();
+        for raw in ["# ", "## ", "### "] {
+            assert!(!text.contains(raw), "heading kept raw {raw:?}: {text:?}");
+        }
+        assert_eq!(text, format!("  Heading level {}", i + 1));
+        let body = r.line.spans.last().expect("heading text span");
+        assert!(body.style.add_modifier.contains(Modifier::BOLD));
+    }
+    let h1 = out[0].line.spans.last().unwrap().style;
+    assert!(h1.add_modifier.contains(Modifier::UNDERLINED));
+    assert_eq!(h1.fg, theme.accent_style().fg);
+}

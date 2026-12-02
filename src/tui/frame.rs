@@ -141,14 +141,7 @@ pub(super) fn draw_frame(
         .then_some(cursor_pos)
         .flatten()
         .map(|(cx, cy)| Position::new(cx, cy));
-    let completed = terminal.apply_buffer_with_cursor(apply_cursor)?;
-
-    if ui.drag_selection.is_pending()
-        || ui.drag_selection.is_active()
-        || ui.last_frame_buf.is_none()
-    {
-        ui.last_frame_buf = Some(completed.buffer.clone());
-    }
+    terminal.apply_buffer_with_cursor(apply_cursor)?;
 
     let committed = emit_pixel_payloads(
         terminal.backend_mut().inner_mut(),

@@ -67,14 +67,19 @@ pub(in crate::ui::action) fn handle_click(
     ui.item_drag.cancel();
 
     // Arm universal drag text selection on readable content panes (0-1 cell jitter stays Pending).
-    if ui.thread_drawer_open && ui.thread_scroll.area.contains(pos) {
-        ui.drag_selection.on_down(ui.thread_scroll.area, pos);
+    let sel_pane = if ui.thread_drawer_open && ui.thread_scroll.area.contains(pos) {
+        Some(ui.thread_scroll.area)
     } else if ui.chat_scroll.area.contains(pos) {
-        ui.drag_selection.on_down(ui.chat_scroll.area, pos);
-    } else if ui.nav_area.contains(pos) {
-        ui.drag_selection.on_down(ui.nav_area, pos);
+        Some(ui.chat_scroll.area)
     } else {
-        ui.drag_selection.clear();
+        Some(ui.nav_area).filter(|a| a.contains(pos))
+    };
+    match sel_pane {
+        Some(pane) => {
+            let scroll = ui.selection_scroll_offset(pane);
+            ui.drag_selection.on_down_at(pane, pos, scroll);
+        }
+        None => ui.drag_selection.clear(),
     }
 
     if let Some(hit) = target {

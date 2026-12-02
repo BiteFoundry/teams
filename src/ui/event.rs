@@ -20,6 +20,24 @@ pub fn resolve_key_with_leader(key: KeyEvent, ui: &mut UiState) -> Option<Action
         return None;
     }
 
+    // A committed mouse selection owns Ctrl+C (copy instead of quit), `y` (read mode) and Esc.
+    if ui.drag_selection.has_selection() {
+        let norm = bitefoundry_tui_chrome::normalize_ime_key(key);
+        let plain = !norm
+            .modifiers
+            .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT);
+        match norm.code {
+            KeyCode::Char('c' | 'C') if norm.modifiers.contains(KeyModifiers::CONTROL) => {
+                return Some(Action::CopyDragSelection);
+            }
+            KeyCode::Char('y') if plain && ui.overlays.is_empty() && !ui.accepts_text_input() => {
+                return Some(Action::CopyDragSelection);
+            }
+            KeyCode::Esc => return Some(Action::ClearDragSelection),
+            _ => {}
+        }
+    }
+
     let now = Instant::now();
     if let Some(leader) = ui.leader {
         if leader.is_expired(now, WHICH_KEY_TIMEOUT)

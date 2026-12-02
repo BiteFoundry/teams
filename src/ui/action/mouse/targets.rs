@@ -65,6 +65,7 @@ pub(super) fn action_for_target(target: HitTarget) -> Action {
             ButtonId::ConfirmOk => Action::Activate,
             ButtonId::ConfirmCancel => Action::CloseOverlay,
             ButtonId::ZoomToggle => Action::ToggleZoom,
+            ButtonId::MouseCapture => Action::ToggleMouseCapture,
         },
         HitTarget::InlineAction {
             scope,

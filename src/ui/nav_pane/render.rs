@@ -139,6 +139,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &AppState, ui: &mut UiState, hit
             let selected = ui.nav_selected.min(rows.len().saturating_sub(1));
             let height = rows_area.height as usize;
             let offset = selection_offset(selected, height, rows.len());
+            ui.nav_offset = offset;
             let width = rows_area.width as usize;
 
             let mut lines = Vec::with_capacity(height);

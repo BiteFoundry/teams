@@ -1978,7 +1978,7 @@ async fn image_preview_toolbar_pills_navigate_zoom_fit_and_cycle_protocol() {
 }
 
 #[tokio::test]
-async fn drag_selection_extracts_buffer_text_highlights_and_emits_toast() {
+async fn drag_selection_persists_after_mouse_up_and_copies_on_y_or_ctrl_c() {
     use ratatui::{backend::TestBackend, style::Modifier, Terminal};
 
     let (mut app, mut ui) = test_app_and_ui();
@@ -2017,8 +2017,6 @@ async fn drag_selection_extracts_buffer_text_highlights_and_emits_toast() {
         crate::ui::draw(f, &mut app, &mut ui);
     })
     .unwrap();
-    ui.last_frame_buf = Some(term.backend().buffer().clone());
-
     let chat_rect = ui.chat_scroll.area;
     assert!(chat_rect.width > 20 && chat_rect.height > 4);
 
@@ -2060,7 +2058,7 @@ async fn drag_selection_extracts_buffer_text_highlights_and_emits_toast() {
         .modifier
         .contains(Modifier::REVERSED));
 
-    // 3) Release -> copies selection and emits "Copied selection (N chars)" toast.
+    // 3) Release -> commits a persistent `Selected` highlight with NO auto-copy.
     ui.toasts.clear();
     dispatch(
         Action::MouseUp {
@@ -2070,16 +2068,87 @@ async fn drag_selection_extracts_buffer_text_highlights_and_emits_toast() {
         &mut app,
         &mut ui,
     );
-    assert!(!ui.drag_selection.is_active());
-    let toast = ui
-        .toasts
-        .current()
-        .expect("drag selection copy must emit toast");
-    assert!(
-        toast.message.starts_with("Copied selection (") && toast.message.ends_with(" chars)"),
-        "unexpected selection toast: {}",
-        toast.message
+    assert!(ui.drag_selection.has_selection());
+    assert!(ui.toasts.current().is_none(), "mouse-up must not auto-copy");
+    term.draw(|f| {
+        crate::ui::draw(f, &mut app, &mut ui);
+    })
+    .unwrap();
+    assert!(term.backend().buffer()[(start_x, target_y)]
+        .modifier
+        .contains(Modifier::REVERSED));
+    assert_eq!(
+        ui.drag_selection.selected_text().as_deref(),
+        Some("Hello universal")
     );
+
+    // 4) `y` (read mode only) and Ctrl+C copy without quitting; the selection stays.
+    use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    let resolve = |ui: &mut UiState, code: KeyCode, mods: KeyModifiers| {
+        crate::ui::event::resolve_key_with_leader(KeyEvent::new(code, mods), ui)
+    };
+    let y = resolve(&mut ui, KeyCode::Char('y'), KeyModifiers::NONE);
+    assert_eq!(y, Some(Action::CopyDragSelection));
+    assert!(!dispatch(y.unwrap(), &mut app, &mut ui));
+    let toast = ui.toasts.current().expect("y must copy the selection");
+    assert_eq!(toast.message, "Copied selection (15 chars)");
+    assert!(ui.drag_selection.has_selection());
+    ui.toasts.clear();
+    let ctrl_c = resolve(&mut ui, KeyCode::Char('c'), KeyModifiers::CONTROL);
+    assert_eq!(ctrl_c, Some(Action::CopyDragSelection));
+    assert!(
+        !dispatch(ctrl_c.unwrap(), &mut app, &mut ui),
+        "Ctrl+C with a selection must copy, not quit"
+    );
+    assert!(ui.toasts.current().is_some());
+    ui.set_focus(Focus::Composer);
+    assert_ne!(
+        resolve(&mut ui, KeyCode::Char('y'), KeyModifiers::NONE),
+        Some(Action::CopyDragSelection),
+        "y inside the composer must stay text input"
+    );
+    ui.set_focus(Focus::Chat);
+
+    // 5) Esc clears (consumed); afterwards Ctrl+C is quit-confirm again.
+    let esc = resolve(&mut ui, KeyCode::Esc, KeyModifiers::NONE);
+    assert_eq!(esc, Some(Action::ClearDragSelection));
+    dispatch(esc.unwrap(), &mut app, &mut ui);
+    assert!(!ui.drag_selection.has_selection());
+    assert_eq!(
+        resolve(&mut ui, KeyCode::Char('c'), KeyModifiers::CONTROL),
+        Some(Action::QuitConfirm)
+    );
+
+    // 6) A plain click replaces a committed selection (reset the tracker: no double-click reply).
+    ui.clicks.reset();
+    dispatch(
+        Action::Click {
+            column: start_x,
+            row: target_y,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(handle_mouse_drag(end_x, target_y, &mut app, &mut ui));
+    dispatch(
+        Action::MouseUp {
+            column: end_x,
+            row: target_y,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(ui.drag_selection.has_selection());
+    ui.clicks.reset();
+    dispatch(
+        Action::Click {
+            column: start_x,
+            row: target_y,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(ui.drag_selection.is_pending() && !ui.drag_selection.has_selection());
 
     app.sync_ctrl.request(SyncCommand::Shutdown);
 }
@@ -3166,6 +3235,185 @@ async fn wave_dd_click_without_drag_selects_chat_and_text_selection_unaffected()
         &mut ui,
     );
     assert!(!ui.drag_selection.is_pending() && !ui.drag_selection.is_active());
+
+    app.sync_ctrl.request(SyncCommand::Shutdown);
+}
+
+#[tokio::test]
+async fn drag_selection_edge_scroll_keeps_offscreen_lines_for_copy() {
+    use ratatui::{backend::TestBackend, Terminal};
+
+    let (mut app, mut ui) = test_app_and_ui();
+    let conv = "chat:c1";
+    app.active_conv_key = Some(conv.into());
+    app.active_target = Some(ConversationTarget::Chat {
+        chat_id: "c1".into(),
+    });
+    app.messages = (0..30)
+        .map(|i| crate::models::MessageItem {
+            msg_key: format!("{conv}|m{i}"),
+            conv_key: conv.into(),
+            msg_id: format!("m{i}"),
+            parent_msg_id: None,
+            reply_to_id: None,
+            reply_to_author: None,
+            reply_to_preview: None,
+            subject: None,
+            author_id: Some("u2".into()),
+            author_name: format!("User{i}"),
+            is_me: false,
+            created_at: format!("2026-11-19T09:{:02}:00", i % 60),
+            last_modified_at: None,
+            deleted: false,
+            importance: "normal".into(),
+            message_type: "message".into(),
+            body_html: format!("<p>Scrollable line number {i}</p>"),
+            body_plain: format!("Scrollable line number {i}"),
+            attachments: vec![],
+            mentions: vec![],
+            reactions: vec![],
+            reply_count: 0,
+            web_url: None,
+        })
+        .collect();
+
+    let mut term = Terminal::new(TestBackend::new(120, 24)).unwrap();
+    let draw = |term: &mut Terminal<TestBackend>, app: &mut AppState, ui: &mut UiState| {
+        term.draw(|f| {
+            crate::ui::draw(f, app, ui);
+        })
+        .unwrap();
+    };
+    draw(&mut term, &mut app, &mut ui);
+    let chat = ui.chat_scroll.area;
+    assert!(chat.y > 0 && ui.chat_scroll.total_lines > usize::from(chat.height));
+
+    let rows: Vec<String> = {
+        let buf = term.backend().buffer();
+        (chat.top()..chat.bottom())
+            .map(|y| {
+                (chat.left()..chat.right())
+                    .map(|x| buf[(x, y)].symbol())
+                    .collect()
+            })
+            .collect()
+    };
+    let first_visible = (0..30)
+        .find(|i| {
+            rows.iter()
+                .any(|r| r.contains(&format!("Scrollable line number {i}")))
+        })
+        .expect("some message body is visible");
+    assert!(first_visible > 0, "chat must start scrolled to the tail");
+    let (anchor_rel, anchor_off) = rows
+        .iter()
+        .enumerate()
+        .find_map(|(y, r)| {
+            r.contains("Scrollable line number 29")
+                .then(|| (y, r.find("Scrollable").unwrap()))
+        })
+        .expect("newest message is visible");
+    let ax = chat.x + anchor_off as u16;
+    let ay = chat.y + anchor_rel as u16;
+
+    // Press on the newest message, then drag above the pane: each drag edge-scrolls one line.
+    dispatch(
+        Action::Click {
+            column: ax,
+            row: ay,
+        },
+        &mut app,
+        &mut ui,
+    );
+    for _ in 0..12 {
+        handle_mouse_drag(ax, chat.y - 1, &mut app, &mut ui);
+        draw(&mut term, &mut app, &mut ui);
+    }
+    assert!(ui.drag_selection.is_active());
+    assert!(
+        !ui.chat_scroll.follow_tail,
+        "edge drag must scroll the chat up"
+    );
+    dispatch(
+        Action::MouseUp {
+            column: ax,
+            row: chat.y - 1,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(ui.drag_selection.has_selection());
+
+    // Scrolling back to the tail keeps the committed selection, including lines that were
+    // offscreen when the drag started.
+    ui.chat_scroll.bottom();
+    draw(&mut term, &mut app, &mut ui);
+    let text = ui.drag_selection.selected_text().expect("selection text");
+    assert!(
+        text.contains(&format!("Scrollable line number {}", first_visible - 1)),
+        "offscreen line missing from selection: {text}"
+    );
+    assert!(text.contains("Scrollable line number 28"), "{text}");
+
+    // Switching nav tabs clears the selection.
+    dispatch(Action::SelectNavTab(1), &mut app, &mut ui);
+    assert!(!ui.drag_selection.has_selection());
+
+    app.sync_ctrl.request(SyncCommand::Shutdown);
+}
+
+#[tokio::test]
+async fn status_bar_mouse_off_pill_is_clickable_and_reenables_capture() {
+    use ratatui::{backend::TestBackend, Terminal};
+
+    let (mut app, mut ui) = test_app_and_ui();
+    let mut term = Terminal::new(TestBackend::new(160, 24)).unwrap();
+    dispatch(Action::ToggleMouseCapture, &mut app, &mut ui);
+    assert!(!ui.hover.capture_enabled);
+    term.draw(|f| {
+        crate::ui::draw(f, &mut app, &mut ui);
+    })
+    .unwrap();
+
+    let pill = ui
+        .hitmap
+        .region_of(HitTarget::Button(ButtonId::MouseCapture))
+        .expect("[Mouse: OFF] pill must register a hit target");
+    let cells: Vec<String> = {
+        let buf = term.backend().buffer();
+        (0..buf.area.width)
+            .map(|x| buf[(x, pill.y)].symbol().to_string())
+            .collect()
+    };
+    let label: String = cells[usize::from(pill.x)..usize::from(pill.right())].concat();
+    assert_eq!(label, "[Mouse: OFF]");
+    // Plain shortcut prefix text (`j/k ...`) stays non-clickable.
+    let jk = (0..cells.len() - 2)
+        .find(|&i| cells[i] == "j" && cells[i + 1] == "/" && cells[i + 2] == "k")
+        .expect("full key hints visible at 160 columns");
+    assert!(!matches!(
+        ui.hitmap.hit(pill.y, jk as u16),
+        Some(HitTarget::Button(_))
+    ));
+
+    dispatch(
+        Action::Click {
+            column: pill.x + 1,
+            row: pill.y,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(ui.hover.capture_enabled);
+    assert_eq!(ui.pending_mouse_capture_sync, Some(true));
+    term.draw(|f| {
+        crate::ui::draw(f, &mut app, &mut ui);
+    })
+    .unwrap();
+    assert!(ui
+        .hitmap
+        .region_of(HitTarget::Button(ButtonId::MouseCapture))
+        .is_none());
 
     app.sync_ctrl.request(SyncCommand::Shutdown);
 }

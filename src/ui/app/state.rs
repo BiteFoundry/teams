@@ -8,7 +8,6 @@ use bitefoundry_tui_chrome::{IconSet, LeaderState};
 use bitefoundry_tui_mouse::{
     ClickTracker, DragDropState, DragSelectionState, HoverState, PaneDividerDrag, ScrollbarDrag,
 };
-use ratatui::buffer::Buffer;
 use ratatui::crossterm::event::{KeyCode, KeyModifiers};
 use ratatui::layout::Rect;
 
@@ -413,7 +412,8 @@ pub struct UiState {
     pub scrollbar_drag: ScrollbarDrag<ScrollId>,
     pub item_drag: DragDropState<TeamsDragPayload, TeamsDropTarget>,
     pub hover: HoverState,
-    pub last_frame_buf: Option<Buffer>,
+    /// Top row index of the nav list from the last render (drag-selection scroll anchor).
+    pub nav_offset: usize,
     pub theme_picker_layout: ThemePickerLayout,
     pub theme_picker_hover: Option<usize>,
     pub nav_width_override: Option<u16>,
@@ -502,7 +502,7 @@ impl UiState {
             scrollbar_drag: ScrollbarDrag::new(),
             item_drag: DragDropState::new(),
             hover: HoverState::new(),
-            last_frame_buf: None,
+            nav_offset: 0,
             theme_picker_layout: ThemePickerLayout::default(),
             theme_picker_hover: None,
             nav_width_override: None,
@@ -604,8 +604,23 @@ impl UiState {
             || self.overlays.last().is_some_and(Overlay::accepts_text)
     }
 
+    /// Top-down logical line offset of `pane` for scroll-aware drag selection (`0` for static panes).
+    pub fn selection_scroll_offset(&self, pane: Rect) -> usize {
+        let height = usize::from(pane.height);
+        if pane == self.chat_scroll.area {
+            self.chat_scroll.offset(height)
+        } else if pane == self.thread_scroll.area {
+            self.thread_scroll.offset(height)
+        } else if pane == self.nav_area {
+            self.nav_offset
+        } else {
+            0
+        }
+    }
+
     pub fn push_overlay(&mut self, overlay: Overlay) {
         self.item_drag.cancel();
+        self.drag_selection.clear();
         self.overlays.push(overlay);
     }
 

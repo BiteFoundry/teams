@@ -168,33 +168,34 @@ fn render_heading_block(
     spans: &[RichSpan],
     ctx: &BlockRenderCtx<'_>,
 ) {
-    let prefix = match level {
-        1 => "# ",
-        2 => "## ",
-        _ => "### ",
+    // Hierarchy via color + modifiers instead of raw markdown `#` prefixes.
+    let heading_style = match level {
+        1 => ctx
+            .theme
+            .accent_style()
+            .add_modifier(Modifier::BOLD | Modifier::UNDERLINED),
+        2 => ctx.theme.accent_style().add_modifier(Modifier::BOLD),
+        _ => Style::default().add_modifier(Modifier::BOLD),
     };
     let wrapped = wrap_rich_spans(
         spans,
-        ctx.body_w.saturating_sub(prefix.len()),
+        ctx.body_w,
         ctx.theme,
         ctx.my_user_id,
         ctx.my_display_name,
         ctx.mentions,
         ctx.show_hrefs,
     );
-    for (i, line_spans) in wrapped.into_iter().enumerate() {
-        let mut full = vec![Span::styled(
-            if i == 0 {
-                format!("{}{prefix}", ctx.indent)
-            } else {
-                format!("{}{}", ctx.indent, " ".repeat(prefix.len()))
-            },
-            ctx.theme.accent_style().add_modifier(Modifier::BOLD),
-        )];
+    for line_spans in wrapped {
+        let mut full = if ctx.indent.is_empty() {
+            Vec::new()
+        } else {
+            vec![Span::raw(ctx.indent.to_string())]
+        };
         for s in line_spans {
             full.push(Span::styled(
                 s.content.into_owned(),
-                s.style.add_modifier(Modifier::BOLD),
+                heading_style.patch(s.style),
             ));
         }
         ctx.push_line(out, Line::from(full));

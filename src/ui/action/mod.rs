@@ -22,6 +22,10 @@ pub enum Action {
     Quit,
     QuitConfirm,
     Noop,
+    /// Copies the committed mouse drag selection (`Ctrl+C` / `y` while text is selected).
+    CopyDragSelection,
+    /// Clears the committed mouse drag selection (`Esc` while text is selected).
+    ClearDragSelection,
 
     // Focus & layout
     Focus(Focus),
@@ -306,6 +310,18 @@ pub use mouse::{
 pub fn dispatch(action: Action, app: &mut AppState, ui: &mut UiState) -> bool {
     if matches!(action, Action::Quit) {
         return true;
+    }
+
+    if matches!(action, Action::CopyDragSelection) {
+        if let Some(text) = ui.drag_selection.selected_text() {
+            composer::copy_selection_to_clipboard(&text, ui);
+        }
+        return false;
+    }
+
+    if matches!(action, Action::ClearDragSelection) {
+        ui.drag_selection.clear();
+        return false;
     }
 
     if matches!(action, Action::ToggleMouseCapture) {

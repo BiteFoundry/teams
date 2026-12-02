@@ -56,6 +56,7 @@ pub enum ButtonId {
     ConfirmOk,
     ConfirmCancel,
     ZoomToggle,
+    MouseCapture,
 }
 
 /// Inline quick actions shown on the selected message row.

@@ -29,6 +29,8 @@ struct StatusLeftParts<'a> {
 
 type HintSegment<'a> = (&'a str, Option<ButtonId>);
 
+const MOUSE_OFF_PILL: &str = "[Mouse: OFF]";
+
 pub(super) fn draw_status_bar(
     frame: &mut Frame,
     area: Rect,
@@ -51,8 +53,12 @@ pub(super) fn draw_status_bar(
     let focus = ui.focus();
     let left = build_status_left(app, ui, focus);
     let density_hint = format!("Ctrl+D {}", ui.density.label());
-    let (full_segments, compact_segments) =
-        build_status_segments(focus, ui.zoomed_pane.is_some(), &density_hint);
+    let (full_segments, compact_segments) = build_status_segments(
+        focus,
+        ui.zoomed_pane.is_some(),
+        !ui.hover.capture_enabled,
+        &density_hint,
+    );
 
     let badge_w = left.mode_badge.width() as u16;
     let presence_prefix_w = left.presence_prefix.width() as u16;
@@ -145,7 +151,7 @@ fn build_status_left<'a>(app: &'a AppState, ui: &UiState, focus: Focus) -> Statu
     };
 
     let sep = if ui.icons.is_ascii() { " | " } else { " · " };
-    let mut task_note = ui
+    let task_note = ui
         .tasks
         .first_running()
         .map(|t| {
@@ -156,9 +162,6 @@ fn build_status_left<'a>(app: &'a AppState, ui: &UiState, focus: Focus) -> Statu
             }
         })
         .unwrap_or_default();
-    if !ui.hover.capture_enabled {
-        task_note.push_str(" · [Mouse: OFF]");
-    }
 
     let presence_prefix = format!("{dot} ");
     let left_rest = format!("{avail} · {sync_tag}{task_note}");
@@ -179,6 +182,7 @@ fn build_status_left<'a>(app: &'a AppState, ui: &UiState, focus: Focus) -> Statu
 fn build_status_segments<'a>(
     focus: Focus,
     zoomed: bool,
+    mouse_off: bool,
     density_hint: &'a str,
 ) -> (Vec<HintSegment<'a>>, Vec<HintSegment<'a>>) {
     let mut full_segments: Vec<HintSegment<'a>> = match focus {
@@ -226,10 +230,6 @@ fn build_status_segments<'a>(
         ],
         Focus::Overlay => vec![("↑↓ Select · Enter Confirm · Esc Close ", None)],
     };
-    if zoomed && focus != Focus::Overlay {
-        full_segments.insert(0, ("[z] Unzoom", Some(ButtonId::ZoomToggle)));
-        full_segments.insert(1, (" · ", None));
-    }
 
     let mut compact_segments: Vec<HintSegment<'a>> = match focus {
         Focus::Composer => vec![
@@ -250,10 +250,21 @@ fn build_status_segments<'a>(
             (" ", None),
         ],
     };
-    if zoomed && focus != Focus::Overlay {
-        compact_segments.insert(0, ("[z] Unzoom", Some(ButtonId::ZoomToggle)));
-        compact_segments.insert(1, (" · ", None));
+    // Clickable state pills lead the hints (never the plain shortcut prefix text).
+    let mut pills: Vec<HintSegment<'a>> = Vec::new();
+    if focus != Focus::Overlay {
+        if zoomed {
+            pills.extend([("[z] Unzoom", Some(ButtonId::ZoomToggle)), (" · ", None)]);
+        }
+        if mouse_off {
+            pills.extend([
+                (MOUSE_OFF_PILL, Some(ButtonId::MouseCapture)),
+                (" · ", None),
+            ]);
+        }
     }
+    full_segments.splice(0..0, pills.iter().copied());
+    compact_segments.splice(0..0, pills);
 
     (full_segments, compact_segments)
 }

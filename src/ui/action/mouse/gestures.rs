@@ -1,10 +1,10 @@
 //! Hover tracking, divider/scrollbar drags, drag text selection, and wheel scrolling.
 
-use bitefoundry_tui_mouse::{auto_scroll_delta, extract_selection_text, DragDropOutcome, DragStep};
-use ratatui::layout::Position;
+use bitefoundry_tui_mouse::{auto_scroll_delta, DragDropOutcome, DragStep};
+use ratatui::layout::{Position, Rect};
 
 use super::drag_drop::{apply_drop, resolve_drop_feedback};
-use crate::ui::action::{composer, navigation};
+use crate::ui::action::navigation;
 use crate::ui::app::{AppState, UiState};
 use crate::ui::hitmap::{DividerId, HitTarget, ScrollId};
 use crate::ui::nav_pane::{self, NavRow};
@@ -110,14 +110,45 @@ pub fn handle_drag(column: u16, row: u16, app: &mut AppState, ui: &mut UiState) 
         }
     }
 
-    ui.drag_selection.on_drag(pos)
+    let Some(pane) = ui.drag_selection.pane() else {
+        return false;
+    };
+    let active = ui
+        .drag_selection
+        .on_drag_at(pos, ui.selection_scroll_offset(pane));
+    let delta = ui.drag_selection.edge_scroll_delta(row);
+    if delta == 0 {
+        return active;
+    }
+    scroll_selection_pane(pane, delta, app, ui);
+    ui.drag_selection
+        .on_drag_at(pos, ui.selection_scroll_offset(pane))
+}
+
+/// Edge auto-scroll while drag-selecting past the top/bottom of `pane` (`delta` = -1 / +1).
+fn scroll_selection_pane(pane: Rect, delta: isize, app: &mut AppState, ui: &mut UiState) {
+    let scroll = if pane == ui.chat_scroll.area {
+        &mut ui.chat_scroll
+    } else if pane == ui.thread_scroll.area {
+        &mut ui.thread_scroll
+    } else {
+        if pane == ui.nav_area {
+            navigation::move_nav_selection(app, ui, if delta < 0 { -1 } else { 1 });
+        }
+        return;
+    };
+    if delta < 0 {
+        scroll.scroll_up(1);
+    } else {
+        scroll.scroll_down(1);
+    }
 }
 
 /// Handles `Up(Left)` in strict gesture priority order:
 /// 1. Active `PaneDividerDrag`
 /// 2. Active `ScrollbarDrag`
 /// 3. Active/Pending `DragDropState` (click -> select chat, drop -> pin/reorder/unpin)
-/// 4. Active `DragSelectionState` -> extracts text from `last_frame_buf`, copies via arboard + OSC 52
+/// 4. Active `DragSelectionState` -> commits into `Selected` (no auto-copy; `Ctrl+C` / `y` copies)
 pub(in crate::ui::action) fn handle_up(
     column: u16,
     row: u16,
@@ -161,17 +192,11 @@ pub(in crate::ui::action) fn handle_up(
         }
     }
 
-    if let Some((pane, anchor, cursor)) = ui.drag_selection.on_up(pos) {
-        if let Some(ref buf) = ui.last_frame_buf {
-            let text = extract_selection_text(buf, pane, anchor, cursor);
-            if !text.is_empty() {
-                composer::copy_selection_to_clipboard(&text, ui);
-            }
-        }
-        return true;
-    }
-
-    false
+    let scroll = ui
+        .drag_selection
+        .pane()
+        .map_or(0, |p| ui.selection_scroll_offset(p));
+    ui.drag_selection.on_up_at(pos, scroll)
 }
 
 fn apply_scrollbar_offset(id: ScrollId, offset: usize, app: &AppState, ui: &mut UiState) {

@@ -15,6 +15,7 @@ pub(super) fn try_dispatch(
 ) -> Result<bool, Action> {
     match action {
         Action::SelectNavTab(tab) => {
+            ui.drag_selection.clear();
             ui.show_nav_rail = true;
             ui.active_nav_tab = tab.min(TAB_COUNT - 1);
             let rows = nav_pane::nav_rows_cached(app, ui);
