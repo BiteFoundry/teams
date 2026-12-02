@@ -28,6 +28,20 @@ pub struct Storage {
 
 impl Storage {
     pub fn open(path: &Path) -> Result<Self> {
+        match Self::open_once(path) {
+            Err(err) if bitefoundry_sqlite::is_corruption_error(&err) && path.exists() => {
+                let backup = bitefoundry_sqlite::quarantine_corrupt_db(path).map_err(|_| err)?;
+                eprintln!(
+                    "Warning: moved corrupt SQLite cache to {}; opening a fresh cache.",
+                    backup.display()
+                );
+                Self::open_once(path)
+            }
+            result => result,
+        }
+    }
+
+    fn open_once(path: &Path) -> Result<Self> {
         let pool = SqlitePool::open(path)?;
         let trigram_enabled = {
             let conn = pool.write_conn();
@@ -1220,6 +1234,43 @@ mod tests {
             .unwrap();
         let without_ids: Vec<&str> = without_id.iter().map(|m| m.msg_id.as_str()).collect();
         assert_eq!(without_ids, vec!["m0"]);
+    }
+
+    #[test]
+    fn open_quarantines_zeroed_cache_and_creates_a_fresh_database() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("cache.db");
+        let corrupt = [0; 4096];
+        std::fs::write(&db, corrupt).unwrap();
+
+        let storage = Storage::open(&db).unwrap();
+        assert!(storage.list_conversations().unwrap().is_empty());
+        let backups: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| {
+                path.file_name()
+                    .unwrap()
+                    .to_string_lossy()
+                    .starts_with("cache.db.corrupt-")
+            })
+            .collect();
+        assert_eq!(backups.len(), 1);
+        assert_eq!(std::fs::read(&backups[0]).unwrap(), corrupt);
+        assert!(std::fs::read(&db)
+            .unwrap()
+            .starts_with(b"SQLite format 3\0"));
+    }
+
+    #[test]
+    fn open_does_not_quarantine_a_directory() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("cache.db");
+        std::fs::create_dir(&db).unwrap();
+
+        assert!(Storage::open(&db).is_err());
+        assert!(db.is_dir());
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 
     #[test]

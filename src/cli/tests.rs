@@ -394,7 +394,13 @@ fn parses_serve_and_mcp_aliases() {
     );
 
     let cli = Cli::try_parse_from(["teams", "mcp-server"]).unwrap();
-    assert!(matches!(cli.command.unwrap(), Command::Mcp));
+    assert!(matches!(
+        cli.command.unwrap(),
+        Command::Mcp {
+            read_only: false,
+            max_output_chars: bitefoundry_mcp::DEFAULT_MAX_OUTPUT_CHARS,
+        }
+    ));
 }
 
 #[test]

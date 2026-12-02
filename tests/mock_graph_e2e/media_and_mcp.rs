@@ -405,6 +405,70 @@ async fn regression_teams_bug_13_download_by_single_message_get() {
 }
 
 #[tokio::test]
+async fn mcp_cli_read_only_and_output_budget() {
+    use std::process::Stdio;
+    use tokio::io::AsyncWriteExt;
+
+    let env = CliEnv::new("http://127.0.0.1:1");
+    let mut child = env
+        .command()
+        .args(["mcp", "--read-only", "--max-output-chars", "128"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    let long_query = "release ".repeat(40);
+    for request in [
+        json!({"jsonrpc":"2.0","id":1,"method":"tools/list"}),
+        json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"send_message","arguments":{"target":"example","markdown":"hello"}}}),
+        json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"search_messages","arguments":{"query":"release"}}}),
+        json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"search_messages","arguments":{"query":long_query}}}),
+    ] {
+        stdin
+            .write_all(format!("{request}\n").as_bytes())
+            .await
+            .unwrap();
+    }
+    drop(stdin);
+    let output = child.wait_with_output().await.unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let replies: Vec<Value> = std::str::from_utf8(&output.stdout)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let [list, blocked, short, truncated] = replies.as_slice() else {
+        panic!("expected four MCP replies: {replies:?}");
+    };
+    let tools = list["result"]["tools"].as_array().unwrap();
+    assert!(tools.iter().any(|tool| tool["name"] == "search_messages"));
+    assert!(tools
+        .iter()
+        .all(|tool| tool["annotations"]["readOnlyHint"] == true));
+    assert_eq!(blocked["result"]["isError"], true);
+    assert!(blocked["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap()
+        .contains("read-only"));
+    assert_eq!(
+        short["result"]["structuredContent"],
+        json!({"query":"release","hits":[]})
+    );
+    assert_eq!(truncated["result"]["isError"], false, "{truncated}");
+    let text = truncated["result"]["content"][0]["text"].as_str().unwrap();
+    let (kept, notice) = text.split_once("\n\n").unwrap();
+    assert_eq!(kept.chars().count(), 128);
+    assert!(notice.contains("truncated"));
+    assert!(truncated["result"].get("structuredContent").is_none());
+}
+
+#[tokio::test]
 async fn regression_teams_bug_14_mcp_list_chats_schema_and_presence_reset() {
     #[derive(Default)]
     struct Bug14State {

@@ -305,7 +305,6 @@ pub use mouse::{
 /// Returns `true` when the application should exit.
 pub fn dispatch(action: Action, app: &mut AppState, ui: &mut UiState) -> bool {
     if matches!(action, Action::Quit) {
-        app.stash_draft(ui);
         return true;
     }
 
@@ -402,7 +401,6 @@ pub(super) fn dispatch_without_overlay(
     ui: &mut UiState,
 ) -> bool {
     if matches!(action, Action::Quit) {
-        app.stash_draft(ui);
         return true;
     }
 
@@ -488,12 +486,11 @@ pub(super) fn dispatch_without_overlay(
     let action = match action {
         Action::QuitConfirm => {
             if ui.composer.is_empty() {
-                app.stash_draft(ui);
                 return true;
             }
             ui.close_overlays_of(OverlayKind::Confirm);
             ui.push_overlay(Overlay::confirm(
-                "Discard unsent draft and quit?",
+                "Quit with an unsent draft?",
                 Some(Action::Quit),
             ));
             return false;

@@ -27,6 +27,31 @@ use tempfile::TempDir;
 use tokio::net::TcpListener;
 
 #[tokio::test]
+async fn doctor_reports_an_unopenable_cache_in_json_and_text() {
+    let env = CliEnv::new("http://127.0.0.1:1");
+    let cache = env.data_dir.join("me-user-1").join("cache.db");
+    std::fs::create_dir_all(&cache).unwrap();
+
+    let output = env.run(&["doctor", "--json"]).await;
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["db_on_network_fs"], false);
+    let error = report["db_error"].as_str().unwrap();
+    assert!(error.contains("SQLite") && error.contains("cache.db"));
+    assert!(report["cache_counts"].is_null());
+
+    let output = env.run(&["doctor"]).await;
+    assert!(output.status.success());
+    assert!(String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .any(|line| line.starts_with("cache.db:") && line.contains(error)));
+}
+
+#[tokio::test]
 async fn e2e_built_cli_hyphen_inputs_markdown_lists_and_partial_edit_mock_graph() {
     #[derive(Default)]
     struct CliMockState {

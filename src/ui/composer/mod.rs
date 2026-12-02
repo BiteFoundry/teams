@@ -110,7 +110,9 @@ impl ComposerState {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.text.trim().is_empty() && self.pending_images.is_empty()
+        self.text.trim().is_empty()
+            && self.subject.trim().is_empty()
+            && self.pending_images.is_empty()
     }
 
     /// True when the composer text buffer itself has zero characters (used for empty-composer arrow scroll).

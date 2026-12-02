@@ -26,6 +26,7 @@ struct DoctorReport {
     cred_path: PathBuf,
     drafts: PathBuf,
     db: PathBuf,
+    db_on_network_fs: bool,
     dl_dir: PathBuf,
     configured_scopes: Vec<String>,
     token_file: Option<PathBuf>,
@@ -33,26 +34,22 @@ struct DoctorReport {
     auth_mode: Option<String>,
     token_expires_at: Option<String>,
     keyring_status: String,
-    cached_conversations: usize,
-    cached_teams: usize,
+    cache_counts: Result<(usize, usize), String>,
     daemon_status: DaemonStatus,
     graphics_caps: TerminalGraphicsCaps,
     extra_ca: Vec<serde_json::Value>,
     probe: Option<DoctorProbeResult>,
 }
 
-fn collect_cache_counts(db: &Path) -> (usize, usize) {
-    if !db.exists() {
-        return (0, 0);
+fn collect_cache_counts(db: &Path) -> Result<(usize, usize)> {
+    if !db.try_exists()? {
+        return Ok((0, 0));
     }
-    if let Ok(storage) = Storage::open(db) {
-        (
-            storage.list_conversations().map(|v| v.len()).unwrap_or(0),
-            storage.list_teams().map(|v| v.len()).unwrap_or(0),
-        )
-    } else {
-        (0, 0)
-    }
+    let storage = Storage::open(db)?;
+    Ok((
+        storage.list_conversations()?.len(),
+        storage.list_teams()?.len(),
+    ))
 }
 
 fn collect_extra_ca_reports() -> Vec<serde_json::Value> {
@@ -136,7 +133,8 @@ async fn collect_doctor_report(cfg: &AppConfig, probe: bool) -> Result<DoctorRep
     let auth_mode = tokens.as_ref().map(|t| t.auth_mode.clone());
     let token_expires_at = tokens.as_ref().map(|t| format_unix_ts(t.expires_at));
     let keyring_status = describe_keyring_status(tokens.as_ref(), &cred_path);
-    let (cached_conversations, cached_teams) = collect_cache_counts(&db);
+    let db_on_network_fs = bitefoundry_sqlite::is_network_filesystem(&db);
+    let cache_counts = collect_cache_counts(&db).map_err(|err| format!("{err:#}"));
     let daemon_status = crate::daemon::query_daemon_status(cfg)
         .await
         .unwrap_or_default();
@@ -155,6 +153,7 @@ async fn collect_doctor_report(cfg: &AppConfig, probe: bool) -> Result<DoctorRep
         cred_path,
         drafts,
         db,
+        db_on_network_fs,
         dl_dir,
         configured_scopes,
         token_file,
@@ -162,8 +161,7 @@ async fn collect_doctor_report(cfg: &AppConfig, probe: bool) -> Result<DoctorRep
         auth_mode,
         token_expires_at,
         keyring_status,
-        cached_conversations,
-        cached_teams,
+        cache_counts,
         daemon_status,
         graphics_caps,
         extra_ca,
@@ -196,6 +194,8 @@ fn print_doctor_json(cfg: &AppConfig, persona: Persona, report: &DoctorReport) -
             "drafts_path": report.drafts,
             "db_path": report.db,
             "db_exists": report.db.exists(),
+            "db_on_network_fs": report.db_on_network_fs,
+            "db_error": report.cache_counts.as_ref().err(),
             "download_dir": report.dl_dir,
             "github_repo": cfg.github_repo,
             "client_id": cfg.client_id,
@@ -210,10 +210,9 @@ fn print_doctor_json(cfg: &AppConfig, persona: Persona, report: &DoctorReport) -
             "auth_mode": report.auth_mode,
             "token_expires_at": report.token_expires_at,
             "logged_in": report.logged_in,
-            "cache_counts": {
-                "conversations": report.cached_conversations,
-                "teams": report.cached_teams,
-            },
+            "cache_counts": report.cache_counts.as_ref().ok().map(|(conversations, teams)| {
+                json!({ "conversations": conversations, "teams": teams })
+            }),
             "daemon": {
                 "running": report.daemon_status.running,
                 "pid": report.daemon_status.pid,
@@ -253,15 +252,21 @@ fn print_doctor_text(cfg: &AppConfig, persona: Persona, report: &DoctorReport) {
         report.cred_path.exists()
     );
     println!("drafts.json: {}", report.drafts.display());
-    println!(
+    print!(
         "cache.db: {} (exists={})",
         report.db.display(),
         report.db.exists()
     );
-    println!(
-        "cache_counts: conversations={}, teams={}",
-        report.cached_conversations, report.cached_teams
-    );
+    if report.db_on_network_fs {
+        print!(" [network filesystem: using SQLite DELETE journal mode]");
+    }
+    if let Err(error) = &report.cache_counts {
+        print!(" [error: {error}]");
+    }
+    println!();
+    if let Ok((conversations, teams)) = report.cache_counts {
+        println!("cache_counts: conversations={conversations}, teams={teams}");
+    }
     println!("download_dir: {}", report.dl_dir.display());
     println!("github_repo: {}", cfg.github_repo);
     println!(

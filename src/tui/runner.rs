@@ -553,11 +553,11 @@ impl TuiSession {
             event_reader,
             ..
         } = self;
-        app.stash_draft(&ui);
         sync_ctrl.request(SyncCommand::Shutdown);
         event_reader.pause();
         drop(event_reader);
         drop(guard);
+        app.flush_draft_on_exit(&ui);
     }
 }
 
@@ -572,7 +572,7 @@ pub(super) async fn run_with_persona_and_theme(
 ) -> Result<()> {
     let mut session =
         TuiSession::start(config, auth, graph, storage, theme_override, no_nerd_fonts)?;
-    session.run_loop().await?;
+    let result = session.run_loop().await;
     session.shutdown();
-    Ok(())
+    result
 }

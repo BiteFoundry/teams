@@ -296,6 +296,12 @@ impl Keymap {
 
         // --- Chat & Thread focus message actions ---
         for focus in [Focus::Nav, Focus::Chat, Focus::Thread] {
+            self.bind(
+                Some(focus),
+                Char(','),
+                M::NONE,
+                Action::OpenOverlay(OverlayKind::Settings),
+            );
             self.bind(Some(focus), Char('1'), M::NONE, Action::SelectNavTab(0));
             self.bind(Some(focus), Char('2'), M::NONE, Action::SelectNavTab(1));
             self.bind(Some(focus), Char('3'), M::NONE, Action::SelectNavTab(2));
@@ -352,7 +358,7 @@ impl Keymap {
         let any = None;
 
         // --- Global shortcuts ---
-        self.bind(any, Char('c'), M::CONTROL, Action::Quit);
+        self.bind(any, Char('c'), M::CONTROL, Action::QuitConfirm);
         self.bind(any, Char('q'), M::CONTROL, Action::QuitConfirm);
         self.bind(any, Esc, M::NONE, Action::CloseOverlay);
         self.bind(any, Tab, M::NONE, Action::NextFocus);
@@ -515,7 +521,7 @@ impl Keymap {
 
 fn key_matches(expected: Key, actual: KeyEvent) -> bool {
     match expected.code {
-        KeyCode::Char(exp_ch) => {
+        KeyCode::Char(exp_ch) if exp_ch != ',' => {
             let KeyCode::Char(act_ch) = actual.code else {
                 return false;
             };
@@ -546,6 +552,29 @@ mod tests {
 
     fn key(code: KeyCode, modifiers: KeyModifiers) -> KeyEvent {
         KeyEvent::new(code, modifiers)
+    }
+
+    #[test]
+    fn comma_opens_settings_in_browse_scopes() {
+        let map = Keymap::default_teams();
+        let comma = key(KeyCode::Char(','), KeyModifiers::NONE);
+        let settings = Some(Action::OpenOverlay(OverlayKind::Settings));
+        for focus in [Focus::Nav, Focus::Chat, Focus::Thread] {
+            assert_eq!(map.resolve(focus, comma), settings);
+        }
+        assert_eq!(map.resolve(Focus::Composer, comma), None);
+        assert_eq!(map.resolve(Focus::Overlay, comma), None);
+        assert_eq!(
+            map.resolve(Focus::Chat, key(KeyCode::Char(','), KeyModifiers::SHIFT)),
+            None
+        );
+        assert_eq!(
+            map.resolve(
+                Focus::Composer,
+                key(KeyCode::Char(','), KeyModifiers::CONTROL)
+            ),
+            settings
+        );
     }
 
     #[test]

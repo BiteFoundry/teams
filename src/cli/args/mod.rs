@@ -502,7 +502,14 @@ pub enum Command {
     },
     /// Start the stdio MCP (JSON-RPC 2.0) server for agents
     #[command(visible_alias = "mcp-server")]
-    Mcp,
+    Mcp {
+        /// Hide and reject tools that write data
+        #[arg(long)]
+        read_only: bool,
+        /// Character budget before truncating MCP tool output
+        #[arg(long, default_value_t = bitefoundry_mcp::DEFAULT_MAX_OUTPUT_CHARS)]
+        max_output_chars: usize,
+    },
     /// Control the background sync daemon (`start` | `stop` | `status` | `restart` | `run`)
     Daemon {
         #[command(subcommand)]
@@ -575,7 +582,7 @@ impl Command {
             | Command::PreviewFile { .. }
             | Command::Tui
             | Command::Serve { .. }
-            | Command::Mcp => false,
+            | Command::Mcp { .. } => false,
         }
     }
 }

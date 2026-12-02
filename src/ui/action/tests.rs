@@ -274,6 +274,31 @@ async fn composer_scroll_paths_keep_composer_focus() {
 }
 
 #[tokio::test]
+async fn ctrl_c_confirms_exit_with_a_subject_only_draft() {
+    use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+    let (mut app, mut ui) = test_app_and_ui();
+    ui.set_focus(Focus::Chat);
+    assert!(ui.composer.is_empty());
+    ui.composer.subject = "Release status".into();
+    assert!(!ui.composer.is_empty());
+
+    let key = KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL);
+    let action = crate::ui::event::resolve_key_with_leader(key, &mut ui).unwrap();
+    assert_eq!(action, Action::QuitConfirm);
+    assert!(!dispatch(action, &mut app, &mut ui));
+    assert_eq!(ui.overlays.last().unwrap().kind(), OverlayKind::Confirm);
+    assert!(dispatch(Action::Activate, &mut app, &mut ui));
+
+    ui.set_focus(Focus::Composer);
+    assert_eq!(
+        crate::ui::event::resolve_key_with_leader(key, &mut ui),
+        Some(Action::Copy)
+    );
+    app.sync_ctrl.request(SyncCommand::Shutdown);
+}
+
+#[tokio::test]
 async fn quit_confirm_opens_modal_when_draft_nonempty_and_overlay_body_blocks_dismiss() {
     let (mut app, mut ui) = test_app_and_ui();
     ui.composer.load_text("unsent draft");

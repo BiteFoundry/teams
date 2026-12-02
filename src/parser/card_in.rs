@@ -1,6 +1,10 @@
 //! Adaptive Card and O365 Connector Card JSON parser -> `RichBlock::Card`.
 
+use std::borrow::Cow;
+
 use bitefoundry_html::pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
+use bitefoundry_html::rich_ast::collect_raw_text;
+use scraper::Html;
 use serde_json::Value;
 
 use crate::models::{AttachmentInfo, RichBlock, RichSpan, TextStyleFlags};
@@ -130,12 +134,7 @@ fn collect_adaptive_element(
             } else if subtitle.is_none() && title.is_some() && is_subtle && body_lines.is_empty() {
                 *subtitle = Some(text.to_string());
             } else {
-                for line in text.lines() {
-                    let trimmed = line.trim();
-                    if !trimmed.is_empty() {
-                        body_lines.push(trimmed.to_string());
-                    }
-                }
+                push_card_body_lines(body_lines, text);
             }
         }
         "FactSet" => {
@@ -311,12 +310,7 @@ fn parse_o365_connector(
         .map(str::trim)
         .filter(|s| !s.is_empty())
     {
-        for line in text.lines() {
-            let trimmed = line.trim();
-            if !trimmed.is_empty() {
-                body_lines.push(trimmed.to_string());
-            }
-        }
+        push_card_body_lines(&mut body_lines, text);
     }
 
     if let Some(sections) = obj.get("sections").and_then(Value::as_array) {
@@ -355,12 +349,7 @@ fn parse_o365_connector(
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
             {
-                for line in sec_text.lines() {
-                    let trimmed = line.trim();
-                    if !trimmed.is_empty() {
-                        body_lines.push(trimmed.to_string());
-                    }
-                }
+                push_card_body_lines(&mut body_lines, sec_text);
             }
             if let Some(sec_facts) = sec_obj.get("facts").and_then(Value::as_array) {
                 for f in sec_facts {
@@ -447,6 +436,46 @@ fn ensure_card_newline(spans: &mut Vec<RichSpan>) {
     }
 }
 
+fn push_card_body_lines(body_lines: &mut Vec<String>, text: &str) {
+    body_lines.extend(
+        strip_card_comments(text, Options::empty())
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .map(str::to_owned),
+    );
+}
+
+fn strip_card_comments(input: &str, opts: Options) -> Cow<'_, str> {
+    if !input.contains("<!--") {
+        return Cow::Borrowed(input);
+    }
+    let mut code = Parser::new_ext(input, opts)
+        .into_offset_iter()
+        .filter_map(|(event, range)| {
+            matches!(event, Event::Code(_) | Event::Start(Tag::CodeBlock(_))).then_some(range)
+        })
+        .peekable();
+    let mut markdown = String::new();
+    let mut copied = 0;
+    let mut ends = input.match_indices("-->");
+    for (marker, _) in input.match_indices("<!--") {
+        while code.peek().is_some_and(|range| range.end <= marker) {
+            code.next();
+        }
+        if marker < copied || code.peek().is_some_and(|range| range.contains(&marker)) {
+            continue;
+        }
+        markdown.push_str(&input[copied..marker]);
+        let after_marker = marker + "<!--".len();
+        copied = ends
+            .find(|(end, _)| *end >= after_marker)
+            .map_or(after_marker, |(end, closer)| end + closer.len());
+    }
+    markdown.push_str(&input[copied..]);
+    Cow::Owned(markdown)
+}
+
 /// Parses Adaptive Card / O365 Connector Card Markdown (`TextBlock`, `FactSet`, etc.)
 /// into styled [`RichSpan`]s via `bitefoundry_html::pulldown_cmark`, preserving explicit `\n` breaks.
 pub fn parse_card_markdown_spans(input: &str) -> Vec<RichSpan> {
@@ -467,7 +496,9 @@ pub fn parse_card_markdown_spans(input: &str) -> Vec<RichSpan> {
     let mut table_cell_idx: usize = 0;
     let mut spans: Vec<RichSpan> = Vec::new();
 
-    for event in Parser::new_ext(input, opts) {
+    let input = strip_card_comments(input, opts);
+    let mut events = Parser::new_ext(&input, opts).peekable();
+    while let Some(event) = events.next() {
         match event {
             Event::Start(tag) => match tag {
                 Tag::Paragraph => {
@@ -544,6 +575,7 @@ pub fn parse_card_markdown_spans(input: &str) -> Vec<RichSpan> {
                     next.code = true;
                     style_stack.push(next);
                 }
+                Tag::HtmlBlock => ensure_card_newline(&mut spans),
                 Tag::TableHead => {
                     ensure_card_newline(&mut spans);
                     in_table_head = true;
@@ -597,6 +629,7 @@ pub fn parse_card_markdown_spans(input: &str) -> Vec<RichSpan> {
                 TagEnd::List(_) => {
                     list_stack.pop();
                 }
+                TagEnd::HtmlBlock => ensure_card_newline(&mut spans),
                 TagEnd::TableHead => {
                     in_table_head = false;
                 }
@@ -629,10 +662,18 @@ pub fn parse_card_markdown_spans(input: &str) -> Vec<RichSpan> {
                 push_card_span(&mut spans, "────────────────", &default_style);
             }
             Event::InlineHtml(raw) | Event::Html(raw) => {
-                let lower = raw.trim().to_ascii_lowercase();
-                if lower == "<br>" || lower == "<br/>" || lower == "<br />" {
-                    push_card_span(&mut spans, "\n", &default_style);
+                let mut raw = raw.into_string();
+                while let Some(Event::Html(line)) = events.next_if(|e| matches!(e, Event::Html(_)))
+                {
+                    raw.push_str(&line);
                 }
+                let fragment = Html::parse_fragment(&raw);
+                let style = style_stack.last().unwrap_or(&default_style);
+                push_card_span(
+                    &mut spans,
+                    &collect_raw_text(fragment.root_element()),
+                    style,
+                );
             }
             _ => {}
         }
@@ -656,6 +697,44 @@ pub fn parse_card_markdown_spans(input: &str) -> Vec<RichSpan> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn card_markdown_preserves_visible_text_around_comments_and_html() {
+        for (input, expected) in [
+            (
+                "Summary\n<!-- note\nImportant detail",
+                "Summary\nnote\nImportant detail",
+            ),
+            ("Status:\n<div>Build failed</div>", "Status:\nBuild failed"),
+            (
+                "Status:<!-- hidden\ntext --> done<br>Now",
+                "Status: done\nNow",
+            ),
+            (
+                "<div title=\"a > b\">\nBuild &amp; test<br />failed\n</div>",
+                "Build & test\nfailed",
+            ),
+            (
+                "`<!-- literal -->`\n\n```html\n<!-- literal -->\n```",
+                "<!-- literal -->\n<!-- literal -->",
+            ),
+            ("<!-- hidden -->", ""),
+        ] {
+            let text: String = parse_card_markdown_spans(input)
+                .iter()
+                .map(|span| span.text.as_str())
+                .collect();
+            assert_eq!(text.trim(), expected, "{input:?}");
+        }
+        let card = serde_json::json!({
+            "type": "AdaptiveCard",
+            "body": [{"type": "TextBlock", "text": "Summary\n<!-- hidden\ncomment -->\nImportant detail"}]
+        });
+        let Some(RichBlock::Card { body_lines, .. }) = parse_card_value(&card, None) else {
+            panic!("expected a card");
+        };
+        assert_eq!(body_lines, ["Summary", "Important detail"]);
+    }
 
     #[test]
     fn test_is_card_content_type_case_insensitive() {

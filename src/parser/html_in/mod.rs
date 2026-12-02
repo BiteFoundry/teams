@@ -44,12 +44,10 @@ struct TeamsCardFormatter;
 impl CustomBlockFormatter<TeamsCardExt> for TeamsCardFormatter {
     fn format_plain(&self, card: &TeamsCardExt) -> Option<String> {
         let card_plain = |raw: &str| -> String {
-            let spans = crate::parser::card_in::parse_card_markdown_spans(raw);
-            if spans.is_empty() {
-                raw.to_string()
-            } else {
-                spans.iter().map(|s| s.text.as_str()).collect()
-            }
+            crate::parser::card_in::parse_card_markdown_spans(raw)
+                .iter()
+                .map(|s| s.text.as_str())
+                .collect()
         };
         let mut lines = Vec::new();
         if let Some(t) = card.title.as_deref().filter(|s| !s.is_empty()) {

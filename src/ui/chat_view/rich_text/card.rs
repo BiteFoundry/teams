@@ -96,11 +96,7 @@ fn parse_card_line(
     ctx: &BlockRenderCtx<'_>,
 ) -> Vec<Span<'static>> {
     let rich = crate::parser::card_in::parse_card_markdown_spans(text);
-    if rich.is_empty() {
-        vec![Span::styled(text.to_string(), base_style)]
-    } else {
-        card_rich_to_spans(&rich, base_style, card_bg, ctx.theme, ctx.show_hrefs)
-    }
+    card_rich_to_spans(&rich, base_style, card_bg, ctx.theme, ctx.show_hrefs)
 }
 
 fn build_card_fact_spans(

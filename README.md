@@ -5,9 +5,9 @@
 **Read Microsoft Teams chats and channel threads, send Markdown messages, and search cached conversations from the terminal.**
 
 [![npm version](https://img.shields.io/npm/v/%40bitefoundry%2Fteams?color=7aa2f7&label=%40bitefoundry%2Fteams&logo=npm)](https://www.npmjs.com/package/@bitefoundry/teams)
-[![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-565f89)](docs/NPM.md)
+[![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-565f89)](https://github.com/BiteFoundry/teams/blob/master/docs/NPM.md)
 [![Built with Rust & Ratatui](https://img.shields.io/badge/Rust-Ratatui-e0af68?logo=rust&logoColor=white)](https://ratatui.rs)
-[![License: MIT](https://img.shields.io/badge/License-MIT-9ece6a)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/License-MIT-9ece6a)](https://github.com/BiteFoundry/teams/blob/master/LICENSE)
 [![BiteFoundry/teams MCP server](https://glama.ai/mcp/servers/BiteFoundry/teams/badges/score.svg)](https://glama.ai/mcp/servers/BiteFoundry/teams)
 
 [BiteFoundry](https://bitefoundry.dev/#app-teams) · [Latest release notes](https://github.com/BiteFoundry/teams/releases/latest)
@@ -51,7 +51,7 @@ teams login --client-id YOUR_CLIENT_ID --tenant-id YOUR_TENANT_ID
 teams
 ```
 
-Docs & architecture: [bitefoundry.dev/teams](https://bitefoundry.dev/teams) · [Engineering Design (`docs/design.md`)](docs/design.md)
+Docs & architecture: [bitefoundry.dev/teams](https://bitefoundry.dev/teams) · [Engineering Design (`docs/design.md`)](https://github.com/BiteFoundry/teams/blob/master/docs/design.md)
 
 ```sh
 teams read "Release Room" --json
@@ -59,13 +59,13 @@ teams read "Release Room" --json
 
 Read a conversation in compact JSON. The response identifies omitted fields and distinguishes loaded thread replies from the total. For full detail, add `--full` in the CLI or pass `compact: false` to `get_messages` and `get_thread` in MCP.
 
-IT administrators can register the app, select delegated permissions and verify a sign-in in Entra. For the public Microsoft Graph Command Line Tools client, run `teams login`. [Company app registration guide](docs/ENTERPRISE.md)
+IT administrators can register the app, select delegated permissions and verify a sign-in in Entra. For the public Microsoft Graph Command Line Tools client, run `teams login`. [Company app registration guide](https://github.com/BiteFoundry/teams/blob/master/docs/ENTERPRISE.md)
 
 Update a global npm install with `npm install -g @bitefoundry/teams@latest`. For a standalone binary from [GitHub Releases](https://github.com/BiteFoundry/teams/releases), use `teams update`. To build from source, run `cargo build --release --locked`.
 
 > **External Token Brokers & Custom Entra ID Apps:** Supports `TEAMS_ACCESS_TOKEN`, `TEAMS_TOKEN_FILE`, `TEAMS_TOKEN_REFRESH_CMD` (including `az account get-access-token`), and custom `--client-id` / `--tenant-id`. Run `teams whoami` or `teams doctor --probe` for instant JWT scope diagnostics.
 >
-> **Corporate TLS-inspecting proxies:** Teams trusts the bundled Mozilla roots and the OS certificate store. If requests still fail with `tls_untrusted_certificate`, export the corporate root CA as PEM and set `TEAMS_EXTRA_CA_PEM=<path>` (`SSL_CERT_FILE` and `NODE_EXTRA_CA_CERTS` are also read). See [docs/ENTERPRISE.md](docs/ENTERPRISE.md#corporate-proxy-and-custom-root-ca).
+> **Corporate TLS-inspecting proxies:** Teams trusts the bundled Mozilla roots and the OS certificate store. If requests still fail with `tls_untrusted_certificate`, export the corporate root CA as PEM and set `TEAMS_EXTRA_CA_PEM=<path>` (`SSL_CERT_FILE` and `NODE_EXTRA_CA_CERTS` are also read). See [docs/ENTERPRISE.md](https://github.com/BiteFoundry/teams/blob/master/docs/ENTERPRISE.md#corporate-proxy-and-custom-root-ca).
 
 ---
 
@@ -92,7 +92,7 @@ All TUI shortcuts are defined in a single action registry (`TEAMS_ACTIONS`) that
 | `o` / `s` / `F5 / R` | Browse / Global | Load older message page (`o`) / sync deep history 150 (`s`) / refresh conversations (`F5 / R`) |
 | `/` / `Ctrl+N` / `Ctrl+P` / `Ctrl+U` | Global / Stream | Search local FTS5 cache / new chat / update Presence / **Room Info & Members** (`Ctrl+U` in stream) |
 | `z` / `Ctrl+B` / `Ctrl+D` | Browse / Global | **Toggle Pane Zoom** (`z`) / toggle left navigation rail / toggle **Cozy / Compact** density (`Ctrl+D` in stream) |
-| `T` / `Ctrl+,` / `?` / `Ctrl+Q` | Browse / Global | **Live-Preview Theme Picker** (`T`) / **Settings** / full help overlay / safe quit |
+| `T` / `,` or `Ctrl+,` / `?` / `Ctrl+Q` | Browse / Global | **Live-Preview Theme Picker** (`T`) / **Settings** / full help overlay / safe quit |
 
 ### Themes & Customization
 
@@ -188,7 +188,7 @@ curl -X POST http://127.0.0.1:8788/conversations/Elena%20Park/messages \
   -d '{"markdown":"Build is green — ready to ship!"}'
 ```
 
-Full endpoint & schema docs: **[docs/API.md](docs/API.md)** · **[docs/openapi.yaml](docs/openapi.yaml)**
+Full endpoint & schema docs: **[docs/API.md](https://github.com/BiteFoundry/teams/blob/master/docs/API.md)** · **[docs/openapi.yaml](https://github.com/BiteFoundry/teams/blob/master/docs/openapi.yaml)**
 
 ### MCP Server (`teams mcp`)
 
@@ -211,7 +211,15 @@ claude mcp add teams -- teams mcp
 }
 ```
 
-Full tool schemas & client setups: **[docs/MCP.md](docs/MCP.md)** · **[docs/NPM.md](docs/NPM.md)**
+Full tool schemas & client setups: **[docs/MCP.md](https://github.com/BiteFoundry/teams/blob/master/docs/MCP.md)** · **[docs/NPM.md](https://github.com/BiteFoundry/teams/blob/master/docs/NPM.md)**
+
+---
+
+## Security & Privacy
+
+Teams uses delegated Microsoft Graph permissions for the signed-in account. OAuth tokens use the OS keyring when available, with a local credentials file as fallback. Cached messages live in SQLite on the machine running Teams.
+
+Start an agent with `teams mcp --read-only` to hide and reject write tools, including tools that save attachments to disk. Use `--max-output-chars <usize>` to set the tool output budget before truncation. The local HTTP API binds to loopback by default and requires a bearer token for data routes unless you explicitly enable keyless mode.
 
 ---
 
@@ -225,6 +233,8 @@ Full tool schemas & client setups: **[docs/MCP.md](docs/MCP.md)** · **[docs/NPM
 | [`@bitefoundry/sharepoint`](https://github.com/BiteFoundry/sharepoint) | `sharepoint`, `bitefoundry-onedrive` | SharePoint & OneDrive (Sites, Drives, Lists, Files) | TUI · CLI · HTTP · MCP |
 | [`@bitefoundry/atlassian`](https://github.com/BiteFoundry/atlassian) | `atlassian`, `confluence`, `conf` | Jira & Confluence (Issues, Boards, Sprints, Wiki) | TUI · CLI · HTTP · MCP |
 | [`@bitefoundry/notion`](https://github.com/BiteFoundry/notion) | `notion` | Notion (Pages, Databases, Blocks, Comments) | TUI · CLI · HTTP · MCP |
+| [`@bitefoundry/gdocs`](https://github.com/BiteFoundry/google) | `gdocs` | Google Docs (Documents, Formatting, Comments) | TUI · CLI · HTTP · MCP |
+| [`@bitefoundry/linear`](https://github.com/BiteFoundry/linear) | `linear` | Linear (Issues, Projects, Cycles) | TUI · CLI · HTTP · MCP |
 | [`@bitefoundry/obsidian`](https://github.com/BiteFoundry/obsidian) | `bitefoundry-obsidian` | Obsidian (Local Vaults, Backlinks & Knowledge Graph) | TUI · CLI · HTTP · MCP |
 
 ---

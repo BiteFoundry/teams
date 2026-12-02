@@ -993,8 +993,16 @@ impl CliEnv {
     }
 
     pub(crate) async fn run(&self, args: &[&str]) -> std::process::Output {
-        tokio::process::Command::new(env!("CARGO_BIN_EXE_teams"))
+        self.command()
             .args(args)
+            .output()
+            .await
+            .expect("run teams CLI")
+    }
+
+    pub(crate) fn command(&self) -> tokio::process::Command {
+        let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_teams"));
+        command
             .env("TEAMS_GRAPH_BASE_URL", &self.graph_base)
             .env("TEAMS_AUTH_BASE_URL", &self.auth_base)
             .env("TEAMS_ACCESS_TOKEN", &self.jwt)
@@ -1004,9 +1012,7 @@ impl CliEnv {
             .env("TEAMS_AUTO_DAEMON", "0")
             .env_remove("TEAMS_TOKEN_FILE")
             .env_remove("TEAMS_TOKEN_REFRESH_CMD")
-            .env_remove("TEAMS_EXTRA_CA_PEM")
-            .output()
-            .await
-            .expect("run teams CLI")
+            .env_remove("TEAMS_EXTRA_CA_PEM");
+        command
     }
 }

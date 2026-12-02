@@ -130,7 +130,7 @@ async fn dispatch_command(
         | Command::Update { .. }
         | Command::Tui
         | Command::Serve { .. }
-        | Command::Mcp
+        | Command::Mcp { .. }
         | Command::Daemon { .. }) => {
             Box::pin(dispatch_auth_and_app_command(
                 cfg,
@@ -233,9 +233,19 @@ async fn dispatch_auth_and_app_command(
             ))
             .await
         }
-        Command::Mcp => {
+        Command::Mcp {
+            read_only,
+            max_output_chars,
+        } => {
             let (_auth, graph, storage) = Box::pin(open_runtime(cfg, false)).await?;
-            Box::pin(crate::mcp::run(cfg.clone(), graph, storage)).await
+            Box::pin(crate::mcp::run(
+                cfg.clone(),
+                graph,
+                storage,
+                read_only,
+                max_output_chars,
+            ))
+            .await
         }
         Command::Daemon { command } => Box::pin(dispatch_daemon_command(cfg, command)).await,
         _ => unreachable!(),

@@ -79,13 +79,22 @@ impl McpHandler for TeamsMcpHandler {
 }
 
 /// Run the stdio MCP server until stdin reaches EOF.
-pub async fn run(config: AppConfig, graph: GraphClient, storage: Storage) -> Result<()> {
+pub async fn run(
+    config: AppConfig,
+    graph: GraphClient,
+    storage: Storage,
+    read_only: bool,
+    max_output_chars: usize,
+) -> Result<()> {
     eprintln!(
         "{SERVER_NAME} MCP server ready (protocol {LATEST_PROTOCOL_VERSION}, user_id={})",
         graph.my_user_id().unwrap_or("unknown")
     );
     let handler = TeamsMcpHandler::new(config, graph, storage);
-    run_stdio(server_config(), handler).await?;
+    let server = server_config()
+        .with_read_only(read_only)
+        .with_max_output_chars(max_output_chars);
+    run_stdio(server, handler).await?;
     eprintln!("{SERVER_NAME} MCP server: stdin closed, shutting down");
     Ok(())
 }
@@ -134,7 +143,7 @@ async fn call_tool(
 
 fn to_tool_output(outcome: Result<Value, String>) -> ToolCallOutput {
     match outcome {
-        Ok(value) => ToolCallOutput::json_pretty(&value)
+        Ok(value) => ToolCallOutput::json_structured(&value)
             .unwrap_or_else(|_| ToolCallOutput::text(value.to_string())),
         Err(error) => {
             let payload = cli::error_json_from_message(&error);

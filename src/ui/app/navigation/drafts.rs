@@ -59,6 +59,16 @@ impl AppState {
         }
     }
 
+    pub fn flush_draft_on_exit(&mut self, ui: &UiState) {
+        if self.stash_draft_in_memory(ui) || self.draft_save_seq.load(Ordering::SeqCst) != 0 {
+            self.draft_save_seq.fetch_add(1, Ordering::SeqCst);
+            let _guard = self.draft_save_lock.lock();
+            if let Err(error) = config::save_drafts(&self.drafts) {
+                eprintln!("Warning: {error:#}");
+            }
+        }
+    }
+
     pub fn stash_and_reset_draft(&mut self, ui: &mut UiState) {
         self.stash_draft(ui);
         ui.composer.reply = None;
