@@ -1,6 +1,6 @@
 [package]
 name = "teams-cli"
-version = "0.11.7"
+version = "0.12.0"
 edition = "2021"
 description = "Microsoft Teams terminal client & AI agent toolkit (CLI, TUI, HTTP API, MCP)"
 repository = "https://github.com/BiteFoundry/teams"
@@ -36,20 +36,21 @@ anyhow = "1"
 arboard = { version = "3", features = ["image-data"] }
 axum = "0.8"
 base64 = "0.22"
-bitefoundry-auth = { git = "https://github.com/BiteFoundry/bitefoundry-kit", tag = "v0.6.8", features = ["m365"] }
-bitefoundry-html = { git = "https://github.com/BiteFoundry/bitefoundry-kit", tag = "v0.6.8", default-features = false, features = ["serve"] }
-bitefoundry-mcp = { git = "https://github.com/BiteFoundry/bitefoundry-kit", tag = "v0.6.8" }
-bitefoundry-media = { git = "https://github.com/BiteFoundry/bitefoundry-kit", tag = "v0.6.8", default-features = false, features = ["serde"] }
-bitefoundry-runtime = { git = "https://github.com/BiteFoundry/bitefoundry-kit", tag = "v0.6.8", features = ["daemon", "tls", "sync", "cli", "updater"] }
-bitefoundry-serve = { git = "https://github.com/BiteFoundry/bitefoundry-kit", tag = "v0.6.8" }
-bitefoundry-sqlite = { git = "https://github.com/BiteFoundry/bitefoundry-kit", tag = "v0.6.8", features = ["bundled"] }
-bitefoundry-theme = { git = "https://github.com/BiteFoundry/bitefoundry-kit", tag = "v0.6.8" }
-bitefoundry-tui-chrome = { git = "https://github.com/BiteFoundry/bitefoundry-kit", tag = "v0.6.8" }
-bitefoundry-tui-mouse = { git = "https://github.com/BiteFoundry/bitefoundry-kit", tag = "v0.6.8" }
-bitefoundry-tui-preview = { git = "https://github.com/BiteFoundry/bitefoundry-kit", tag = "v0.6.8", default-features = false }
+bitefoundry-auth = { git = "https://github.com/BiteFoundry/bitefoundry-kit", tag = "v0.6.9", features = ["m365"] }
+bitefoundry-html = { git = "https://github.com/BiteFoundry/bitefoundry-kit", tag = "v0.6.9", default-features = false, features = ["serve"] }
+bitefoundry-mcp = { git = "https://github.com/BiteFoundry/bitefoundry-kit", tag = "v0.6.9" }
+bitefoundry-media = { git = "https://github.com/BiteFoundry/bitefoundry-kit", tag = "v0.6.9", default-features = false, features = ["serde"] }
+bitefoundry-runtime = { git = "https://github.com/BiteFoundry/bitefoundry-kit", tag = "v0.6.9", features = ["daemon", "tls", "sync", "cli", "updater"] }
+bitefoundry-serve = { git = "https://github.com/BiteFoundry/bitefoundry-kit", tag = "v0.6.9" }
+bitefoundry-sqlite = { git = "https://github.com/BiteFoundry/bitefoundry-kit", tag = "v0.6.9", features = ["bundled"] }
+bitefoundry-theme = { git = "https://github.com/BiteFoundry/bitefoundry-kit", tag = "v0.6.9" }
+bitefoundry-tui-chrome = { git = "https://github.com/BiteFoundry/bitefoundry-kit", tag = "v0.6.9" }
+bitefoundry-tui-mouse = { git = "https://github.com/BiteFoundry/bitefoundry-kit", tag = "v0.6.9" }
+bitefoundry-tui-preview = { git = "https://github.com/BiteFoundry/bitefoundry-kit", tag = "v0.6.9", default-features = false }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
 clap = { version = "4", features = ["derive"] }
 dirs = "6"
+emojis = "0.9"
 futures-util = { version = "0.3", default-features = false, features = ["std", "alloc"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
 markup5ever = "0.12"

@@ -20,6 +20,8 @@ impl AppState {
             | UiMsg::ProfileLoaded { .. }
             | UiMsg::TaskDone { .. }) => self.handle_sync_ui_msg(ui, msg),
             msg @ (UiMsg::MessagesLoaded { .. }
+            | UiMsg::ReadStateFinished { .. }
+            | UiMsg::HistoryLoadFailed { .. }
             | UiMsg::MembersLoaded { .. }
             | UiMsg::OlderMessagesLoaded { .. }
             | UiMsg::OlderMessagesFailed { .. }

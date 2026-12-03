@@ -235,6 +235,7 @@ pub enum Action {
     SyncHistory,
     LoadOlder,
     MarkActiveRead,
+    CycleMarkReadMode,
 
     // People, chats & presence
     SearchUsers(String),

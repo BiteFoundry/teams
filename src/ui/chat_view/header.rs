@@ -41,6 +41,16 @@ pub(super) fn draw_header(
     if zoomed {
         buttons.push(("[z] Unzoom", ButtonId::ZoomToggle));
     }
+    if let Some(conv) = app.active_conversation().filter(|c| !c.target.is_channel()) {
+        buttons.push((
+            if conv.unread_count > 0 {
+                "[m Read]"
+            } else {
+                "[m Unread]"
+            },
+            ButtonId::ToggleRead,
+        ));
+    }
     buttons.extend_from_slice(&[
         ("[Search]", ButtonId::Search),
         ("[File]", ButtonId::SendFile),

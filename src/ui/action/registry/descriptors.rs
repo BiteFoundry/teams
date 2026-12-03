@@ -372,7 +372,7 @@ pub const TEAMS_ACTION_DESCRIPTORS: &[ActionDescriptor<TeamsActionId, TeamsActio
     },
     ActionDescriptor {
         id: TeamsActionId::ContextMenu,
-        keys: &["m"],
+        keys: &["Shift+F10"],
         leader: None,
         chord: None,
         label: "Open context menu",
@@ -591,10 +591,10 @@ pub const TEAMS_ACTION_DESCRIPTORS: &[ActionDescriptor<TeamsActionId, TeamsActio
     },
     ActionDescriptor {
         id: TeamsActionId::MarkActiveRead,
-        keys: &[],
+        keys: &["m"],
         leader: None,
         chord: None,
-        label: "Mark Conversation as Read",
+        label: "Toggle Conversation Read/Unread",
         group: "View & Workspace",
         scopes: &[],
         priority: 67,

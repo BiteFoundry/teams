@@ -599,6 +599,7 @@ async fn daemon_attached_skips_duplicate_bootstrap_and_preserves_focus() {
 #[tokio::test]
 async fn select_conversation_focuses_composer_snapshots_unread_and_resets_transient_state() {
     let (mut app, mut ui) = make_test_app();
+    app.config.mark_read_mode = config::MarkReadMode::Immediate;
     app.conversations = vec![
         ConversationSummary {
             conv_key: "chat:r1".to_string(),
@@ -1640,7 +1641,7 @@ async fn async_loader_seq_guards_and_thread_optimistic_merge() {
         UiMsg::UserSearchResults {
             req_seq: 4,
             query: "bob".into(),
-            users: vec![alice.clone()],
+            users: Ok(vec![alice.clone()]),
         },
     );
     assert!(app.user_searching);
@@ -1651,7 +1652,7 @@ async fn async_loader_seq_guards_and_thread_optimistic_merge() {
         UiMsg::UserSearchResults {
             req_seq: 5,
             query: "alice".into(),
-            users: vec![alice],
+            users: Ok(vec![alice]),
         },
     );
     assert!(app.user_searching);
@@ -1662,7 +1663,7 @@ async fn async_loader_seq_guards_and_thread_optimistic_merge() {
         UiMsg::UserSearchResults {
             req_seq: 5,
             query: "bob".into(),
-            users: vec![bob],
+            users: Ok(vec![bob]),
         },
     );
     assert!(!app.user_searching);
@@ -2222,9 +2223,12 @@ fn mock_graph_auth(cfg: &AppConfig) -> AuthManager {
 }
 
 /// An app wired to a mock Graph at base_url, keeping the UiMsg receiver for the test.
-fn make_mock_graph_app(base_url: &str) -> (AppState, UiState, mpsc::UnboundedReceiver<UiMsg>) {
+pub(crate) fn make_mock_graph_app(
+    base_url: &str,
+) -> (AppState, UiState, mpsc::UnboundedReceiver<UiMsg>) {
     let cfg = AppConfig {
         graph_base_url: base_url.to_string(),
+        tenant_id: "099575bb-b5e3-4e30-b480-72547a960f5f".into(),
         ..Default::default()
     };
     let auth = mock_graph_auth(&cfg);
@@ -2580,4 +2584,64 @@ async fn load_older_chats_recovers_from_stale_eof_and_expired_skiptoken() {
     );
 
     server.abort();
+}
+
+#[tokio::test]
+async fn channel_thread_reply_shortcut_posts_quote_under_its_root() {
+    use crate::ui::{
+        action::{dispatch, Action},
+        hitmap::MessageScope,
+    };
+    use axum::{routing::post, Json, Router};
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let (tx, mut requests) = mpsc::unbounded_channel();
+    let router = Router::new().route(
+        "/teams/t/channels/c/messages/root/replies",
+        post(move |Json(body): Json<serde_json::Value>| async move {
+            tx.send(body).unwrap();
+            Json(serde_json::json!({"id":"sent"}))
+        }),
+    );
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let (mut app, mut ui, _rx) = make_mock_graph_app(&base);
+    let target = ConversationTarget::Channel {
+        team_id: "t".into(),
+        channel_id: "c".into(),
+    };
+    let key = target.conv_key();
+    app.active_conv_key = Some(key.clone());
+    app.active_target = Some(target);
+    app.active_thread = Some(ThreadView {
+        conv_key: key.clone(),
+        root: make_test_msg(&key, "root", "", "root quote"),
+        replies: vec![make_test_msg(&key, "reply", "", "reply quote")],
+    });
+    for (scope, quote) in [
+        (MessageScope::ThreadRoot, "root quote"),
+        (MessageScope::ThreadReply, "reply quote"),
+    ] {
+        ui.composer_target_thread = false;
+        dispatch(
+            Action::ReplyTo {
+                scope,
+                msg_index: 0,
+            },
+            &mut app,
+            &mut ui,
+        );
+        assert!(ui.composer_target_thread);
+        ui.composer.load_text("my response");
+        dispatch(Action::SendMessage, &mut app, &mut ui);
+        let body = tokio::time::timeout(Duration::from_secs(5), requests.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        let html = body["body"]["content"].as_str().unwrap();
+        assert!(
+            html.contains(quote) && html.contains("my response"),
+            "{html}"
+        );
+    }
 }

@@ -77,11 +77,23 @@ fn try_dispatch_threads_replies(
                 app.open_thread(ui, msg_index);
                 ui.set_focus(Focus::Composer);
             } else if let Some(msg) = app.message_at(scope, msg_index) {
-                ui.composer.set_reply(ReplyPreview {
+                let reply = ReplyPreview {
                     msg_id: msg.msg_id.clone(),
                     author: msg.author_name.clone(),
                     text: msg.body_plain.chars().take(80).collect(),
-                });
+                };
+                if scope != MessageScope::Chat
+                    && app
+                        .active_target
+                        .as_ref()
+                        .is_some_and(ConversationTarget::is_channel)
+                    && !ui.composer_target_thread
+                {
+                    app.stash_and_reset_draft(ui);
+                    ui.composer_target_thread = true;
+                    app.restore_draft(ui);
+                }
+                ui.composer.set_reply(reply);
                 ui.set_focus(Focus::Composer);
             }
         }

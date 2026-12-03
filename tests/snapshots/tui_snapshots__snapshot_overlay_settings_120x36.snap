@@ -12,15 +12,15 @@ expression: rendered
   RECENT                    │▎   Track live metrics on Grafana Latency Board and review PR #482.
   ● Marcus Chen             │▎   [👍  4] [❤️  2]
   [Meeting] Platform Daily S│▎   ↳ 3 replies · Enter to open
-                            │
                       ╭ Settings · Enter Toggle/Open · Esc Close ────────────────────────────────╮
-                      │ Notifications         On                                                 │double-check the v2.4
-                      │ Left rail             On                                                 │
+                      │ Notifications         On                                                 │
+                      │ Left rail             On                                                 │double-check the v2.4
                       │ Auto thread pane      On                                                 │
                       │ Inline image previews Off                                                │
                       │ Message density       Cozy                                               │
-                      │ Color theme           Midnight Dark                                      │to 100% at 10:00 UTC.
-                      │ Download folder       /downloads/teams                                   │
+                      │ Color theme           Midnight Dark                                      │
+                      │ Download folder       /downloads/teams                                   │to 100% at 10:00 UTC.
+                      │ Mark as read          On open                                            │
                       │ Keyboard shortcuts    View help                                          │
                       │ Graph URL             https://graph.microsoft.com/v1.0                   │
                       │ Config file           /config/teams-cli/config.toml                      │oard for stakeholders.

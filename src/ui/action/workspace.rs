@@ -1,8 +1,6 @@
 //! Workspace preferences, theming, sync/history, read state, people, presence, and updater actions.
 
-use chrono::Utc;
-
-use crate::models::ConversationTarget;
+use crate::config::MarkReadMode;
 use crate::sync::SyncCommand;
 
 use super::super::app::{AppState, Focus, UiState};
@@ -80,29 +78,20 @@ pub(super) fn try_dispatch(
             app.load_older(ui);
         }
         Action::MarkActiveRead => {
-            if let Some(conv_key) = app.active_conv_key.clone() {
-                let now_ts = Utc::now().to_rfc3339();
-                app.active_marked_read_at = Some((conv_key.clone(), now_ts.clone()));
-                ui.unread_anchor = None;
-                if let Some(conv) = app
-                    .conversations
-                    .iter_mut()
-                    .find(|c| c.conv_key == conv_key)
-                {
-                    conv.unread_count = 0;
-                    conv.last_read_at = Some(now_ts.clone());
-                    app.bump_conversations_gen();
-                }
-                let _ = app.storage.mark_conversation_read(&conv_key, &now_ts);
-                if tokio::runtime::Handle::try_current().is_ok() {
-                    if let Some(ConversationTarget::Chat { chat_id }) = app.active_target.clone() {
-                        let graph = app.graph.clone();
-                        tokio::spawn(async move {
-                            let _ = graph.mark_chat_read(&chat_id).await;
-                        });
-                    }
-                }
-                ui.info("Marked as read");
+            if let Some(conv) = app.active_conversation() {
+                app.set_conversation_read(ui, &conv.conv_key.clone(), conv.unread_count > 0, true);
+            }
+        }
+        Action::CycleMarkReadMode => {
+            let previous = app.config.mark_read_mode;
+            app.config.mark_read_mode = match previous {
+                MarkReadMode::OnOpen => MarkReadMode::Manual,
+                MarkReadMode::Manual => MarkReadMode::Immediate,
+                MarkReadMode::Immediate => MarkReadMode::OnOpen,
+            };
+            if let Err(err) = app.config.save() {
+                app.config.mark_read_mode = previous;
+                ui.error(format!("Could not save read mode: {err}"));
             }
         }
 

@@ -19,7 +19,7 @@ use crate::{
     },
 };
 
-const ITEMS: usize = 10;
+const ITEMS: usize = 11;
 
 #[derive(Debug, Clone, Default)]
 pub struct SettingsState {
@@ -51,6 +51,15 @@ impl SettingsState {
                 "Download folder",
                 app.download_dir.to_string_lossy().to_string(),
             ),
+            (
+                "Mark as read",
+                match app.config.mark_read_mode {
+                    config::MarkReadMode::OnOpen => "On open",
+                    config::MarkReadMode::Manual => "Manually",
+                    config::MarkReadMode::Immediate => "Immediately",
+                }
+                .into(),
+            ),
             ("Keyboard shortcuts", "View help".to_string()),
             ("Graph URL", app.config.graph_base_url.clone()),
             (
@@ -80,8 +89,9 @@ impl SettingsState {
                     OverlayOutcome::CloseAndDispatch(Action::OpenOverlay(OverlayKind::ThemePicker))
                 }
                 6 => OverlayOutcome::Dispatch(Action::ShowDownloadDir),
-                7 => OverlayOutcome::CloseAndDispatch(Action::OpenOverlay(OverlayKind::Help)),
-                8 => OverlayOutcome::Dispatch(Action::ShowToast(format!(
+                7 => OverlayOutcome::Dispatch(Action::CycleMarkReadMode),
+                8 => OverlayOutcome::CloseAndDispatch(Action::OpenOverlay(OverlayKind::Help)),
+                9 => OverlayOutcome::Dispatch(Action::ShowToast(format!(
                     "Graph URL: {} (edit in config.toml)",
                     app.config.graph_base_url
                 ))),

@@ -221,10 +221,19 @@ pub async fn bootstrap_conversations(graph: &GraphClient, storage: &Storage) -> 
         save_initial_chats_list_cursor(st, page.next_link)
     })
     .await?;
-    if let Ok(fetched) = teams_res {
-        let _ = run_storage(storage, move |st| st.upsert_joined_teams(&fetched)).await;
-    }
-    Ok(())
+    let fetched = teams_res?;
+    run_storage(storage, move |st| {
+        st.upsert_joined_teams(&fetched)?;
+        if let Some(error) = fetched.channel_errors.first() {
+            anyhow::bail!(
+                "Could not load channels for {}: {}",
+                error.display_name,
+                error.error
+            );
+        }
+        Ok(())
+    })
+    .await
 }
 
 #[cfg_attr(not(test), allow(dead_code))]

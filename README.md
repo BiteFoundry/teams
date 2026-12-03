@@ -85,7 +85,7 @@ All TUI shortcuts are defined in a single action registry (`TEAMS_ACTIONS`) that
 | `i` / `Enter` / `Ctrl+E` | Chat / Composer | Focus Composer (`Enter` sends, `Shift+Enter` newline, `Ctrl+V` pastes image) / open external `$EDITOR` |
 | `t` / `Alt+T` / `Esc` | Chat / Thread | Open right-side **Thread Drawer** / toggle Composer target (`Thread` vs `Channel`) / close Thread Drawer |
 | `Ctrl+S` / `Ctrl+Shift+X` | Composer | Toggle channel post **Subject** field / clear staged pending images |
-| `r` / `+` / `Del` (`Shift+Y`) / `m` | Chat / Thread | Quote-reply / add reaction / delete own message (`Shift+Y` destructive confirm) / context menu |
+| `r` / `+` / `Del` (`Shift+Y`) / `m` | Chat / Thread | Quote-reply / add reaction / delete own message (`Shift+Y` destructive confirm) / toggle read or unread (`Shift+F10` opens the context menu) |
 | `u` / `h` / `H` | Chat / Thread | Open **Link Extractor** (`u`) / toggle inline `href` URLs (`h`) / **Inspect Message HTML** (`H`) |
 | `v` / `d` / `Ctrl+T` | Browse / Global | **Inline Image Preview** (`+`/`-`/`0` zoom, `p` protocol, `d` save) / download latest attachment / view attachments |
 | `Ctrl+F` / `Ctrl+O` | Global | Open built-in **File Picker** (with `z` `zoxide` quick-jump) / send file by path |
@@ -93,6 +93,8 @@ All TUI shortcuts are defined in a single action registry (`TEAMS_ACTIONS`) that
 | `/` / `Ctrl+N` / `Ctrl+P` / `Ctrl+U` | Global / Stream | Search local FTS5 cache / new chat / update Presence / **Room Info & Members** (`Ctrl+U` in stream) |
 | `z` / `Ctrl+B` / `Ctrl+D` | Browse / Global | **Toggle Pane Zoom** (`z`) / toggle left navigation rail / toggle **Cozy / Compact** density (`Ctrl+D` in stream) |
 | `T` / `,` or `Ctrl+,` / `?` / `Ctrl+Q` | Browse / Global | **Live-Preview Theme Picker** (`T`) / **Settings** / full help overlay / safe quit |
+
+By default, a sidebar click or arrow key previews a conversation. Enter or a double-click marks it read. Sending a chat message also marks the chat read. In Settings, change **Mark as read** to **Manually** to use only the toggle, or **Immediately** to mark chats read when previewing them and when new messages arrive. Channel read state is local to this client.
 
 ### Themes & Customization
 

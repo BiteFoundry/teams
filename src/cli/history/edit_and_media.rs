@@ -146,20 +146,7 @@ pub(crate) fn ensure_mentions_used(requested: &[MentionInfo], used: &[MentionInf
     );
 }
 
-pub(crate) fn normalize_reaction(raw: &str) -> Result<String> {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
-        bail!("Reaction name is empty.");
-    }
-    let lower = trimmed.to_ascii_lowercase();
-    match lower.as_str() {
-        "like" | "heart" | "laugh" | "surprised" | "sad" | "angry" => Ok(lower),
-        _ if !trimmed.is_ascii() => Ok(trimmed.to_string()),
-        _ => bail!(
-            "Unsupported reaction: '{trimmed}' (use like, heart, laugh, surprised, sad, angry, or an emoji)"
-        ),
-    }
-}
+pub(crate) use crate::models::normalize_reaction;
 
 pub(crate) fn image_mime_for_path(path: &Path) -> Option<&'static str> {
     let ext = path.extension()?.to_str()?.to_ascii_lowercase();

@@ -723,6 +723,10 @@ fn test_diagnose_access_token_scopes_chat_read_basic_only() {
     let diag = diagnose_access_token_scopes(&jwt);
     assert!(diag.has_scope_claims);
     assert!(diag.chat_read_basic_only);
+    assert!(diag
+        .warnings
+        .iter()
+        .any(|w| w.contains("Presence.Read.All")));
     assert!(!diag.can_read_chats);
     assert!(!diag.can_send_chats);
     assert!(!diag.can_read_channels);
@@ -733,7 +737,7 @@ fn test_diagnose_access_token_scopes_chat_read_basic_only() {
 fn test_diagnose_access_token_scopes_full_delegated_and_app_roles() {
     let delegated_jwt = make_test_jwt_with_encoder(
         &serde_json::json!({
-            "scp": "User.Read Chat.ReadWrite ChannelMessage.Read.All",
+            "scp": "User.Read Chat.ReadWrite ChannelMessage.Read.All Presence.Read.All",
             "oid": "u-2"
         }),
         false,
@@ -748,7 +752,7 @@ fn test_diagnose_access_token_scopes_full_delegated_and_app_roles() {
 
     let app_jwt = make_test_jwt_with_encoder(
         &serde_json::json!({
-            "roles": ["Chat.Read.All", "ChannelMessage.Read.All"],
+            "roles": ["Chat.Read.All", "ChannelMessage.Read.All", "Presence.Read.All"],
             "appid": "app-1"
         }),
         false,
@@ -763,7 +767,7 @@ fn test_diagnose_access_token_scopes_full_delegated_and_app_roles() {
 
     let app_rw_jwt = make_test_jwt_with_encoder(
         &serde_json::json!({
-            "roles": ["Chat.ReadWrite.All", "ChannelMessage.Read.All"],
+            "roles": ["Chat.ReadWrite.All", "ChannelMessage.Read.All", "Presence.Read.All"],
             "appid": "app-2"
         }),
         false,
@@ -803,7 +807,7 @@ fn test_explain_graph_permission_error_403_vs_network() {
     );
     let full_jwt = make_test_jwt_with_encoder(
         &serde_json::json!({
-            "scp": "User.Read Chat.ReadWrite ChannelMessage.Read.All"
+            "scp": "User.Read Chat.ReadWrite ChannelMessage.Read.All Presence.Read.All"
         }),
         false,
     );

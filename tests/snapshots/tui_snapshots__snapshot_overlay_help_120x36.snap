@@ -29,9 +29,9 @@ expression: rendered
             │  y l            Copy deep link / URL            Ctrl+P         Change Presence               │
             │  y i            Copy message / conversation …   Ctrl+,         Settings                      │
             │  J              Scroll preview down 3 lines     F5 / R         Refresh Conversations         │
-            │  K              Scroll preview up 3 lines       Esc            Close Thread Drawer           │
-            │  Ctrl+D         Scroll preview half-page down   ?              Keyboard Shortcuts Help       │
-            │  Ctrl+U         Scroll preview half-page up     Ctrl+Q         Quit Teams                    │
+            │  K              Scroll preview up 3 lines       m              Toggle Conversation Read/Unr… │
+            │  Ctrl+D         Scroll preview half-page down   Esc            Close Thread Drawer           │
+            │  Ctrl+U         Scroll preview half-page up     ?              Keyboard Shortcuts Help       │
             ╰──────────────────────────────────────────────────────────────────────────────────────────────╯
                             │
                             │

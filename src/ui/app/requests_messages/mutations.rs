@@ -29,10 +29,11 @@ impl AppState {
             MessageScope::ThreadReply => self.active_thread.as_ref().map(|t| t.root.msg_id.clone()),
             _ => msg.parent_msg_id.clone(),
         };
-        let currently_set = msg
-            .reactions
-            .iter()
-            .any(|r| r.reaction_type == reaction_type && r.me_reacted);
+        let currently_set = msg.reactions.iter().any(|r| {
+            crate::models::reaction_emoji(&r.reaction_type)
+                == crate::models::reaction_emoji(&reaction_type)
+                && r.me_reacted
+        });
         let enable = !currently_set;
 
         let graph = self.graph.clone();

@@ -503,3 +503,21 @@ async fn markdown_attachment_preview_icon_dispatch_raw_toggle_and_serve_html() {
 
     app.sync_ctrl.request(crate::sync::SyncCommand::Shutdown);
 }
+
+#[test]
+fn copy_raw_uses_original_html_and_markdown_source() {
+    for (mut overlay, source) in [
+        (
+            HtmlPreviewOverlay::new(None, "<p>source</p>".into()),
+            "<p>source</p>",
+        ),
+        (
+            HtmlPreviewOverlay::new_markdown(None, "**source**".into()),
+            "**source**",
+        ),
+    ] {
+        assert!(
+            matches!(overlay.handle(&Action::Input('y')), OverlayOutcome::Dispatch(Action::CopyText(text)) if text == source)
+        );
+    }
+}

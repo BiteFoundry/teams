@@ -29,6 +29,7 @@ pub enum ButtonId {
     Attachments,
     RoomInfo,
     Refresh,
+    ToggleRead,
     Settings,
     NewChat,
     Presence,

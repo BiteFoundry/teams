@@ -128,7 +128,7 @@ impl HtmlPreviewOverlay {
             return OverlayOutcome::Handled;
         }
         let outcome = self.inner.handle_mouse_click(column, row, &layout);
-        map_preview_outcome(outcome)
+        map_preview_outcome(outcome, self.inner.raw_html())
     }
 
     pub fn toggle_raw_mode(&mut self) -> bool {
@@ -161,7 +161,7 @@ impl HtmlPreviewOverlay {
                 Action::MouseScroll { delta, .. } => self.inner.handle_scroll(*delta),
                 _ => HtmlPreviewOutcome::Continue,
             };
-            return map_preview_outcome(outcome);
+            return map_preview_outcome(outcome, self.inner.raw_html());
         }
 
         let outcome = match action {
@@ -187,6 +187,9 @@ impl HtmlPreviewOverlay {
                 self.inner.toggle_mode();
                 HtmlPreviewOutcome::ToggleMode
             }
+            Action::Input('y') | Action::CopyFocused | Action::CopySelectedMessage => {
+                HtmlPreviewOutcome::CopyRaw
+            }
             Action::Input('o') | Action::LoadOlder => HtmlPreviewOutcome::OpenInBrowser,
             Action::MoveUp | Action::ScrollUp | Action::Input('k') => self.inner.handle_scroll(-2),
             Action::MoveDown | Action::ScrollDown | Action::Input('j') => {
@@ -203,7 +206,7 @@ impl HtmlPreviewOverlay {
             Action::MouseScroll { delta, .. } => self.inner.handle_scroll(*delta),
             _ => HtmlPreviewOutcome::Continue,
         };
-        map_preview_outcome(outcome)
+        map_preview_outcome(outcome, self.inner.raw_html())
     }
 
     pub fn draw(&mut self, frame: &mut Frame, area: Rect, ui: &mut UiState, hitmap: &mut HitMap) {
@@ -271,14 +274,14 @@ impl HtmlPreviewOverlay {
     }
 }
 
-fn map_preview_outcome(outcome: HtmlPreviewOutcome) -> OverlayOutcome {
+fn map_preview_outcome(outcome: HtmlPreviewOutcome, raw: &str) -> OverlayOutcome {
     match outcome {
         HtmlPreviewOutcome::Close => OverlayOutcome::Close,
         HtmlPreviewOutcome::OpenInBrowser => OverlayOutcome::Dispatch(Action::ServeHtmlPreview),
         HtmlPreviewOutcome::OpenUrl(url) => OverlayOutcome::Dispatch(Action::OpenUrl(url)),
         HtmlPreviewOutcome::Toast(msg) => OverlayOutcome::Dispatch(Action::ShowToast(msg)),
+        HtmlPreviewOutcome::CopyRaw => OverlayOutcome::Dispatch(Action::CopyText(raw.to_owned())),
         HtmlPreviewOutcome::Continue
-        | HtmlPreviewOutcome::CopyRaw
         | HtmlPreviewOutcome::ToggleMode
         | HtmlPreviewOutcome::ScrollChanged
         | HtmlPreviewOutcome::RequestReRender => OverlayOutcome::Handled,

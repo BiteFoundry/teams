@@ -1,6 +1,6 @@
 //! Core sync engine event handling (`CoreEvent`) and desktop notifications.
 
-use chrono::Utc;
+use crate::config::MarkReadMode;
 
 use crate::models::{
     ConversationKind, ConversationSummary, ConversationTarget, CoreEvent, MessageItem,
@@ -182,7 +182,11 @@ impl AppState {
             {
                 ui.pending_append_anchor = Some(ui.chat_scroll.offset);
             }
-            self.mark_active_conv_read_on_incoming(conv_key);
+            if self.config.mark_read_mode == MarkReadMode::Immediate
+                && self.messages.last().is_some_and(|m| !m.is_me && !m.deleted)
+            {
+                self.set_conversation_read(ui, conv_key, true, false);
+            }
         }
         self.refresh_active_thread_from_storage(ui, conv_key);
         fetched_mentions_or_deleted
@@ -245,45 +249,6 @@ impl AppState {
             Some(rows)
         } else {
             None
-        }
-    }
-
-    fn mark_active_conv_read_on_incoming(&mut self, conv_key: &str) {
-        if !self.messages.last().is_some_and(|m| !m.is_me && !m.deleted) {
-            return;
-        }
-        let read_ts = self
-            .messages
-            .last()
-            .map(|m| m.created_at.clone())
-            .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| Utc::now().to_rfc3339());
-        let now_ts = Utc::now().to_rfc3339();
-        let effective_read = if now_ts >= read_ts { now_ts } else { read_ts };
-        self.active_marked_read_at = Some((conv_key.to_string(), effective_read.clone()));
-        if let Some(conv) = self
-            .conversations
-            .iter_mut()
-            .find(|c| c.conv_key == conv_key)
-        {
-            conv.unread_count = 0;
-            conv.last_read_at = Some(effective_read.clone());
-            self.bump_conversations_gen();
-        }
-        if tokio::runtime::Handle::try_current().is_ok() {
-            let mark_storage = self.storage.clone();
-            let mark_key = conv_key.to_string();
-            let graph = self.graph.clone();
-            let target = self.active_target.clone();
-            tokio::spawn(async move {
-                let _ = tokio::task::spawn_blocking(move || {
-                    let _ = mark_storage.mark_conversation_read(&mark_key, &effective_read);
-                })
-                .await;
-                if let Some(ConversationTarget::Chat { chat_id }) = target {
-                    let _ = graph.mark_chat_read(&chat_id).await;
-                }
-            });
         }
     }
 

@@ -687,3 +687,118 @@ async fn search_users_memoizes_filter_unsupported_and_skips_fallback_on_403() {
     );
     server2.abort();
 }
+
+#[tokio::test]
+async fn read_state_and_reactions_send_graph_wire_values() {
+    use axum::{
+        extract::{Path, RawQuery},
+        http::StatusCode,
+        routing::{get, post},
+        Json, Router,
+    };
+    use serde_json::{json, Value};
+    use std::sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc,
+    };
+    const TENANT: &str = "ef5caeba-6457-407b-bf24-703265ac7c31";
+    let org_calls = Arc::new(AtomicUsize::new(0));
+    let calls = org_calls.clone();
+    let router = Router::new()
+        .route(
+            "/organization",
+            get(move |RawQuery(query): RawQuery| async move {
+                assert_eq!(query.as_deref(), Some("$select=id"));
+                calls.fetch_add(1, Ordering::SeqCst);
+                Json(json!({"value":[{"id":TENANT}]}))
+            }),
+        )
+        .route(
+            "/chats/chat/{action}",
+            post(
+                |Path(action): Path<String>, Json(body): Json<Value>| async move {
+                    let mut expected = json!({"user":{"id":"me-1","tenantId":TENANT}});
+                    match action.as_str() {
+                        "markChatUnreadForUser" => {
+                            expected["lastMessageReadDateTime"] = "2026-11-20T00:00:00Z".into()
+                        }
+                        "markChatReadForUser" => (),
+                        _ => panic!("unexpected action {action}"),
+                    }
+                    assert_eq!(body, expected);
+                    StatusCode::NO_CONTENT
+                },
+            ),
+        )
+        .route(
+            "/chats/chat/messages/msg/{action}",
+            post(
+                |Path(action): Path<String>, Json(body): Json<Value>| async move {
+                    let emoji = match action.as_str() {
+                        "setReaction" => "👍",
+                        "unsetReaction" => "❤️",
+                        _ => panic!("unexpected {action}"),
+                    };
+                    assert_eq!(body, json!({"reactionType":emoji}));
+                    StatusCode::NO_CONTENT
+                },
+            ),
+        );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let cfg = crate::config::AppConfig {
+        graph_base_url: format!("http://{}", listener.local_addr().unwrap()),
+        tenant_id: "organizations".into(),
+        ..Default::default()
+    };
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let stored = crate::auth::StoredTokens {
+        access_token: "opaque".into(),
+        refresh_token: None,
+        expires_at: 9_999_999_999,
+        client_id: "test".into(),
+        tenant_id: "common".into(),
+        user_id: Some("me-1".into()),
+        user_display_name: None,
+        user_email: None,
+        auth_mode: "access_token".into(),
+    };
+    let make_client = |cfg: crate::config::AppConfig, tok| {
+        let auth = crate::auth::AuthManager::from_tokens(cfg.clone(), tok);
+        GraphClient::new(cfg, auth).unwrap()
+    };
+    use base64::Engine;
+    let token_claim =
+        base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(json!({"tid":TENANT}).to_string());
+    let mut token = stored.clone();
+    token.tenant_id = "fcc6caff-3f30-4e9b-90fa-75baed03f4ca".to_string();
+    token.access_token = format!("e30.{token_claim}.sig");
+    make_client(cfg.clone(), token)
+        .mark_chat_read("chat")
+        .await
+        .unwrap();
+    let mut configured = cfg.clone();
+    configured.tenant_id = TENANT.into();
+    make_client(configured, stored.clone())
+        .mark_chat_read("chat")
+        .await
+        .unwrap();
+    assert_eq!(org_calls.load(Ordering::SeqCst), 0);
+    let client = make_client(cfg, stored);
+    client.mark_chat_read("chat").await.unwrap();
+    client
+        .mark_chat_unread("chat", Some("2026-11-20T00:00:00Z"))
+        .await
+        .unwrap();
+    assert_eq!(org_calls.load(Ordering::SeqCst), 1);
+    let target = crate::models::ConversationTarget::Chat {
+        chat_id: "chat".into(),
+    };
+    client
+        .set_reaction(&target, "msg", None, "like", true)
+        .await
+        .unwrap();
+    client
+        .set_reaction(&target, "msg", None, "heart", false)
+        .await
+        .unwrap();
+}

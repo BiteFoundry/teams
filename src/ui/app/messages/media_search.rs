@@ -95,7 +95,7 @@ impl AppState {
         ui: &mut UiState,
         req_seq: u64,
         query: String,
-        users: Vec<UserProfile>,
+        users: Result<Vec<UserProfile>, String>,
     ) {
         let query_matches_overlay = match ui.overlays.last() {
             Some(Overlay::NewChat(nc)) => nc.peers_input.trim().eq_ignore_ascii_case(query.trim()),
@@ -103,7 +103,13 @@ impl AppState {
         };
         if req_seq == self.user_search_seq && query_matches_overlay {
             self.user_searching = false;
-            self.user_search_results = users;
+            match users {
+                Ok(users) => self.user_search_results = users,
+                Err(err) => {
+                    self.user_search_results.clear();
+                    ui.error(format!("Could not search users: {err}"));
+                }
+            }
         }
     }
 

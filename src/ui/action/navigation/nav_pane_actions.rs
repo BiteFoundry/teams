@@ -25,7 +25,7 @@ pub(super) fn try_dispatch(
             app.ensure_tab_domain_activated(ui, ui.active_nav_tab);
         }
         Action::SelectNavRow(idx) => {
-            app.select_nav_row(ui, idx);
+            app.preview_nav_row(ui, idx);
         }
         Action::NavFirst => {
             let rows = nav_pane::nav_rows_cached(app, ui);
@@ -257,6 +257,12 @@ pub(in crate::ui::action) fn move_nav_selection(app: &mut AppState, ui: &mut UiS
     }
     let next = step_selectable_nav_row(&rows, ui.nav_selected, delta);
     ui.nav_selected = next;
+    if matches!(
+        rows.get(next),
+        Some(NavRow::Chat { .. } | NavRow::TeamChannel { .. })
+    ) {
+        app.preview_nav_row(ui, next);
+    }
     if delta > 0 {
         maybe_load_older_chats(app, ui);
     }

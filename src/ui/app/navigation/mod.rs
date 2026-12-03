@@ -106,6 +106,26 @@ impl AppState {
         }
     }
 
+    pub(crate) fn open_nav_row(&mut self, ui: &mut UiState, idx: usize) {
+        let row = nav_pane::nav_row_at(self, ui, idx);
+        self.select_nav_row(ui, idx);
+        if let Some(NavRow::Chat { conv_key, .. } | NavRow::TeamChannel { conv_key, .. }) = row {
+            self.mark_opened_conversation(ui, &conv_key);
+        }
+    }
+
+    pub(crate) fn preview_nav_row(&mut self, ui: &mut UiState, idx: usize) {
+        let conversation = matches!(
+            nav_pane::nav_row_at(self, ui, idx),
+            Some(NavRow::Chat { .. } | NavRow::TeamChannel { .. })
+        );
+        self.select_nav_row(ui, idx);
+        if conversation {
+            ui.set_focus(super::Focus::Nav);
+            ui.narrow_pane = super::NarrowPane::List;
+        }
+    }
+
     pub fn select_nav_row(&mut self, ui: &mut UiState, idx: usize) {
         let Some(row) = nav_pane::nav_row_at(self, ui, idx) else {
             return;

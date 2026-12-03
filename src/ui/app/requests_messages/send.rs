@@ -24,7 +24,11 @@ impl AppState {
 
         let is_channel = target.is_channel();
         let thread_root_id = if ui.composer_target_thread {
-            self.active_thread.as_ref().map(|t| t.root.msg_id.clone())
+            let Some(thread) = &self.active_thread else {
+                ui.error("Reopen the thread to send this reply");
+                return;
+            };
+            Some(thread.root.msg_id.clone())
         } else {
             None
         };
@@ -35,15 +39,11 @@ impl AppState {
         };
         let mentions = ui.composer.compiled_mentions();
         let inline_images = ui.composer.pending_images.clone();
-        let quote = if thread_root_id.is_none() {
-            ui.composer.reply().map(|r| QuotedReply {
-                msg_id: r.msg_id.clone(),
-                author_name: r.author.clone(),
-                preview_plain: r.text.clone(),
-            })
-        } else {
-            None
-        };
+        let quote = ui.composer.reply().map(|r| QuotedReply {
+            msg_id: r.msg_id.clone(),
+            author_name: r.author.clone(),
+            preview_plain: r.text.clone(),
+        });
 
         let outgoing: OutgoingMessage = parser::compile_outgoing_markdown(
             &text,

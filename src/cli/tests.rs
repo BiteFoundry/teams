@@ -520,8 +520,8 @@ fn parses_mentions_and_rejects_malformed() {
 
 #[test]
 fn normalizes_reactions_and_presence() {
-    assert_eq!(normalize_reaction("LIKE").unwrap(), "like");
-    assert_eq!(normalize_reaction("Heart").unwrap(), "heart");
+    assert_eq!(normalize_reaction("like").unwrap(), "👍");
+    assert_eq!(normalize_reaction("Heart").unwrap(), "❤️");
     assert_eq!(normalize_reaction("👍").unwrap(), "👍");
     assert!(normalize_reaction("  ").is_err());
     assert!(normalize_reaction("bogus").is_err());

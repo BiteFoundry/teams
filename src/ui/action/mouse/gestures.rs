@@ -177,7 +177,18 @@ pub(in crate::ui::action) fn handle_up(
             if let Some(idx) = rows.iter().position(
                 |r| matches!(r, NavRow::Chat { conv_key, .. } if conv_key == &payload.conv_key),
             ) {
-                app.select_nav_row(ui, idx);
+                let hit = HitTarget::NavRow(idx);
+                if ui.clicks.record(pos).is_double()
+                    && ui.last_click_target == Some(hit)
+                    && app.active_conv_key.as_deref() == Some(&payload.conv_key)
+                {
+                    ui.clicks.reset();
+                    ui.last_click_target = None;
+                    app.open_nav_row(ui, idx);
+                } else {
+                    ui.last_click_target = Some(hit);
+                    app.preview_nav_row(ui, idx);
+                }
             } else if let Some(target) = app.target_for_conv_key(&payload.conv_key) {
                 app.select_conversation(ui, target);
             }

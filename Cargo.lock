@@ -376,8 +376,8 @@ checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
 
 [[package]]
 name = "bitefoundry-auth"
-version = "0.6.8"
-source = "git+https://github.com/BiteFoundry/bitefoundry-kit?tag=v0.6.8#2fcbab500fd31afc3569980ae692b598d4d0127c"
+version = "0.6.9"
+source = "git+https://github.com/BiteFoundry/bitefoundry-kit?tag=v0.6.9#09969b5cacb78643690154d55b817f8e38ba199f"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -397,12 +397,13 @@ dependencies = [
 
 [[package]]
 name = "bitefoundry-html"
-version = "0.6.8"
-source = "git+https://github.com/BiteFoundry/bitefoundry-kit?tag=v0.6.8#2fcbab500fd31afc3569980ae692b598d4d0127c"
+version = "0.6.9"
+source = "git+https://github.com/BiteFoundry/bitefoundry-kit?tag=v0.6.9#09969b5cacb78643690154d55b817f8e38ba199f"
 dependencies = [
  "anyhow",
  "axum",
  "base64 0.22.1",
+ "bitefoundry-runtime",
  "pulldown-cmark",
  "rand 0.8.8",
  "ratatui-core",
@@ -415,8 +416,8 @@ dependencies = [
 
 [[package]]
 name = "bitefoundry-mcp"
-version = "0.6.8"
-source = "git+https://github.com/BiteFoundry/bitefoundry-kit?tag=v0.6.8#2fcbab500fd31afc3569980ae692b598d4d0127c"
+version = "0.6.9"
+source = "git+https://github.com/BiteFoundry/bitefoundry-kit?tag=v0.6.9#09969b5cacb78643690154d55b817f8e38ba199f"
 dependencies = [
  "serde",
  "serde_json",
@@ -426,8 +427,8 @@ dependencies = [
 
 [[package]]
 name = "bitefoundry-media"
-version = "0.6.8"
-source = "git+https://github.com/BiteFoundry/bitefoundry-kit?tag=v0.6.8#2fcbab500fd31afc3569980ae692b598d4d0127c"
+version = "0.6.9"
+source = "git+https://github.com/BiteFoundry/bitefoundry-kit?tag=v0.6.9#09969b5cacb78643690154d55b817f8e38ba199f"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -440,8 +441,8 @@ dependencies = [
 
 [[package]]
 name = "bitefoundry-runtime"
-version = "0.6.8"
-source = "git+https://github.com/BiteFoundry/bitefoundry-kit?tag=v0.6.8#2fcbab500fd31afc3569980ae692b598d4d0127c"
+version = "0.6.9"
+source = "git+https://github.com/BiteFoundry/bitefoundry-kit?tag=v0.6.9#09969b5cacb78643690154d55b817f8e38ba199f"
 dependencies = [
  "anyhow",
  "rand 0.8.8",
@@ -450,14 +451,15 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "tempfile",
  "tokio",
  "url",
 ]
 
 [[package]]
 name = "bitefoundry-serve"
-version = "0.6.8"
-source = "git+https://github.com/BiteFoundry/bitefoundry-kit?tag=v0.6.8#2fcbab500fd31afc3569980ae692b598d4d0127c"
+version = "0.6.9"
+source = "git+https://github.com/BiteFoundry/bitefoundry-kit?tag=v0.6.9#09969b5cacb78643690154d55b817f8e38ba199f"
 dependencies = [
  "axum",
  "rand 0.8.8",
@@ -471,8 +473,8 @@ dependencies = [
 
 [[package]]
 name = "bitefoundry-sqlite"
-version = "0.6.8"
-source = "git+https://github.com/BiteFoundry/bitefoundry-kit?tag=v0.6.8#2fcbab500fd31afc3569980ae692b598d4d0127c"
+version = "0.6.9"
+source = "git+https://github.com/BiteFoundry/bitefoundry-kit?tag=v0.6.9#09969b5cacb78643690154d55b817f8e38ba199f"
 dependencies = [
  "anyhow",
  "rusqlite",
@@ -480,8 +482,8 @@ dependencies = [
 
 [[package]]
 name = "bitefoundry-theme"
-version = "0.6.8"
-source = "git+https://github.com/BiteFoundry/bitefoundry-kit?tag=v0.6.8#2fcbab500fd31afc3569980ae692b598d4d0127c"
+version = "0.6.9"
+source = "git+https://github.com/BiteFoundry/bitefoundry-kit?tag=v0.6.9#09969b5cacb78643690154d55b817f8e38ba199f"
 dependencies = [
  "crossterm",
  "dirs",
@@ -495,8 +497,8 @@ dependencies = [
 
 [[package]]
 name = "bitefoundry-tui-chrome"
-version = "0.6.8"
-source = "git+https://github.com/BiteFoundry/bitefoundry-kit?tag=v0.6.8#2fcbab500fd31afc3569980ae692b598d4d0127c"
+version = "0.6.9"
+source = "git+https://github.com/BiteFoundry/bitefoundry-kit?tag=v0.6.9#09969b5cacb78643690154d55b817f8e38ba199f"
 dependencies = [
  "bitefoundry-theme",
  "bitefoundry-tui-mouse",
@@ -510,8 +512,8 @@ dependencies = [
 
 [[package]]
 name = "bitefoundry-tui-mouse"
-version = "0.6.8"
-source = "git+https://github.com/BiteFoundry/bitefoundry-kit?tag=v0.6.8#2fcbab500fd31afc3569980ae692b598d4d0127c"
+version = "0.6.9"
+source = "git+https://github.com/BiteFoundry/bitefoundry-kit?tag=v0.6.9#09969b5cacb78643690154d55b817f8e38ba199f"
 dependencies = [
  "ratatui-core",
  "unicode-width",
@@ -519,8 +521,8 @@ dependencies = [
 
 [[package]]
 name = "bitefoundry-tui-preview"
-version = "0.6.8"
-source = "git+https://github.com/BiteFoundry/bitefoundry-kit?tag=v0.6.8#2fcbab500fd31afc3569980ae692b598d4d0127c"
+version = "0.6.9"
+source = "git+https://github.com/BiteFoundry/bitefoundry-kit?tag=v0.6.9#09969b5cacb78643690154d55b817f8e38ba199f"
 dependencies = [
  "bitefoundry-html",
  "bitefoundry-media",
@@ -1149,6 +1151,15 @@ name = "either"
 version = "1.19.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
+
+[[package]]
+name = "emojis"
+version = "0.9.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "589871e639330783bc20ad89d32ac1b049e02c273d96c907ca27478c8bc674a2"
+dependencies = [
+ "phf 0.13.1",
+]
 
 [[package]]
 name = "encode_unicode"
@@ -2591,6 +2602,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "phf"
+version = "0.13.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c1562dc717473dbaa4c1f85a36410e03c047b2e7df7f45ee938fbef64ae7fadf"
+dependencies = [
+ "phf_shared 0.13.1",
+]
+
+[[package]]
 name = "phf_codegen"
 version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2657,6 +2677,15 @@ name = "phf_shared"
 version = "0.11.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "67eabc2ef2a60eb7faa00097bd1ffdb5bd28e62bf39990626a582201b7a754e5"
+dependencies = [
+ "siphasher 1.0.4",
+]
+
+[[package]]
+name = "phf_shared"
+version = "0.13.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e57fef6bc5981e38c2ce2d63bfa546861309f875b8a75f092d1d54ae2d64f266"
 dependencies = [
  "siphasher 1.0.4",
 ]
@@ -3785,7 +3814,7 @@ dependencies = [
 
 [[package]]
 name = "teams-cli"
-version = "0.11.7"
+version = "0.12.0"
 dependencies = [
  "anyhow",
  "arboard",
@@ -3805,6 +3834,7 @@ dependencies = [
  "chrono",
  "clap",
  "dirs",
+ "emojis",
  "futures-util",
  "image",
  "insta",

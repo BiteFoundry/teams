@@ -208,6 +208,9 @@ impl Overlay {
     }
 
     pub fn handle(&mut self, action: &Action, app: &AppState, ui: &UiState) -> OverlayOutcome {
+        if matches!(action, Action::PasteClipboard) && self.accepts_text() {
+            return OverlayOutcome::NotHandled;
+        }
         let wheel_step = match action {
             Action::MouseScroll { delta, .. } if *delta < 0 => Some(Action::MoveUp),
             Action::MouseScroll { delta, .. } if *delta > 0 => Some(Action::MoveDown),

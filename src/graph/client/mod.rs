@@ -38,6 +38,7 @@ pub struct GraphClient {
     cached_my_user_id: Arc<OnceLock<String>>,
     pub(super) chats_orderby_unsupported: Arc<AtomicBool>,
     pub(super) users_filter_unsupported: Arc<AtomicBool>,
+    organization_id: Arc<tokio::sync::OnceCell<String>>,
     resolve_user_mutex: Arc<tokio::sync::Mutex<()>>,
 }
 
@@ -59,6 +60,7 @@ impl GraphClient {
             cached_my_user_id: Arc::new(OnceLock::new()),
             chats_orderby_unsupported: Arc::new(AtomicBool::new(false)),
             users_filter_unsupported: Arc::new(AtomicBool::new(false)),
+            organization_id: Arc::default(),
             resolve_user_mutex: Arc::new(tokio::sync::Mutex::new(())),
         })
     }
@@ -151,6 +153,43 @@ impl GraphClient {
 
     pub(crate) async fn require_my_user_id(&self) -> Result<String> {
         self.resolve_my_user_id_inner().await
+    }
+
+    pub(crate) async fn tenant_guid(&self) -> Result<String> {
+        fn guid(value: &str) -> Option<String> {
+            uuid::Uuid::parse_str(value)
+                .ok()
+                .map(|id| id.hyphenated().to_string())
+        }
+        if let Some(token) = self.auth.current_tokens().await {
+            let claim = bitefoundry_auth::decode_jwt_claims_unverified(&token.access_token)
+                .and_then(|claims| claims.tid);
+            if let Some(id) = claim
+                .as_deref()
+                .and_then(guid)
+                .or_else(|| guid(&token.tenant_id))
+            {
+                return Ok(id);
+            }
+        }
+        if let Some(id) = guid(&self.config.tenant_id) {
+            return Ok(id);
+        }
+        self.organization_id
+            .get_or_try_init(|| async {
+                #[derive(serde::Deserialize)]
+                struct Organization {
+                    id: String,
+                }
+                let page: GraphListPage<Organization> =
+                    self.get_json("/organization?$select=id").await?;
+                page.value
+                    .first()
+                    .and_then(|org| guid(&org.id))
+                    .context("Graph returned no organization GUID")
+            })
+            .await
+            .cloned()
     }
 
     pub async fn get_me(&self) -> Result<UserProfile> {

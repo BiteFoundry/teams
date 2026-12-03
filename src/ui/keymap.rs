@@ -390,7 +390,10 @@ impl Keymap {
         self.bind(any, Char('R'), M::NONE, Action::RefreshAll);
         self.bind(any, F(5), M::NONE, Action::RefreshAll);
         self.bind(any, Char('d'), M::NONE, Action::DownloadLatest);
-        self.bind(any, Char('m'), M::NONE, Action::ContextMenuCurrent);
+        for focus in [Focus::Nav, Focus::Chat, Focus::Thread] {
+            self.bind(Some(focus), Char('m'), M::NONE, Action::MarkActiveRead);
+        }
+        self.bind(any, F(10), M::SHIFT, Action::ContextMenuCurrent);
 
         // Nav tabs (0 = Chats, 1 = Teams, 2 = Activity)
         self.bind(any, Char('1'), M::ALT, Action::SelectNavTab(0));

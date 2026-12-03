@@ -104,14 +104,32 @@ impl GraphClient {
     }
 
     pub async fn mark_chat_read(&self, chat_id: &str) -> Result<()> {
-        let me_id = self.require_my_user_id().await?;
-        let path = format!(
-            "/chats/{}/markChatReadForUser",
-            urlencoding::encode(chat_id)
-        );
-        let body = serde_json::json!({
-            "user": { "id": me_id }
+        self.set_chat_read_state(chat_id, "markChatReadForUser", None)
+            .await
+    }
+
+    pub async fn mark_chat_unread(
+        &self,
+        chat_id: &str,
+        last_message_read_dt: Option<&str>,
+    ) -> Result<()> {
+        self.set_chat_read_state(chat_id, "markChatUnreadForUser", last_message_read_dt)
+            .await
+    }
+
+    async fn set_chat_read_state(
+        &self,
+        chat_id: &str,
+        action: &str,
+        last_read: Option<&str>,
+    ) -> Result<()> {
+        let path = format!("/chats/{}/{action}", urlencoding::encode(chat_id));
+        let mut body = serde_json::json!({
+            "user": { "id": self.require_my_user_id().await?, "tenantId": self.tenant_guid().await? }
         });
+        if let Some(timestamp) = last_read {
+            body["lastMessageReadDateTime"] = timestamp.into();
+        }
         self.post_json_empty(&path, &body).await
     }
 

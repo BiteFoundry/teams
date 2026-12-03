@@ -12,6 +12,7 @@ use crate::ui::nav_pane;
 use crate::ui::toast::ToastKind;
 
 struct BootstrapPayload {
+    error: Option<String>,
     me: Option<UserProfile>,
     presence: Option<PresenceStatus>,
     conversations: Vec<ConversationSummary>,
@@ -25,6 +26,7 @@ impl AppState {
     pub(super) fn handle_sync_ui_msg(&mut self, ui: &mut UiState, msg: UiMsg) {
         match msg {
             UiMsg::BootstrapDone {
+                error,
                 me,
                 presence,
                 conversations,
@@ -35,6 +37,7 @@ impl AppState {
             } => self.handle_bootstrap_done(
                 ui,
                 BootstrapPayload {
+                    error,
                     me,
                     presence,
                     conversations,
@@ -83,6 +86,7 @@ impl AppState {
 
     fn handle_bootstrap_done(&mut self, ui: &mut UiState, payload: BootstrapPayload) {
         let BootstrapPayload {
+            error,
             me,
             presence,
             mut conversations,
@@ -110,8 +114,13 @@ impl AppState {
         self.bump_presences_gen();
         preserve_nav_selection(self, ui, prev_row);
         self.syncing = false;
-        self.sync_summary = "Synced".to_string();
         self.emit_scope_warning_once(ui, scope_warning);
+        self.sync_summary = if let Some(error) = error {
+            ui.error(format!("Initial sync failed: {error}"));
+            "Initial sync failed".to_string()
+        } else {
+            "Synced".to_string()
+        };
 
         if self.active_conv_key.is_none() {
             if let Some(first) = self.conversations.first().cloned() {

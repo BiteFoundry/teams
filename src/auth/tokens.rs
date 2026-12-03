@@ -281,6 +281,12 @@ pub fn diagnose_access_token_scopes(access_token: &str) -> TokenScopeDiagnostics
                 "Current token lacks `Chat.Read` or `Chat.ReadWrite`; reading 1:1 or group chat messages may be denied.".to_string(),
             );
         }
+        if !claims.has_any_scope(&["Presence.Read.All"]) {
+            warnings.push(
+                "Current token lacks `Presence.Read.All`; refresh consent to show peer presence."
+                    .to_string(),
+            );
+        }
         if !can_read_channels {
             warnings.push(
                 "Current token lacks `ChannelMessage.Read.All`; reading channel messages and history may be restricted.".to_string(),

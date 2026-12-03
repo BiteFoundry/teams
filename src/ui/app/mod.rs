@@ -5,6 +5,7 @@ mod events;
 mod helpers;
 mod messages;
 mod navigation;
+mod read_state;
 mod requests_messages;
 mod requests_shared;
 mod state;
@@ -118,6 +119,8 @@ pub struct AppState {
     pub image_raw_bytes: usize,
     /// Lazy localhost Axum server for viewing HTML documents in the default browser (`0 MB` idle).
     pub html_server: bitefoundry_html::NativeHtmlServer,
+    // Desired read timestamp (None for unread) until Graph completes the write.
+    pending_read_states: HashMap<String, Option<String>>,
     /// `(conv_key, read_at_rfc3339)` last marked read while active, guarding against stale Lane 2 unread flips.
     pub active_marked_read_at: Option<(String, String)>,
     /// Conversations already warmed (or opened) in this session to avoid duplicate neighbor prefetch.
@@ -212,6 +215,7 @@ impl AppState {
             image_raw_order: VecDeque::new(),
             image_raw_bytes: 0,
             html_server: bitefoundry_html::NativeHtmlServer::new(),
+            pending_read_states: HashMap::new(),
             active_marked_read_at: None,
             prefetched_convs: HashSet::new(),
             reply_hydrated_convs: HashSet::new(),
@@ -326,7 +330,7 @@ impl AppState {
         kind.display_label()
     }
 
-    /// Builds a right-click / `m` context menu for the given target using current app state.
+    /// Builds a right-click / `Shift+F10` context menu for the given target using current app state.
     pub fn build_context_menu(
         &self,
         target: ContextTarget,

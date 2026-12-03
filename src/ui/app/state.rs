@@ -190,6 +190,7 @@ impl ScrollState {
 
 pub enum UiMsg {
     BootstrapDone {
+        error: Option<String>,
         me: Option<UserProfile>,
         presence: Option<PresenceStatus>,
         conversations: Vec<ConversationSummary>,
@@ -199,6 +200,18 @@ pub enum UiMsg {
         scope_warning: Option<String>,
     },
     PeerPresencesLoaded(HashMap<String, PresenceStatus>),
+    ReadStateFinished {
+        conv_key: String,
+        previous_count: i32,
+        previous_read_at: Option<String>,
+        manual: bool,
+        result: Result<(), String>,
+    },
+    HistoryLoadFailed {
+        req_seq: u64,
+        conv_key: String,
+        error: String,
+    },
     MessagesLoaded {
         req_seq: u64,
         conv_key: String,
@@ -285,7 +298,7 @@ pub enum UiMsg {
     UserSearchResults {
         req_seq: u64,
         query: String,
-        users: Vec<UserProfile>,
+        users: Result<Vec<UserProfile>, String>,
     },
     ChatCreated(ConversationSummary),
     PresenceUpdated(PresenceStatus),

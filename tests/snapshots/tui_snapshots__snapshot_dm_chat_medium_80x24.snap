@@ -2,7 +2,7 @@
 source: tests/tui_snapshots.rs
 expression: rendered
 ---
- 1 Chats (6)  2 Teams (1│ ● Elena Park    [Search] [File] [Attach] [Img] [Info]
+ 1 Chats (6)  2 Teams (1│ ● Elena Park        [m Read] [Search] [File] [Attach]
  Ctrl+K     [All] [+New]│  [ ↑ Scroll up or press o / H to load older messages ]
   PINNED                │── 2026-11-19 ──
   [Group] Release Sq (3)│  ● Elena Park  08:45

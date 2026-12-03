@@ -1,4 +1,4 @@
-//! Right-click / `m` context menu backed by `bitefoundry-tui-chrome::modals::menu`.
+//! Right-click / `Shift+F10` context menu backed by `bitefoundry-tui-chrome::modals::menu`.
 
 use bitefoundry_tui_chrome::{
     render_context_menu, selection_offset, ContextMenuItem, ContextMenuState,

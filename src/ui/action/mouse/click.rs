@@ -45,8 +45,6 @@ pub(in crate::ui::action) fn handle_click(
             }) = nav_pane::nav_row_at(app, ui, idx)
             {
                 ui.drag_selection.clear();
-                ui.clicks.reset();
-                ui.last_click_target = None;
                 ui.nav_selected = idx;
                 ui.set_focus(Focus::Nav);
                 let was_pinned = is_chat_pinned(app, ui, &conv_key);
@@ -342,6 +340,20 @@ fn handle_workspace_hit(
 ) -> bool {
     let prev_target = ui.last_click_target;
     let click_kind = ui.clicks.record(pos);
+    if let HitTarget::NavRow(idx) = hit {
+        if click_kind.is_double()
+            && prev_target == Some(hit)
+            && matches!(
+                nav_pane::nav_row_at(app, ui, idx),
+                Some(NavRow::Chat { .. } | NavRow::TeamChannel { .. })
+            )
+        {
+            ui.clicks.reset();
+            ui.last_click_target = None;
+            app.open_nav_row(ui, idx);
+            return false;
+        }
+    }
     let is_double_click = matches!(hit, HitTarget::Message { .. })
         && click_kind.is_double()
         && prev_target == Some(hit);

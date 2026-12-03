@@ -17,7 +17,7 @@ impl AppState {
         let auth = self.auth.clone();
         let tx = self.ui_tx.clone();
         tokio::spawn(async move {
-            let (tok, me_res, presence_res, _conv_res) = tokio::join!(
+            let (tok, me_res, presence_res, conv_res) = tokio::join!(
                 auth.current_tokens(),
                 graph.get_me(),
                 graph.get_my_presence(),
@@ -68,7 +68,9 @@ impl AppState {
 
             // Emit bootstrap results immediately with cached presences so the UI unlocks
             // conversations/teams and starts active-room sync without waiting on peer presence RTT.
+            let error = conv_res.err().map(|err| err.to_string());
             let _ = tx.send(UiMsg::BootstrapDone {
+                error: error.clone(),
                 me,
                 presence,
                 conversations,
@@ -80,7 +82,7 @@ impl AppState {
             if let Some(label) = task_label {
                 let _ = tx.send(UiMsg::TaskDone {
                     label,
-                    error: None,
+                    error,
                     toast: None,
                 });
             }
@@ -198,7 +200,11 @@ impl AppState {
         ui.tasks.begin(task_label.clone());
 
         tokio::spawn(async move {
-            let users = graph.search_users(&query, 20).await.unwrap_or_default();
+            let users = graph
+                .search_users(&query, 20)
+                .await
+                .map_err(|e| e.to_string());
+            let error = users.as_ref().err().cloned();
             let _ = tx.send(UiMsg::UserSearchResults {
                 req_seq,
                 query,
@@ -206,7 +212,7 @@ impl AppState {
             });
             let _ = tx.send(UiMsg::TaskDone {
                 label: task_label,
-                error: None,
+                error,
                 toast: None,
             });
         });

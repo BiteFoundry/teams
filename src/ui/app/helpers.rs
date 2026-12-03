@@ -109,6 +109,19 @@ impl AppState {
     }
 
     pub(super) fn apply_active_read_guard(&self, convs: &mut [ConversationSummary]) {
+        for conv in convs.iter_mut() {
+            if let Some(read_at) = self.pending_read_states.get(&conv.conv_key) {
+                if read_at.as_ref().is_some_and(|at| {
+                    conv.last_updated_at
+                        .as_ref()
+                        .is_some_and(|latest| latest > at)
+                }) {
+                    continue;
+                }
+                conv.unread_count = i32::from(read_at.is_none());
+                conv.last_read_at.clone_from(read_at);
+            }
+        }
         if let (Some(active_key), Some((read_key, read_at))) = (
             self.active_conv_key.as_deref(),
             self.active_marked_read_at.as_ref(),

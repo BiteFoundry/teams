@@ -37,6 +37,7 @@ pub(super) fn action_for_target(target: HitTarget) -> Action {
             ButtonId::SendFile => Action::OpenOverlay(OverlayKind::PathInput),
             ButtonId::Attachments => Action::OpenOverlay(OverlayKind::Attachments),
             ButtonId::RoomInfo => Action::OpenOverlay(OverlayKind::RoomInfo),
+            ButtonId::ToggleRead => Action::MarkActiveRead,
             ButtonId::Refresh => Action::RefreshAll,
             ButtonId::Settings => Action::OpenOverlay(OverlayKind::Settings),
             ButtonId::NewChat => Action::OpenOverlay(OverlayKind::NewChat),

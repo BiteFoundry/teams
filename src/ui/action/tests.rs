@@ -1378,6 +1378,7 @@ async fn mark_active_read_guards_against_sync_and_clears_unread_anchor() {
     app.handle_ui_msg(
         &mut ui,
         super::super::app::UiMsg::BootstrapDone {
+            error: None,
             me: None,
             presence: None,
             conversations: vec![summary.clone()],
@@ -3416,4 +3417,160 @@ async fn status_bar_mouse_off_pill_is_clickable_and_reenables_capture() {
         .is_none());
 
     app.sync_ctrl.request(SyncCommand::Shutdown);
+}
+
+#[tokio::test]
+async fn read_modes_distinguish_sidebar_preview_and_open() {
+    use crate::config::MarkReadMode;
+    use ratatui::{backend::TestBackend, Terminal};
+    for mode in [
+        MarkReadMode::OnOpen,
+        MarkReadMode::Manual,
+        MarkReadMode::Immediate,
+    ] {
+        for double_click in [false, true] {
+            let (mut app, mut ui, _rx) =
+                crate::ui::app::tests::make_mock_graph_app("http://127.0.0.1:1");
+            app.config.mark_read_mode = mode;
+            app.conversations = make_drag_test_conversations();
+            let mut term = Terminal::new(TestBackend::new(120, 30)).unwrap();
+            term.draw(|frame| {
+                crate::ui::draw(frame, &mut app, &mut ui);
+            })
+            .unwrap();
+            let (idx, _) = find_chat_row_rect(&app, &ui, "chat:c4");
+            ui.nav_selected = idx - 1;
+            dispatch(Action::MoveDown, &mut app, &mut ui);
+            assert_eq!(app.active_conv_key.as_deref(), Some("chat:c4"));
+            let preview_count = if mode == MarkReadMode::Immediate {
+                0
+            } else {
+                2
+            };
+            assert_eq!(
+                app.active_conversation().unwrap().unread_count,
+                preview_count
+            );
+            term.draw(|frame| {
+                crate::ui::draw(frame, &mut app, &mut ui);
+            })
+            .unwrap();
+            let (_, rect) = find_chat_row_rect(&app, &ui, "chat:c4");
+            let click = |app: &mut AppState, ui: &mut UiState| {
+                dispatch(
+                    Action::Click {
+                        column: rect.x,
+                        row: rect.y,
+                    },
+                    app,
+                    ui,
+                );
+                dispatch(
+                    Action::MouseUp {
+                        column: rect.x,
+                        row: rect.y,
+                    },
+                    app,
+                    ui,
+                );
+            };
+            click(&mut app, &mut ui);
+            assert_eq!(
+                app.active_conversation().unwrap().unread_count,
+                preview_count
+            );
+            if double_click {
+                click(&mut app, &mut ui);
+            } else {
+                dispatch(Action::Activate, &mut app, &mut ui);
+            }
+            assert_eq!(
+                app.active_conversation().unwrap().unread_count,
+                if mode == MarkReadMode::Manual { 2 } else { 0 }
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn manual_toggle_rolls_back_failed_graph_writes_in_both_directions() {
+    use crate::ui::app::UiMsg;
+    use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let fail = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let fail_write = fail.clone();
+    let router = axum::Router::new().route(
+        "/chats/c4/{action}",
+        axum::routing::post(move || async move {
+            if fail_write.load(std::sync::atomic::Ordering::Relaxed) {
+                axum::http::StatusCode::FORBIDDEN
+            } else {
+                axum::http::StatusCode::NO_CONTENT
+            }
+        }),
+    );
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let (mut app, mut ui, mut rx) = crate::ui::app::tests::make_mock_graph_app(&base);
+    app.conversations = make_drag_test_conversations();
+    let target = app.conversations[3].target.clone();
+    app.active_conv_key = Some(target.conv_key());
+    app.active_target = Some(target);
+    ui.set_focus(Focus::Chat);
+    app.storage
+        .upsert_conversations(&app.conversations)
+        .unwrap();
+    for (before, reject) in [(2, false), (0, false), (1, true), (0, true)] {
+        fail.store(reject, std::sync::atomic::Ordering::Relaxed);
+        app.conversations[3].unread_count = before;
+        let action = crate::ui::event::resolve_key_with_leader(
+            KeyEvent::new(KeyCode::Char('m'), KeyModifiers::NONE),
+            &mut ui,
+        )
+        .unwrap();
+        dispatch(action, &mut app, &mut ui);
+        assert_eq!(app.conversations[3].unread_count, i32::from(before == 0));
+        let done = rx.recv().await.unwrap();
+        assert!(
+            matches!(&done, UiMsg::ReadStateFinished {result, ..} if result.is_err() == reject)
+        );
+        app.handle_ui_msg(&mut ui, done);
+        if !reject {
+            assert_eq!(
+                app.storage
+                    .get_conversation("chat:c4")
+                    .unwrap()
+                    .unwrap()
+                    .unread_count,
+                i32::from(before == 0)
+            );
+            continue;
+        }
+        assert_eq!(app.conversations[3].unread_count, before);
+        assert!(ui
+            .toasts
+            .current()
+            .unwrap()
+            .message
+            .contains("Press m to retry"));
+    }
+}
+
+#[tokio::test]
+async fn ctrl_v_in_search_delegates_clipboard_and_routes_text_to_modal() {
+    use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    let (mut app, mut ui) = test_app_and_ui();
+    ui.push_overlay(Overlay::search());
+    let key = KeyEvent::new(KeyCode::Char('v'), KeyModifiers::CONTROL);
+    let action = crate::ui::event::resolve_key_with_leader(key, &mut ui).unwrap();
+    assert_eq!(action, Action::PasteClipboard);
+    let mut modal = ui.overlays.pop().unwrap();
+    assert!(matches!(
+        modal.handle(&action, &app, &ui),
+        OverlayOutcome::NotHandled
+    ));
+    ui.overlays.push(modal);
+    dispatch(Action::Paste("clipboard text".into()), &mut app, &mut ui);
+    assert!(matches!(ui.overlays.last(), Some(Overlay::Search(s)) if s.query == "clipboard text"));
+    assert!(ui.composer.is_empty());
 }

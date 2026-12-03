@@ -2,7 +2,7 @@
 
 use std::time::{Duration, Instant};
 
-use chrono::Utc;
+use crate::config::MarkReadMode;
 
 use crate::models::ConversationTarget;
 use crate::sync;
@@ -13,7 +13,6 @@ struct ConversationFetchPlan {
     conv_req_seq: u64,
     conv_key: String,
     target: ConversationTarget,
-    now_ts: String,
     need_messages_fetch: bool,
     need_reply_hydration: bool,
     need_members_fetch: bool,
@@ -42,7 +41,9 @@ impl AppState {
         record_conversation_history(ui, prev_key, &new_key, record_history);
 
         let conv_req_seq = self.reset_active_conversation_state(ui, &target, &new_key);
-        let now_ts = self.mark_active_conversation_read_locally(&new_key);
+        if self.config.mark_read_mode == MarkReadMode::Immediate {
+            self.mark_opened_conversation(ui, &new_key);
+        }
 
         self.sync_ctrl.set_focus(Some(target.clone()), None);
 
@@ -76,7 +77,6 @@ impl AppState {
             conv_req_seq,
             conv_key: new_key.clone(),
             target,
-            now_ts,
             need_messages_fetch,
             need_reply_hydration,
             need_members_fetch,
@@ -156,27 +156,11 @@ impl AppState {
         conv_req_seq
     }
 
-    fn mark_active_conversation_read_locally(&mut self, new_key: &str) -> String {
-        let now_ts = Utc::now().to_rfc3339();
-        self.active_marked_read_at = Some((new_key.to_string(), now_ts.clone()));
-        if let Some(conv) = self
-            .conversations
-            .iter_mut()
-            .find(|c| c.conv_key == new_key)
-        {
-            conv.unread_count = 0;
-            conv.last_read_at = Some(now_ts.clone());
-            self.bump_conversations_gen();
-        }
-        now_ts
-    }
-
     fn spawn_conversation_fetch(&self, plan: ConversationFetchPlan) {
         let ConversationFetchPlan {
             conv_req_seq,
             conv_key,
             target,
-            now_ts,
             need_messages_fetch,
             need_reply_hydration,
             need_members_fetch,
@@ -185,16 +169,6 @@ impl AppState {
         let storage = self.storage.clone();
         let tx = self.ui_tx.clone();
         tokio::spawn(async move {
-            let mark_storage = storage.clone();
-            let mark_conv_key = conv_key.clone();
-            let mark_read_fut = tokio::task::spawn_blocking(move || {
-                let _ = mark_storage.mark_conversation_read(&mark_conv_key, &now_ts);
-            });
-            let chat_read_fut = async {
-                if let ConversationTarget::Chat { ref chat_id } = target {
-                    let _ = graph.mark_chat_read(chat_id).await;
-                }
-            };
             let msgs_fut = async {
                 if need_messages_fetch || need_reply_hydration {
                     // Fetch a single Graph page (`$top=50`, Graph's max page size) instead of
@@ -211,8 +185,16 @@ impl AppState {
                     None
                 }
             };
-            let (msgs_res_opt, members_res_opt, _, _) =
-                tokio::join!(msgs_fut, members_fut, mark_read_fut, chat_read_fut);
+            let (msgs_res_opt, members_res_opt) = tokio::join!(msgs_fut, members_fut);
+            if let Some(Err(err)) = &msgs_res_opt {
+                if need_messages_fetch {
+                    let _ = tx.send(UiMsg::HistoryLoadFailed {
+                        req_seq: conv_req_seq,
+                        conv_key: conv_key.clone(),
+                        error: err.to_string(),
+                    });
+                }
+            }
 
             let fetched_page = msgs_res_opt.and_then(Result::ok);
             let fetched_members = members_res_opt.and_then(Result::ok);

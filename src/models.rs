@@ -7,6 +7,28 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
+pub fn reaction_emoji(value: &str) -> &str {
+    for (alias, emoji) in [
+        ("like", "👍"),
+        ("heart", "❤️"),
+        ("laugh", "😄"),
+        ("surprised", "😮"),
+        ("sad", "😢"),
+        ("angry", "😠"),
+    ] {
+        if value.eq_ignore_ascii_case(alias) {
+            return emoji;
+        }
+    }
+    emojis::get(value).map_or(value, |emoji| emoji.as_str())
+}
+
+pub(crate) fn normalize_reaction(raw: &str) -> anyhow::Result<String> {
+    let emoji = reaction_emoji(raw.trim());
+    anyhow::ensure!(emojis::get(emoji).is_some(), "Unsupported reaction: '{raw}' (use like, heart, laugh, surprised, sad, angry, or an emoji)");
+    Ok(emoji.to_owned())
+}
+
 /// Kind of Teams conversation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

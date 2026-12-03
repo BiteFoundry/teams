@@ -14,7 +14,7 @@ Register a single-tenant desktop application in Microsoft Entra ID to associate 
 | Read and send chats, edit your own chat messages | `Chat.ReadWrite` |
 | List teams and channels | `Team.ReadBasic.All`, `Channel.ReadBasic.All` |
 | Read channel history and send channel posts | `ChannelMessage.Read.All` (administrator consent), `ChannelMessage.Send` |
-| File attachments and presence | `Files.ReadWrite.All`, `Presence.ReadWrite` |
+| File attachments and presence | `Files.ReadWrite.All`, `Presence.ReadWrite`, `Presence.Read.All` |
 | Edit your own channel posts | `ChannelMessage.ReadWrite` (administrator consent), plus a Teams messaging policy allowing edits |
 
 The first five rows are the default requested scopes. To enable channel edits or request a smaller feature set, set the `scopes` array in the Teams CLI `config.toml` to the full list your organization approved and sign in again. The array replaces the default list. [Graph permission descriptions](https://learn.microsoft.com/en-us/graph/permissions-reference) · [Channel and chat message updates](https://learn.microsoft.com/en-us/graph/api/chatmessage-update?view=graph-rest-1.0)

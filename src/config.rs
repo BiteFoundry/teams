@@ -117,6 +117,15 @@ impl Persona {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum MarkReadMode {
+    #[default]
+    OnOpen,
+    Manual,
+    Immediate,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppConfig {
@@ -134,6 +143,7 @@ pub struct AppConfig {
     pub github_repo: String,
     /// Enable desktop toast/bell notifications in TUI.
     pub notify: bool,
+    pub mark_read_mode: MarkReadMode,
     /// Show left navigation rail in wide layout.
     pub show_nav_rail: bool,
     /// Automatically open right thread/info pane on wide terminals.
@@ -282,6 +292,7 @@ impl AppConfig {
             token_refresh_mins: 5,
             cli_cache_ttl_secs: 0,
             auto_daemon: false,
+            mark_read_mode: MarkReadMode::default(),
             density: DensityMode::default(),
             theme: ThemePreset::default(),
             theme_name: None,
@@ -381,6 +392,7 @@ impl AppConfig {
             "ChannelMessage.Read.All".to_string(),
             "ChannelMessage.Send".to_string(),
             "Files.ReadWrite.All".to_string(),
+            "Presence.Read.All".to_string(),
             "Presence.ReadWrite".to_string(),
         ]
     }

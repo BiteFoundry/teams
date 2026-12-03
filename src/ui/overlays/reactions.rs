@@ -23,33 +23,33 @@ pub struct ReactionOption {
 
 pub const REACTION_OPTIONS: [ReactionOption; 6] = [
     ReactionOption {
-        reaction_type: "like",
+        reaction_type: "👍",
         emoji: "👍",
         label: "Like",
     },
     ReactionOption {
-        reaction_type: "heart",
+        reaction_type: "❤️",
         emoji: "❤️",
         label: "Heart",
     },
     ReactionOption {
-        reaction_type: "laugh",
-        emoji: "😆",
+        reaction_type: "😄",
+        emoji: "😄",
         label: "Laugh",
     },
     ReactionOption {
-        reaction_type: "surprised",
+        reaction_type: "😮",
         emoji: "😮",
         label: "Surprised",
     },
     ReactionOption {
-        reaction_type: "sad",
+        reaction_type: "😢",
         emoji: "😢",
         label: "Sad",
     },
     ReactionOption {
-        reaction_type: "angry",
-        emoji: "😡",
+        reaction_type: "😠",
+        emoji: "😠",
         label: "Angry",
     },
 ];
@@ -165,9 +165,10 @@ impl ReactionsOverlay {
             }
             let selected = index == active_sel;
             let reacted = target_msg.is_some_and(|m| {
-                m.reactions
-                    .iter()
-                    .any(|r| r.reaction_type == opt.reaction_type && r.me_reacted)
+                m.reactions.iter().any(|r| {
+                    crate::models::reaction_emoji(&r.reaction_type) == opt.reaction_type
+                        && r.me_reacted
+                })
             });
             let mark = if reacted { " ✓" } else { "" };
             let style = if selected {
@@ -200,7 +201,7 @@ mod tests {
                 scope: MessageScope::Chat,
                 msg_index: 2,
                 reaction_type
-            }) if reaction_type == "heart"
+            }) if reaction_type == "❤️"
         ));
     }
 }

@@ -185,6 +185,21 @@ impl Storage {
         repo::mark_conversation_read(&conn, conv_key, read_at)
     }
 
+    pub(crate) fn set_conversation_read_state(
+        &self,
+        conv_key: &str,
+        read_at: Option<&str>,
+    ) -> Result<()> {
+        if let Some(timestamp) = read_at {
+            return self.mark_conversation_read(conv_key, timestamp);
+        }
+        self.lock_conn()?.execute(
+            "UPDATE conversations SET unread_count = MAX(unread_count, 1), last_read_at = NULL WHERE conv_key = ?1",
+            [conv_key],
+        )?;
+        Ok(())
+    }
+
     pub fn increment_conversation_unread(&self, conv_key: &str, delta: i32) -> Result<()> {
         let conn = self.lock_conn()?;
         repo::increment_conversation_unread(&conn, conv_key, delta)
@@ -471,11 +486,10 @@ pub(crate) fn apply_reaction_toggle(
     my_display_name: Option<&str>,
 ) {
     let clean_name = my_display_name.map(str::trim).filter(|s| !s.is_empty());
-    if let Some(r) = msg
-        .reactions
-        .iter_mut()
-        .find(|r| r.reaction_type == reaction_type)
-    {
+    if let Some(r) = msg.reactions.iter_mut().find(|r| {
+        crate::models::reaction_emoji(&r.reaction_type)
+            == crate::models::reaction_emoji(reaction_type)
+    }) {
         if enable {
             if !r.me_reacted {
                 r.me_reacted = true;
@@ -1639,7 +1653,7 @@ mod tests {
         assert_eq!(after_rx.reactions[0].count, 1);
         assert!(after_rx.reactions[0].me_reacted);
         storage
-            .apply_local_reaction(&conv_key, "m2", "heart", false, Some("Me"))
+            .apply_local_reaction(&conv_key, "m2", "❤️", false, Some("Me"))
             .unwrap()
             .unwrap();
         assert!(storage

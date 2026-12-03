@@ -58,7 +58,11 @@ impl GraphClient {
                 team_id,
                 channel_id,
             } => {
-                let payload = build_chat_message_payload(outgoing, None);
+                let quote_html = outgoing
+                    .quote_reply_to
+                    .as_ref()
+                    .map(build_quote_blockquote_html);
+                let payload = build_chat_message_payload(outgoing, quote_html.as_deref());
                 let path = format!(
                     "/teams/{}/channels/{}/messages/{}/replies",
                     urlencoding::encode(team_id),
@@ -312,7 +316,7 @@ impl GraphClient {
             message_item_path(target, msg_id, parent_msg_id),
             action
         );
-        let body = serde_json::json!({ "reactionType": reaction_type });
+        let body = serde_json::json!({ "reactionType": crate::models::normalize_reaction(reaction_type)? });
         self.post_json_empty(&path, &body).await
     }
 }

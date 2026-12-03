@@ -286,7 +286,7 @@ fn handle_activate(app: &mut AppState, ui: &mut UiState) {
     match ui.focus() {
         Focus::Nav => {
             let idx = ui.nav_selected;
-            app.select_nav_row(ui, idx);
+            app.open_nav_row(ui, idx);
         }
         Focus::Chat => {
             if let Some(idx) = selected_chat_index(app, ui) {

@@ -50,17 +50,7 @@ pub(in crate::ui::chat_view) fn resolve_attachment_index(
     None
 }
 
-pub fn reaction_emoji(reaction_type: &str) -> &str {
-    match reaction_type {
-        "like" => "👍",
-        "heart" => "❤️",
-        "laugh" => "😆",
-        "surprised" => "😮",
-        "sad" => "😢",
-        "angry" => "😡",
-        other => other,
-    }
-}
+pub use crate::models::reaction_emoji;
 
 pub fn hyperlinks_enabled() -> bool {
     match std::env::var("TEAMS_HYPERLINKS") {

@@ -102,16 +102,18 @@ pub fn draw(
         ) {
             empty_lines.push(banner);
         }
-        let empty_wrapped = bitefoundry_html::layout::wrap_styled_spans(
-            &[Span::styled(
-                "No messages yet — write the first message below.",
-                ui.theme.muted_style(),
-            )],
-            (message_area.width as usize).max(12),
-            bitefoundry_html::layout::WrapPrefix::empty(),
-        );
-        for line in empty_wrapped {
-            empty_lines.push(RenderedLine::plain(line));
+        if app.history_error.is_none() {
+            let empty_wrapped = bitefoundry_html::layout::wrap_styled_spans(
+                &[Span::styled(
+                    "No messages yet — write the first message below.",
+                    ui.theme.muted_style(),
+                )],
+                (message_area.width as usize).max(12),
+                bitefoundry_html::layout::WrapPrefix::empty(),
+            );
+            for line in empty_wrapped {
+                empty_lines.push(RenderedLine::plain(line));
+            }
         }
         let height = message_area.height as usize;
         ui.chat_scroll.total_lines = empty_lines.len();

@@ -17,6 +17,33 @@ impl AppState {
                 messages,
                 members,
             } => self.handle_messages_loaded(ui, req_seq, conv_key, messages, members),
+            UiMsg::ReadStateFinished {
+                conv_key,
+                previous_count,
+                previous_read_at,
+                manual,
+                result,
+            } => self.finish_read_state(
+                ui,
+                &conv_key,
+                previous_count,
+                previous_read_at,
+                manual,
+                result,
+            ),
+            UiMsg::HistoryLoadFailed {
+                req_seq,
+                conv_key,
+                error,
+            } => {
+                if self.conv_req_seq == req_seq
+                    && self.active_conv_key.as_deref() == Some(&conv_key)
+                {
+                    self.loading_messages = false;
+                    ui.error(format!("Could not load conversation history: {error}"));
+                    self.history_error = Some(error);
+                }
+            }
             UiMsg::MembersLoaded {
                 req_seq,
                 conv_key,
@@ -269,6 +296,12 @@ impl AppState {
         sent: MessageItem,
     ) {
         self.update_conversation_preview_from_sent(&conv_key, &sent);
+        if matches!(
+            crate::models::ConversationTarget::from_conv_key(&conv_key),
+            Some(crate::models::ConversationTarget::Chat { .. })
+        ) {
+            self.mark_opened_conversation(ui, &conv_key);
+        }
         if self.active_conv_key.as_deref() == Some(&conv_key) {
             if let Some(pid) = parent_msg_id {
                 if let Some(thread) = self.active_thread.as_mut() {
