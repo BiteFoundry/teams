@@ -136,6 +136,9 @@ pub struct EditMessageBody {
     pub subject: Option<String>,
     #[serde(default)]
     pub thread_root_id: Option<String>,
+    /// Message etag the edit is conditional on; a mismatch answers `409` and writes nothing.
+    #[serde(default)]
+    pub if_match: Option<String>,
 }
 
 #[derive(Debug, Default, Deserialize)]

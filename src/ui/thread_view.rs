@@ -612,6 +612,7 @@ mod tests {
             reactions: vec![],
             reply_count: 1,
             web_url: None,
+            etag: None,
         }
     }
 

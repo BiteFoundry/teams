@@ -395,9 +395,14 @@ pub(super) async fn edit_message(
         &msg_id,
         parent_msg_id,
         edit,
+        body.if_match.as_deref(),
     )
     .await
     {
+        let msg = format!("{err:#}");
+        if msg.contains(crate::graph::ETAG_CONFLICT) {
+            return Err(ApiError::conflict(msg));
+        }
         return Err(map_graph_error(&state.graph, err).await);
     }
 

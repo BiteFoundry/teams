@@ -88,6 +88,14 @@ paths:
                     type: array
                     items:
                       $ref: "#/components/schemas/ConversationSummary"
+                  channel_errors:
+                    type: array
+                    description: Present when `refresh=true` also synced joined teams; teams whose channels could not be listed.
+                    items:
+                      type: object
+                  teams_error:
+                    type: string
+                    description: Present when `refresh=true` tried to sync joined teams and the team list failed.
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -1135,6 +1143,9 @@ components:
           minLength: 1
         thread_root_id:
           type: [string, "null"]
+        if_match:
+          type: [string, "null"]
+          description: Etag from a message read. The message is read first; when its current etag differs the server answers 409 and writes nothing.
     MessageMutationResult:
       type: object
       required: [ok, conv_key, msg_id]

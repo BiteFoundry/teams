@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// Sync the version from Cargo.toml to the root and platform package.json files.
+// Sync the version from Cargo.toml to the root and platform package.json files and to
+// server.json (the MCP registry entry and its OCI image tag).
 //
 // Usage:
 //   node scripts/sync-version.mjs           # update files in place
@@ -46,6 +47,8 @@ function main() {
   }
 
   const files = [path.join(ROOT, 'package.json')];
+  const serverJson = path.join(ROOT, 'server.json');
+  if (fs.existsSync(serverJson)) files.push(serverJson);
 
   const npmDir = path.join(ROOT, 'npm');
   if (fs.existsSync(npmDir)) {
@@ -69,6 +72,13 @@ function main() {
     if (data.optionalDependencies) {
       for (const name of Object.keys(data.optionalDependencies)) {
         data.optionalDependencies[name] = version;
+      }
+    }
+
+    // server.json publishes the OCI image built for the same release.
+    for (const pkg of data.packages ?? []) {
+      if (pkg.registryType === 'oci') {
+        pkg.identifier = pkg.identifier.replace(/:[^:/]*$/, `:${version}`);
       }
     }
 

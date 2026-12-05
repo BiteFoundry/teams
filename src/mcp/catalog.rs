@@ -266,7 +266,8 @@ fn message_mutation_and_file_tool_defs() -> Vec<McpToolDef> {
                     "find": { "type": "string", "minLength": 1, "description": "Exact phrase occurring once in a single editable text node (must be paired with replace)." },
                     "replace": { "type": "string", "description": "Literal replacement text for find; pass an empty string to remove the matched phrase." },
                     "subject": { "type": "string", "minLength": 1, "description": "New plain-text title for a channel root post you sent (mutually exclusive with body edits and thread_root_id)." },
-                    "thread_root_id": { "type": "string", "description": "Optional channel thread root post ID required when editing a reply inside a channel thread." }
+                    "thread_root_id": { "type": "string", "description": "Optional channel thread root post ID required when editing a reply inside a channel thread." },
+                    "if_match": { "type": "string", "minLength": 1, "description": "Optional etag from get_messages. The message is read first and nothing is written when its current etag differs." }
                 },
                 "required": ["target", "msg_id"],
                 "oneOf": [

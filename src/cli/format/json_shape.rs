@@ -59,6 +59,7 @@ pub(in crate::cli) fn compact_message(msg: &MessageItem) -> serde_json::Value {
         ("last_modified_at", &msg.last_modified_at),
         ("parent_msg_id", &msg.parent_msg_id),
         ("reply_to_id", &msg.reply_to_id),
+        ("etag", &msg.etag),
     ] {
         if let Some(text) = value_if_present {
             value[key] = json!(text);

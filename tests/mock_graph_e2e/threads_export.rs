@@ -849,6 +849,7 @@ async fn regression_teams_bug_18_thread_window_reply_count() {
                 reactions: Vec::new(),
                 reply_count: 0,
                 web_url: None,
+                etag: None,
             }])
             .unwrap();
     }

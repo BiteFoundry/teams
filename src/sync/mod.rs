@@ -212,15 +212,10 @@ async fn current_token_fingerprint(graph: &GraphClient) -> String {
 /// Performs an initial bootstrap sync (chats + joined teams/channels) into SQLite.
 pub async fn bootstrap_conversations(graph: &GraphClient, storage: &Storage) -> Result<()> {
     let (chats_res, teams_res) = tokio::join!(
-        graph.list_chats_page_detailed(50, None),
+        bootstrap_chats(graph, storage),
         graph.list_joined_teams_with_channels(),
     );
-    let page = chats_res?;
-    run_storage(storage, move |st| {
-        st.upsert_conversations_with_null_topics(&page.chats, &page.explicit_null_topic_keys)?;
-        save_initial_chats_list_cursor(st, page.next_link)
-    })
-    .await?;
+    chats_res?;
     let fetched = teams_res?;
     run_storage(storage, move |st| {
         st.upsert_joined_teams(&fetched)?;
@@ -232,6 +227,16 @@ pub async fn bootstrap_conversations(graph: &GraphClient, storage: &Storage) -> 
             );
         }
         Ok(())
+    })
+    .await
+}
+
+/// Caches the first page of chats and records the list cursor for the pages after it.
+pub async fn bootstrap_chats(graph: &GraphClient, storage: &Storage) -> Result<()> {
+    let page = graph.list_chats_page_detailed(50, None).await?;
+    run_storage(storage, move |st| {
+        st.upsert_conversations_with_null_topics(&page.chats, &page.explicit_null_topic_keys)?;
+        save_initial_chats_list_cursor(st, page.next_link)
     })
     .await
 }

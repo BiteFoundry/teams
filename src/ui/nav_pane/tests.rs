@@ -198,6 +198,7 @@ fn make_populated_test_state() -> (AppState, UiState, crate::sync::SyncControlle
         reactions: Vec::new(),
         reply_count: 0,
         web_url: None,
+        etag: None,
     }];
 
     (app, ui, sync_ctrl)

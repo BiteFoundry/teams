@@ -142,6 +142,7 @@ async fn regression_teams_25_jump_to_search_hit_outside_window() {
                 reactions: Vec::new(),
                 reply_count: 0,
                 web_url: None,
+                etag: None,
             })
             .collect();
         app.storage.upsert_messages(&msgs).unwrap();
@@ -367,6 +368,7 @@ async fn narrow_bar_buttons_and_thread_composer_click_targets() {
             reactions: vec![],
             reply_count: 0,
             web_url: None,
+            etag: None,
         },
         replies: vec![],
     });
@@ -455,6 +457,7 @@ async fn image_preview_cycle_protocol_dispatch_and_ui_draw_integration() {
         reactions: Vec::new(),
         reply_count: 0,
         web_url: None,
+        etag: None,
     };
     let overlay = ImagePreviewOverlay::from_teams_message(&msg, Some(0)).unwrap();
     let fit = overlay.fit_box(ui.term_width, ui.term_height);
@@ -541,6 +544,7 @@ async fn click_attachment_opens_preview_for_hosted_image_and_downloads_for_pdf()
             reactions: Vec::new(),
             reply_count: 0,
             web_url: None,
+            etag: None,
         },
         crate::models::MessageItem {
             msg_key: "chat:c1|m2".to_string(),
@@ -573,6 +577,7 @@ async fn click_attachment_opens_preview_for_hosted_image_and_downloads_for_pdf()
             reactions: Vec::new(),
             reply_count: 0,
             web_url: None,
+            etag: None,
         },
     ];
 
@@ -693,6 +698,7 @@ async fn toggle_show_hrefs_and_open_links_dispatch() {
         reactions: Vec::new(),
         reply_count: 0,
         web_url: None,
+        etag: None,
     });
     ui.set_focus(Focus::Chat);
     ui.chat_scroll.selected_idx = Some(0);
@@ -766,6 +772,7 @@ async fn wired_buttons_register_in_hitmap_and_dispatch_on_click() {
         reactions: Vec::new(),
         reply_count: 0,
         web_url: None,
+        etag: None,
     });
     ui.set_focus(Focus::Chat);
 
@@ -901,6 +908,7 @@ async fn html_preview_entry_points_onclick_raw_toggle_and_native_axum_serving() 
         reactions: Vec::new(),
         reply_count: 0,
         web_url: None,
+        etag: None,
     });
     ui.set_focus(Focus::Chat);
     ui.chat_scroll.selected_idx = Some(0);
@@ -1145,6 +1153,7 @@ async fn image_preview_sniffs_html_bytes_and_auto_routes_to_html_preview() {
         reactions: Vec::new(),
         reply_count: 0,
         web_url: None,
+        etag: None,
     });
     ui.set_focus(Focus::Chat);
     ui.chat_scroll.selected_idx = Some(0);
@@ -1430,6 +1439,7 @@ async fn right_click_blocked_over_modal_and_selects_message_with_effective_attac
         reactions: Vec::new(),
         reply_count: 0,
         web_url: None,
+        etag: None,
     };
     let msg1 = crate::models::MessageItem {
         msg_key: "chat:c1|m1".into(),
@@ -1943,6 +1953,7 @@ async fn image_preview_toolbar_pills_navigate_zoom_fit_and_cycle_protocol() {
         reactions: vec![],
         reply_count: 0,
         web_url: None,
+        etag: None,
     };
     let preview = ImagePreviewOverlay::from_teams_message(&msg, Some(0)).unwrap();
     ui.push_overlay(Overlay::ImagePreview(preview));
@@ -2039,6 +2050,7 @@ async fn drag_selection_persists_after_mouse_up_and_copies_on_y_or_ctrl_c() {
         reactions: vec![],
         reply_count: 0,
         web_url: None,
+        etag: None,
     }];
 
     let mut term = Terminal::new(TestBackend::new(120, 36)).unwrap();
@@ -2220,6 +2232,7 @@ async fn pane_divider_drag_scrollbar_and_alt_m_toggle() {
             reactions: vec![],
             reply_count: 0,
             web_url: None,
+            etag: None,
         })
         .collect();
     app.active_thread = Some(crate::models::ThreadView {
@@ -2735,6 +2748,7 @@ async fn wave_s2_delete_message_requires_destructive_uppercase_y() {
         reactions: vec![],
         reply_count: 0,
         web_url: None,
+        etag: None,
     }];
     ui.set_focus(Focus::Chat);
     ui.chat_scroll.selected_idx = Some(0);
@@ -3303,6 +3317,7 @@ async fn drag_selection_edge_scroll_keeps_offscreen_lines_for_copy() {
             reactions: vec![],
             reply_count: 0,
             web_url: None,
+            etag: None,
         })
         .collect();
 

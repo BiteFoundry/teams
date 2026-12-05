@@ -56,6 +56,7 @@ fn sample_msg(conv_key: &str, msg_id: &str, created_at: &str) -> MessageItem {
         reactions: Vec::new(),
         reply_count: 0,
         web_url: None,
+        etag: None,
     }
 }
 

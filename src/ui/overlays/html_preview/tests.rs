@@ -193,6 +193,7 @@ fn adaptive_card_message_builds_interactive_html() {
         reactions: Vec::new(),
         reply_count: 0,
         web_url: None,
+        etag: None,
     };
 
     let mut overlay = HtmlPreviewOverlay::from_teams_message(&msg).unwrap();
@@ -405,6 +406,7 @@ async fn markdown_attachment_preview_icon_dispatch_raw_toggle_and_serve_html() {
         reactions: Vec::new(),
         reply_count: 0,
         web_url: None,
+        etag: None,
     });
 
     let mut tray = AttachmentsState { selected: 1 };

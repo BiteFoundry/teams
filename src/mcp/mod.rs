@@ -35,6 +35,9 @@ pub fn tool_catalog() -> Vec<Value> {
     build_tool_catalog()
 }
 
+/// Tools that read or write files on the server host; `POST /mcp` neither lists nor runs them.
+const HOST_FILE_TOOLS: [&str; 2] = ["send_file", "download_attachment"];
+
 fn server_config() -> McpServerConfig {
     McpServerConfig::new(SERVER_NAME, env!("CARGO_PKG_VERSION"))
         .with_instructions(SERVER_INSTRUCTIONS)
@@ -76,6 +79,25 @@ impl McpHandler for TeamsMcpHandler {
             Ok(to_tool_output(outcome))
         })
     }
+}
+
+/// `POST /mcp` for `teams serve`: write tools stay hidden and rejected unless `allow_write`.
+pub(crate) fn http_router(
+    config: AppConfig,
+    graph: GraphClient,
+    storage: Storage,
+    allow_write: bool,
+    max_output_chars: usize,
+) -> axum::Router {
+    let server = bitefoundry_serve::default_http_mcp_config(SERVER_NAME, env!("CARGO_PKG_VERSION"))
+        .with_instructions(SERVER_INSTRUCTIONS)
+        .with_read_only(!allow_write)
+        .with_max_output_chars(max_output_chars);
+    let mut handler = TeamsMcpHandler::new(config, graph, storage);
+    handler
+        .tools
+        .retain(|tool| !HOST_FILE_TOOLS.contains(&tool.name.as_str()));
+    bitefoundry_serve::mcp_router(server, std::sync::Arc::new(handler))
 }
 
 /// Run the stdio MCP server until stdin reaches EOF. Sign-in state and the database are opened on

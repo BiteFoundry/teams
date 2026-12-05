@@ -139,6 +139,9 @@ pub enum Command {
         topic: Option<String>,
         #[arg(long)]
         message: Option<String>,
+        /// Read the first message from a file (`-` reads stdin)
+        #[arg(long, value_name = "PATH", conflicts_with = "message")]
+        body_file: Option<PathBuf>,
         #[arg(long)]
         json: bool,
     },
@@ -253,7 +256,12 @@ pub enum Command {
     )]
     Send {
         target: String,
-        markdown: String,
+        /// Markdown body (`-` reads stdin)
+        #[arg(required_unless_present = "body_file", conflicts_with = "body_file")]
+        markdown: Option<String>,
+        /// Read the Markdown body from a file (`-` reads stdin)
+        #[arg(long, value_name = "PATH")]
+        body_file: Option<PathBuf>,
         #[arg(long)]
         subject: Option<String>,
         /// Add a mention: <user_id:DisplayName> (repeatable; @DisplayName must appear in the body or the command fails; duplicate display names are assigned in --mention order)
@@ -271,7 +279,12 @@ pub enum Command {
     Reply {
         target: String,
         msg_id: String,
-        markdown: String,
+        /// Markdown body (`-` reads stdin)
+        #[arg(required_unless_present = "body_file", conflicts_with = "body_file")]
+        markdown: Option<String>,
+        /// Read the Markdown body from a file (`-` reads stdin)
+        #[arg(long, value_name = "PATH")]
+        body_file: Option<PathBuf>,
         /// Add a mention: <user_id:DisplayName> (repeatable; @DisplayName must appear in the body or the command fails; duplicate display names are assigned in --mention order)
         #[arg(long = "mention", value_name = "user_id:DisplayName")]
         mention: Vec<String>,
@@ -290,6 +303,9 @@ pub enum Command {
         path: PathBuf,
         #[arg(long)]
         caption: Option<String>,
+        /// Read the caption from a file (`-` reads stdin)
+        #[arg(long, value_name = "PATH", conflicts_with = "caption")]
+        body_file: Option<PathBuf>,
         #[arg(long)]
         thread: Option<String>,
         #[arg(long)]
@@ -333,9 +349,12 @@ pub enum Command {
     Edit {
         target: String,
         msg_id: String,
-        /// Replace the entire message body with this Markdown
-        #[arg(required_unless_present_any = ["find", "subject"], conflicts_with_all = ["find", "replace", "subject"])]
+        /// Replace the entire message body with this Markdown (`-` reads stdin)
+        #[arg(required_unless_present_any = ["find", "subject", "body_file"], conflicts_with_all = ["find", "replace", "subject", "body_file"])]
         new_markdown: Option<String>,
+        /// Read the replacement Markdown from a file (`-` reads stdin)
+        #[arg(long, value_name = "PATH", conflicts_with_all = ["find", "replace", "subject"])]
+        body_file: Option<PathBuf>,
         /// Find one exact phrase in a single editable text node in the current body
         #[arg(long, requires = "replace")]
         find: Option<String>,
@@ -347,6 +366,10 @@ pub enum Command {
         subject: Option<String>,
         #[arg(long)]
         thread: Option<String>,
+        /// Edit only while the message's etag (from `read --json`) is unchanged; checked by
+        /// reading the message first, nothing is written on a mismatch
+        #[arg(long, value_name = "ETAG")]
+        if_match: Option<String>,
         #[arg(long)]
         json: bool,
     },
@@ -499,6 +522,12 @@ pub enum Command {
         /// Exact browser origin allowed to call the API, e.g. http://localhost:3000 (repeatable)
         #[arg(long = "cors-origin", value_name = "ORIGIN")]
         cors_origin: Vec<String>,
+        /// Expose write tools on `POST /mcp` (read-only tools only by default)
+        #[arg(long = "mcp-allow-write")]
+        mcp_allow_write: bool,
+        /// Character budget before truncating `POST /mcp` tool output
+        #[arg(long = "mcp-max-output-chars", value_name = "CHARS", default_value_t = bitefoundry_mcp::DEFAULT_MAX_OUTPUT_CHARS)]
+        mcp_max_output_chars: usize,
     },
     /// Start the stdio MCP (JSON-RPC 2.0) server for agents
     #[command(visible_alias = "mcp-server")]

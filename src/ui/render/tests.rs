@@ -117,6 +117,7 @@ async fn draw_resets_hidden_pane_rects_and_medium_thread_scrolls_thread() {
         reactions: Vec::new(),
         reply_count: 1,
         web_url: None,
+        etag: None,
     };
     app.messages = vec![root.clone()];
     app.active_thread = Some(crate::models::ThreadView {

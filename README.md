@@ -165,9 +165,13 @@ teams daemon start
 
 `teams edit TARGET MSG_ID MARKDOWN` replaces the entire body. `--find` and `--replace` edit one exact occurrence in a single text node of the latest body, preserving links, mentions, images, and attachment references. A missing, repeated, or cross-tag match fails before the write. Channel edits require a signed-in author's delegated token with `ChannelMessage.ReadWrite` (or legacy `Group.ReadWrite.All`). Chat edits use `Chat.ReadWrite`. Graph returns an error when permissions or Teams policy deny the edit. [Microsoft Graph message update](https://learn.microsoft.com/en-us/graph/api/chatmessage-update?view=graph-rest-1.0)
 
+`--if-match ETAG` (the `etag` field of `read --json`) edits only that version of the message: `teams` reads it first and fails without writing when the etag has changed. Graph documents no `If-Match` header for this PATCH, so an edit landing between that read and the write is not detected.
+
 `teams edit --subject` changes the plain-text title of a channel root post you sent. Use the subject option by itself for a PATCH containing only `subject`. `teams update-chat --topic` changes an existing group chat's title using delegated `Chat.ReadWrite`. Topics allow up to 250 characters and exclude colons. [Microsoft Graph chat update](https://learn.microsoft.com/en-us/graph/api/chat-patch?view=graph-rest-1.0)
 
 `read --json`, `read --thread --json`, and `thread --json` return compact objects by default with top-level `omitted` (omitted mention/reaction counts and field names) and a `hint` command; compact messages also include `links` (`[{ "text", "url" }]`) when `<a href>` links in `body_html` do not appear verbatim in `body_plain`. Pass `--json --full` for complete conversation and message objects (`--compact` remains a compatibility alias). In a thread, `--limit` caps the replies while including the root separately, and responses report `thread.returned`, `thread.has_more`, and `thread.root.reply_count` (the total reply count when known, or `null` when truncated). Use `--offline` after an online thread read that covered the requested replies.
+
+`send`, `reply`, `edit`, `new-chat`, and `send-file` read the body (caption for `send-file`, first message for `new-chat`) from a file with `--body-file PATH`; `--body-file -`, or a lone `-` as the `send`/`reply`/`edit` body, reads stdin. Text such as `- item` is still sent as a Markdown list.
 
 `send --json`, `reply --json`, and `send-file --json` also return compact acknowledgements by default (`ok`, `conversation.{conv_key,title,team_name?}`, `message.{msg_id,created_at,mentions?,attachments?}`, plus `reply_to` or `path`/`inline`); pass `--json --full` for complete conversation and message objects.
 
@@ -189,6 +193,8 @@ curl -X POST http://127.0.0.1:8788/conversations/Elena%20Park/messages \
   -H "Content-Type: application/json" \
   -d '{"markdown":"Build is green — ready to ship!"}'
 ```
+
+The same server answers MCP clients at `POST /mcp` (Streamable HTTP, same bearer token). It offers read tools only unless started with `--mcp-allow-write`, never offers `send_file` or `download_attachment` (they read and write files on the server host; use `teams mcp` locally), and truncates tool output past `--mcp-max-output-chars` (default `32000`).
 
 Full endpoint & schema docs: **[docs/API.md](https://github.com/BiteFoundry/teams/blob/master/docs/API.md)** · **[docs/openapi.yaml](https://github.com/BiteFoundry/teams/blob/master/docs/openapi.yaml)**
 

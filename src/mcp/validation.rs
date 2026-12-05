@@ -137,12 +137,14 @@ pub(super) fn validate_tool_args(name: &str, arguments: &Value) -> Result<(), St
                 "replace",
                 "subject",
                 "thread_root_id",
+                "if_match",
             ])
             .map_err(err_msg)?;
             args.required_str("target").map_err(err_msg)?;
             args.required_str("msg_id").map_err(err_msg)?;
             message_edit(&args)?;
             args.optional_str("thread_root_id").map_err(err_msg)?;
+            args.optional_str("if_match").map_err(err_msg)?;
         }
         "delete_message" => {
             args.reject_unknown(&["target", "msg_id", "confirm", "thread_root_id"])

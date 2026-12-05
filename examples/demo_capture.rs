@@ -351,6 +351,7 @@ fn make_msg(
         reactions,
         reply_count,
         web_url: None,
+        etag: None,
     }
 }
 

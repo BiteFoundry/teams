@@ -523,6 +523,7 @@ mod tests {
             reactions: Vec::new(),
             reply_count: 0,
             web_url: None,
+            etag: None,
         }
     }
 

@@ -50,6 +50,8 @@ pub(crate) fn error_code_for_message(msg: &str) -> &'static str {
         "not_authenticated"
     } else if msg.contains("Token expired") {
         "token_expired"
+    } else if msg.contains(crate::graph::ETAG_CONFLICT) {
+        "conflict"
     } else if is_forbidden_message(msg) {
         "permission_denied"
     } else {

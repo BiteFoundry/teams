@@ -70,6 +70,9 @@ pub struct AuthManager {
     external: ExternalTokenBroker,
     tokens: Arc<RwLock<Option<StoredTokens>>>,
     refresh_mutex: Arc<tokio::sync::Mutex<()>>,
+    /// Set by `login`: saved credentials belong to the account being replaced and must never
+    /// stand in for a candidate that Graph rejected.
+    staged_login: Arc<AtomicBool>,
     #[cfg(test)]
     token_path_override: Option<PathBuf>,
 }
@@ -89,6 +92,7 @@ impl AuthManager {
             external,
             tokens: Arc::new(RwLock::new(loaded)),
             refresh_mutex: Arc::new(tokio::sync::Mutex::new(())),
+            staged_login: Arc::new(AtomicBool::new(false)),
             #[cfg(test)]
             token_path_override: None,
         })
@@ -109,6 +113,7 @@ impl AuthManager {
             external,
             tokens: Arc::new(RwLock::new(Some(tokens))),
             refresh_mutex: Arc::new(tokio::sync::Mutex::new(())),
+            staged_login: Arc::new(AtomicBool::new(false)),
             #[cfg(test)]
             token_path_override: None,
         }
@@ -129,6 +134,9 @@ impl AuthManager {
     }
 
     fn load_from_configured_source(&self) -> Result<Option<StoredTokens>> {
+        if self.staged_login.load(Ordering::Relaxed) {
+            return Ok(None);
+        }
         #[cfg(test)]
         if let Some(ref path) = self.token_path_override {
             return load_tokens_from_path(path);
@@ -383,7 +391,7 @@ impl AuthManager {
             {
                 stored.tenant_id = tenant_id;
             }
-            return self.store_tokens(stored).await;
+            return self.stage_tokens(stored).await;
         }
 
         // 2. Client Credentials
@@ -398,7 +406,7 @@ impl AuthManager {
                 .login_client_credentials(Some(&client_id), Some(&tenant_id), secret)
                 .await?;
             let stored = m365_to_stored_tokens(m365_tok, "client_credentials", None);
-            return self.store_tokens(stored).await;
+            return self.stage_tokens(stored).await;
         }
 
         if !opts.device_code {
@@ -408,7 +416,7 @@ impl AuthManager {
                     .login_client_credentials(Some(&client_id), Some(&tenant_id), &secret)
                     .await?;
                 let stored = m365_to_stored_tokens(m365_tok, "client_credentials", None);
-                return self.store_tokens(stored).await;
+                return self.stage_tokens(stored).await;
             }
         }
 
@@ -436,13 +444,13 @@ impl AuthManager {
                 })
                 .await?;
             let stored = m365_to_stored_tokens(m365_tok, "device_code", None);
-            return self.store_tokens(stored).await;
+            return self.stage_tokens(stored).await;
         }
 
         // 4. Interactive Browser Flow (Authorization Code + PKCE)
         let m365_tok = self.m365.login_pkce_loopback(&m365_opts).await?;
         let stored = m365_to_stored_tokens(m365_tok, "pkce", None);
-        self.store_tokens(stored).await
+        self.stage_tokens(stored).await
     }
 
     pub async fn refresh_now(&self) -> Result<StoredTokens> {
@@ -583,10 +591,11 @@ impl AuthManager {
         Ok(updated)
     }
 
-    async fn store_tokens(&self, tokens: StoredTokens) -> Result<StoredTokens> {
-        let mut guard = self.tokens.write().await;
-        self.persist_tokens(&tokens)?;
-        *guard = Some(tokens.clone());
+    /// Holds a fresh login in memory only: `teams login` persists it through
+    /// `update_identity` once `/me` accepts it, so a failed sign-in keeps the old credentials.
+    async fn stage_tokens(&self, tokens: StoredTokens) -> Result<StoredTokens> {
+        self.staged_login.store(true, Ordering::Relaxed);
+        *self.tokens.write().await = Some(tokens.clone());
         Ok(tokens)
     }
 

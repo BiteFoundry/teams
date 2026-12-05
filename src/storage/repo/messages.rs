@@ -43,7 +43,7 @@ pub fn list_root_messages(
             msg_key, conv_key, msg_id, parent_msg_id, reply_to_id, reply_to_author, reply_to_preview,
             subject, author_id, author_name, is_me, created_at, last_modified_at, deleted,
             importance, message_type, body_html, body_plain, attachments_json, mentions_json,
-            reactions_json, reply_count, web_url
+            reactions_json, reply_count, web_url, etag
         FROM messages
         WHERE conv_key = ?1 AND parent_msg_id IS NULL
         ORDER BY created_at_sort DESC, msg_id DESC
@@ -74,7 +74,7 @@ pub fn list_root_messages_from(
             msg_key, conv_key, msg_id, parent_msg_id, reply_to_id, reply_to_author, reply_to_preview,
             subject, author_id, author_name, is_me, created_at, last_modified_at, deleted,
             importance, message_type, body_html, body_plain, attachments_json, mentions_json,
-            reactions_json, reply_count, web_url
+            reactions_json, reply_count, web_url, etag
         FROM messages
         WHERE parent_msg_id IS NULL
           AND conv_key = ?1
@@ -109,7 +109,7 @@ pub fn list_older_root_messages(
                 msg_key, conv_key, msg_id, parent_msg_id, reply_to_id, reply_to_author, reply_to_preview,
                 subject, author_id, author_name, is_me, created_at, last_modified_at, deleted,
                 importance, message_type, body_html, body_plain, attachments_json, mentions_json,
-                reactions_json, reply_count, web_url
+                reactions_json, reply_count, web_url, etag
             FROM messages
             WHERE parent_msg_id IS NULL
               AND conv_key = ?1
@@ -130,7 +130,7 @@ pub fn list_older_root_messages(
                 msg_key, conv_key, msg_id, parent_msg_id, reply_to_id, reply_to_author, reply_to_preview,
                 subject, author_id, author_name, is_me, created_at, last_modified_at, deleted,
                 importance, message_type, body_html, body_plain, attachments_json, mentions_json,
-                reactions_json, reply_count, web_url
+                reactions_json, reply_count, web_url, etag
             FROM messages
             WHERE parent_msg_id IS NULL
               AND conv_key = ?1
@@ -165,7 +165,7 @@ pub fn list_thread_replies(
             msg_key, conv_key, msg_id, parent_msg_id, reply_to_id, reply_to_author, reply_to_preview,
             subject, author_id, author_name, is_me, created_at, last_modified_at, deleted,
             importance, message_type, body_html, body_plain, attachments_json, mentions_json,
-            reactions_json, reply_count, web_url
+            reactions_json, reply_count, web_url, etag
         FROM messages
         WHERE conv_key = ?1 AND parent_msg_id = ?2
         ORDER BY created_at_sort DESC, msg_id DESC
@@ -191,7 +191,7 @@ pub fn get_message(conn: &Connection, conv_key: &str, msg_id: &str) -> Result<Op
             msg_key, conv_key, msg_id, parent_msg_id, reply_to_id, reply_to_author, reply_to_preview,
             subject, author_id, author_name, is_me, created_at, last_modified_at, deleted,
             importance, message_type, body_html, body_plain, attachments_json, mentions_json,
-            reactions_json, reply_count, web_url
+            reactions_json, reply_count, web_url, etag
         FROM messages
         WHERE conv_key = ?1 AND msg_id = ?2
         ",
@@ -235,7 +235,7 @@ pub fn list_mentions_for_user(
             msg_key, conv_key, msg_id, parent_msg_id, reply_to_id, reply_to_author, reply_to_preview,
             subject, author_id, author_name, is_me, created_at, last_modified_at, deleted,
             importance, message_type, body_html, body_plain, attachments_json, mentions_json,
-            reactions_json, reply_count, web_url
+            reactions_json, reply_count, web_url, etag
         FROM messages
         WHERE deleted = 0
           AND has_mentions = 1
@@ -298,5 +298,6 @@ fn map_message_row(row: &Row<'_>) -> rusqlite::Result<MessageItem> {
         reactions,
         reply_count: reply_count_i64.max(0) as usize,
         web_url: row.get(22)?,
+        etag: row.get(23)?,
     })
 }

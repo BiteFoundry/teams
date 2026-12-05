@@ -241,6 +241,20 @@ async fn test_client_credentials_login_and_concurrent_refresh() {
         .unwrap();
     assert_eq!(logged_in.auth_mode, "client_credentials");
     assert_eq!(logged_in.access_token, "cc-token-1");
+    assert!(
+        !cred_path.exists(),
+        "login stages tokens in memory; `teams login` persists them after /me succeeds"
+    );
+    mgr.update_identity("u-1".into(), "User".into(), None)
+        .await
+        .unwrap();
+    assert_eq!(
+        load_tokens_from_path(&cred_path)
+            .unwrap()
+            .unwrap()
+            .access_token,
+        "cc-token-1"
+    );
 
     // 2. Concurrent refresh_for_failed_token prevents thundering herd
     let expired_tok = StoredTokens {

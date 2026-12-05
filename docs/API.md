@@ -60,7 +60,7 @@ curl http://127.0.0.1:8788/health
 
 ### `GET /conversations?refresh=false&kind=&limit=`
 
-Lists both chats (`oneOnOne`, `group`, `meeting`) and team channels (`channel`) from the local cache, or syncs from Microsoft Graph first when `refresh=true`. Optional `limit` (`1..=1000`) caps the returned list (and limits `list_chats` when `refresh=true`).
+Lists both chats (`oneOnOne`, `group`, `meeting`) and team channels (`channel`) from the local cache, or syncs from Microsoft Graph first when `refresh=true`. Optional `limit` (`1..=1000`) caps the returned list (and limits `list_chats` when `refresh=true`). A refresh with `kind=oneOnOne` or `kind=group` syncs chats only; other refreshes also sync joined teams and add `channel_errors` (teams whose channels could not be listed), or `teams_error` when the team list itself failed.
 
 ```bash
 curl "http://127.0.0.1:8788/conversations?refresh=true&kind=oneOnOne" \
@@ -298,6 +298,8 @@ curl -X DELETE "http://127.0.0.1:8788/conversations/chat%3A19%3Aabc/messages/170
 
 For channel thread replies, pass `?thread_root_id=<root_id>` or JSON body `{"thread_root_id":"<root_id>"}`. A `DELETE` body must be sent with `Content-Type: application/json` (`415` otherwise).
 
+Add `"if_match":"<etag>"` (the `etag` field of a message read) to a `PATCH` to edit only that version: the server reads the message first and answers `409` without writing when the etag has changed. Graph documents no `If-Match` header for this PATCH, so an edit landing between that read and the write is not detected.
+
 ### `POST /conversations/{key}/read`
 
 Marks a chat as read in Graph and updates the local SQLite read watermark.
@@ -341,6 +343,10 @@ Searches local SQLite FTS5 message cache. `target` is optional (conv_key or fuzz
   "expiration_mins": 60
 }
 ```
+
+### `POST /mcp`
+
+MCP over Streamable HTTP, behind the same bearer token. Only read tools are listed and callable unless the server was started with `--mcp-allow-write`. `send_file` and `download_attachment` are never offered here because they read and write files on the server host; use `teams mcp` locally for them. Tool output is truncated past `--mcp-max-output-chars` (default `32000`).
 
 ### `GET /openapi.json`
 

@@ -210,6 +210,7 @@ fn parses_aliases_and_flags() {
         Command::Send {
             target,
             markdown,
+            body_file: None,
             subject,
             mention,
             important,
@@ -217,7 +218,7 @@ fn parses_aliases_and_flags() {
             full: false,
         } => {
             assert_eq!(target, "Engineering/General");
-            assert_eq!(markdown, "Hello");
+            assert_eq!(markdown.as_deref(), Some("Hello"));
             assert_eq!(subject.as_deref(), Some("Notice"));
             assert_eq!(mention, vec!["u1:Alice"]);
             assert!(important);
@@ -244,6 +245,7 @@ fn parses_aliases_and_flags() {
             target,
             path,
             caption,
+            body_file: None,
             thread,
             inline,
             json,
@@ -352,12 +354,16 @@ fn parses_serve_and_mcp_aliases() {
             token,
             allow_keyless,
             cors_origin,
+            mcp_allow_write,
+            mcp_max_output_chars,
         } => {
             assert_eq!(bind, "0.0.0.0");
             assert_eq!(port, 9000);
             assert_eq!(token.as_deref(), Some("sec"));
             assert!(!allow_keyless);
             assert!(cors_origin.is_empty());
+            assert!(!mcp_allow_write, "POST /mcp is read-only unless opted in");
+            assert_eq!(mcp_max_output_chars, 32_000);
         }
         other => panic!("unexpected command: {other:?}"),
     }
@@ -370,6 +376,9 @@ fn parses_serve_and_mcp_aliases() {
         "http://localhost:3000",
         "--cors-origin",
         "https://app.example",
+        "--mcp-allow-write",
+        "--mcp-max-output-chars",
+        "5000",
     ])
     .unwrap();
     match cli.command.unwrap() {
@@ -377,6 +386,8 @@ fn parses_serve_and_mcp_aliases() {
             token,
             allow_keyless,
             cors_origin,
+            mcp_allow_write,
+            mcp_max_output_chars,
             ..
         } => {
             assert!(token.is_none());
@@ -385,6 +396,8 @@ fn parses_serve_and_mcp_aliases() {
                 cors_origin,
                 ["http://localhost:3000", "https://app.example"]
             );
+            assert!(mcp_allow_write);
+            assert_eq!(mcp_max_output_chars, 5000);
         }
         other => panic!("unexpected command: {other:?}"),
     }
@@ -599,6 +612,7 @@ fn resolves_before_cursor_and_offline_pagination() {
         reactions: vec![],
         reply_count: 0,
         web_url: None,
+        etag: None,
     };
 
     storage
@@ -915,6 +929,7 @@ async fn cached_inline_hosted_image_exposes_effective_attachment_for_cli_helpers
         reactions: vec![],
         reply_count: 0,
         web_url: None,
+        etag: None,
     };
     storage
         .upsert_messages(std::slice::from_ref(&cached_msg))
@@ -1019,7 +1034,7 @@ fn parses_hyphen_text_values_across_affected_commands() {
             ..
         } => {
             assert_eq!(target, "chat:c1");
-            assert_eq!(markdown, ko);
+            assert_eq!(markdown.as_deref(), Some(ko));
             assert!(json);
         }
         other => panic!("unexpected: {other:?}"),
@@ -1043,6 +1058,7 @@ fn parses_hyphen_text_values_across_affected_commands() {
         Command::Send {
             target,
             markdown,
+            body_file: None,
             subject,
             mention,
             important,
@@ -1050,7 +1066,7 @@ fn parses_hyphen_text_values_across_affected_commands() {
             full: false,
         } => {
             assert_eq!(target, "chat:c1");
-            assert_eq!(markdown, multiline);
+            assert_eq!(markdown.as_deref(), Some(multiline));
             assert_eq!(subject.as_deref(), Some(ko));
             assert_eq!(mention, vec!["u1:Alice"]);
             assert!(important);
@@ -1080,7 +1096,7 @@ fn parses_hyphen_text_values_across_affected_commands() {
             ..
         } => {
             assert_eq!(target, "chat:c1");
-            assert_eq!(markdown, "body");
+            assert_eq!(markdown.as_deref(), Some("body"));
             assert_eq!(subject.as_deref(), Some(ko));
             assert!(json);
         }
@@ -1112,7 +1128,7 @@ fn parses_hyphen_text_values_across_affected_commands() {
         } => {
             assert_eq!(target, "chat:c1");
             assert_eq!(msg_id, "m1");
-            assert_eq!(markdown, multiline);
+            assert_eq!(markdown.as_deref(), Some(multiline));
             assert_eq!(mention, vec!["u1:Alice"]);
             assert!(json);
         }
@@ -1233,6 +1249,7 @@ fn parses_hyphen_text_values_across_affected_commands() {
             to,
             topic,
             message,
+            body_file: None,
             json,
         } => {
             assert_eq!(to, vec!["audit@example.invalid"]);
@@ -1300,6 +1317,125 @@ fn parses_hyphen_text_values_across_affected_commands() {
 }
 
 #[test]
+fn parses_body_file_and_lone_dash_body_slots() {
+    match Cli::try_parse_from(["teams", "send", "chat:c1", "--body-file", "-"])
+        .unwrap()
+        .command
+        .unwrap()
+    {
+        Command::Send {
+            markdown: None,
+            body_file: Some(path),
+            ..
+        } => assert_eq!(path, PathBuf::from("-")),
+        other => panic!("unexpected: {other:?}"),
+    }
+    // A lone `-` stays the body positional (stdin is read at dispatch); `- item` stays text.
+    for body in ["-", "- 목록 항목"] {
+        match Cli::try_parse_from(["teams", "msg", "chat:c1", body])
+            .unwrap()
+            .command
+            .unwrap()
+        {
+            Command::Send {
+                markdown,
+                body_file: None,
+                ..
+            } => assert_eq!(markdown.as_deref(), Some(body)),
+            other => panic!("unexpected: {other:?}"),
+        }
+    }
+    for ok in [
+        &["teams", "reply", "chat:c1", "m1", "--body-file", "-"][..],
+        &["teams", "edit", "chat:c1", "m1", "--body-file", "body.md"][..],
+        &[
+            "teams",
+            "new-chat",
+            "--to",
+            "a@example.invalid",
+            "--body-file",
+            "-",
+        ][..],
+        &["teams", "file", "chat:c1", "shot.png", "--body-file", "-"][..],
+    ] {
+        assert!(Cli::try_parse_from(ok).is_ok(), "{ok:?}");
+    }
+    for rejected in [
+        &["teams", "send", "chat:c1"][..],
+        &["teams", "send", "chat:c1", "body", "--body-file", "-"][..],
+        &[
+            "teams",
+            "reply",
+            "chat:c1",
+            "m1",
+            "-",
+            "--body-file",
+            "b.md",
+        ][..],
+        &[
+            "teams",
+            "edit",
+            "chat:c1",
+            "m1",
+            "--body-file",
+            "-",
+            "--find",
+            "a",
+            "--replace",
+            "b",
+        ][..],
+        &[
+            "teams",
+            "edit",
+            "chan:t:c",
+            "m1",
+            "--body-file",
+            "-",
+            "--subject",
+            "s",
+        ][..],
+        &[
+            "teams",
+            "new-chat",
+            "--to",
+            "a@example.invalid",
+            "--message",
+            "hi",
+            "--body-file",
+            "-",
+        ][..],
+        &[
+            "teams",
+            "file",
+            "chat:c1",
+            "shot.png",
+            "--caption",
+            "hi",
+            "--body-file",
+            "-",
+        ][..],
+    ] {
+        assert!(Cli::try_parse_from(rejected).is_err(), "{rejected:?}");
+    }
+}
+
+#[test]
+fn read_body_reads_files_and_keeps_inline_text() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("body.md");
+    std::fs::write(&path, "\u{feff}- 목록 항목\n").unwrap();
+    assert_eq!(
+        read_body(None, Some(path)).unwrap().as_deref(),
+        Some("- 목록 항목\n")
+    );
+    assert_eq!(
+        read_body(Some("- item".into()), None).unwrap().as_deref(),
+        Some("- item")
+    );
+    assert_eq!(read_body(None, None).unwrap(), None);
+}
+
+#[test]
 fn preserves_flags_missing_values_equals_separator_and_help() {
     // Explicit `--flag=value` and positional `--` still allow flag-looking text
     match Cli::try_parse_from([
@@ -1317,7 +1453,7 @@ fn preserves_flags_missing_values_equals_separator_and_help() {
         Command::Send {
             markdown, subject, ..
         } => {
-            assert_eq!(markdown, "--dry-run");
+            assert_eq!(markdown.as_deref(), Some("--dry-run"));
             assert_eq!(subject.as_deref(), Some("--dry-run"));
         }
         other => panic!("unexpected: {other:?}"),
@@ -1356,7 +1492,7 @@ fn preserves_flags_missing_values_equals_separator_and_help() {
         .command
         .unwrap()
     {
-        Command::Send { markdown, .. } => assert_eq!(markdown, "---\nbody"),
+        Command::Send { markdown, .. } => assert_eq!(markdown.as_deref(), Some("---\nbody")),
         other => panic!("unexpected: {other:?}"),
     }
 
@@ -1639,6 +1775,7 @@ fn compact_json_reports_omissions_and_hint() {
         reactions: vec![],
         reply_count: 0,
         web_url: None,
+        etag: None,
     };
 
     let m1 = base_msg("m1");
@@ -2192,6 +2329,7 @@ fn format_message_line_sanitizes_terminal_escapes_and_bidi_controls() {
         reply_to_author: Some("Alice\x1b[33m".into()),
         reply_to_preview: Some("line1\r\n\x1b[31mline2".into()),
         web_url: None,
+        etag: None,
     };
     let rendered = format_message_line(&msg, "");
     assert!(!rendered.contains('\x1b'));
@@ -2304,6 +2442,7 @@ fn ansi_print_mode_emits_truecolor_sgr_and_zero_esc_bytes_in_no_color() {
         reactions: vec![],
         reply_count: 0,
         web_url: None,
+        etag: None,
     };
     let res = ReadMessagesResult {
         messages: vec![msg],

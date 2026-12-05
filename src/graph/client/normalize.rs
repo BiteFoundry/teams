@@ -225,6 +225,7 @@ pub(crate) fn normalize_chat_message(
         reactions,
         reply_count,
         web_url: raw.web_url,
+        etag: raw.etag,
     }
 }
 

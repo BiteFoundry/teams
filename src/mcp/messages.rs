@@ -315,6 +315,7 @@ pub(super) async fn edit_message(
     let msg_id = args.required_str("msg_id").map_err(err_msg)?;
     let edit = message_edit(args)?;
     let thread_root_id = args.optional_str("thread_root_id").map_err(err_msg)?;
+    let if_match = args.optional_str("if_match").map_err(err_msg)?;
 
     let conv = resolve_target_mcp(storage, graph, &target, false).await?;
     map_graph_result(
@@ -326,6 +327,7 @@ pub(super) async fn edit_message(
             &msg_id,
             thread_root_id.as_deref(),
             edit,
+            if_match.as_deref(),
         )
         .await,
     )

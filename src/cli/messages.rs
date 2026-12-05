@@ -388,11 +388,14 @@ pub(super) async fn cmd_edit(
     msg_id: &str,
     edit: MessageEdit<'_>,
     thread: Option<&str>,
+    if_match: Option<&str>,
     json_out: bool,
 ) -> Result<()> {
     let (_auth, graph, storage) = open_runtime(cfg, true).await?;
     let conv = resolve_target(&storage, &graph, target, false).await?;
-    if let Err(err) = edit_sent_message(&storage, &graph, &conv, msg_id, thread, edit).await {
+    if let Err(err) =
+        edit_sent_message(&storage, &graph, &conv, msg_id, thread, edit, if_match).await
+    {
         return Err(wrap_graph_permission_error(&graph, err).await);
     }
 

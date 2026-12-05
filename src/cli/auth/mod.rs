@@ -106,14 +106,16 @@ pub(super) async fn cmd_login(
             config_changed = true;
         }
     }
-    if config_changed {
-        cfg.save()?;
-    }
 
     let auth = AuthManager::new(cfg.clone())?;
     let tokens = auth.login(&opts).await?;
     let graph = GraphClient::new(cfg.clone(), auth.clone())?;
     let me = graph.get_me().await?;
+    // Nothing is saved until the candidate token passes `/me`, so a failed sign-in keeps the
+    // previous config and credentials; `update_identity` persists the new tokens.
+    if config_changed {
+        cfg.save()?;
+    }
     let email = me.mail.clone().or_else(|| me.user_principal_name.clone());
     auth.update_identity(me.id.clone(), me.display_name.clone(), email.clone())
         .await?;

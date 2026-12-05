@@ -240,6 +240,30 @@ impl GraphClient {
         ))
     }
 
+    /// Fails without writing unless the message's current Graph `etag` equals `expected`.
+    /// Graph documents no `If-Match` for chatMessage PATCH, so this reads and compares
+    /// before the write; a change landing between that read and the write goes undetected.
+    pub(crate) async fn ensure_message_etag(
+        &self,
+        target: &ConversationTarget,
+        msg_id: &str,
+        parent_msg_id: Option<&str>,
+        expected: &str,
+    ) -> Result<()> {
+        let path = message_item_path(target, msg_id, parent_msg_id);
+        let current: GraphChatMessage = self.get_json(&path).await?;
+        let unquote = |tag: &str| tag.trim().trim_matches('"').to_owned();
+        let current = current.etag.as_deref().map(unquote);
+        if current.as_deref() != Some(unquote(expected).as_str()) {
+            bail!(
+                "{}: if_match {expected} does not match the current etag {}; nothing was written.",
+                crate::graph::ETAG_CONFLICT,
+                current.as_deref().unwrap_or("(none)")
+            );
+        }
+        Ok(())
+    }
+
     async fn patch_message_and_read(
         &self,
         path: &str,

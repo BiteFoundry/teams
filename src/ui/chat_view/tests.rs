@@ -44,6 +44,7 @@ fn sample_msg(id: &str, subject: Option<&str>, reply_count: usize) -> MessageIte
         }],
         reply_count,
         web_url: None,
+        etag: None,
     }
 }
 

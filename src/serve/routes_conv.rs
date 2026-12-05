@@ -9,7 +9,11 @@ use axum::{
 use bitefoundry_serve::ApiError;
 use serde_json::{json, Value};
 
-use crate::{cli, models::ConversationTarget, resolver, sync};
+use crate::{
+    cli,
+    models::{ConversationKind, ConversationTarget},
+    resolver, sync,
+};
 
 use super::{
     anyhow_api_error, map_graph_error, resolve_target_for_api,
@@ -25,35 +29,6 @@ pub(super) async fn list_conversations(
     Query(query): Query<ConversationsQuery>,
 ) -> Result<Json<Value>, ApiError> {
     let limit = query.limit.map(cli::clamp_limit);
-
-    if query.refresh {
-        if let Some(chat_limit) = limit {
-            let (chats_res, teams_res) = tokio::join!(
-                state.graph.list_chats_with_cursor(chat_limit),
-                state.graph.list_joined_teams_with_channels(),
-            );
-            let chats = match chats_res {
-                Ok(c) => c,
-                Err(err) => return Err(map_graph_error(&state.graph, err).await),
-            };
-            with_storage(&state.storage, move |s| {
-                s.upsert_conversations_with_null_topics(
-                    &chats.chats,
-                    &chats.explicit_null_topic_keys,
-                )?;
-                cli::record_chats_list_cursor(s, chats.next_link, chats.eof);
-                if let Ok(fetched) = teams_res {
-                    s.upsert_joined_teams(&fetched)?;
-                }
-                Ok(())
-            })
-            .await
-            .map_err(anyhow_api_error)?;
-        } else if let Err(err) = sync::bootstrap_conversations(&state.graph, &state.storage).await {
-            return Err(map_graph_error(&state.graph, err).await);
-        }
-    }
-
     let kind_filter = match query
         .kind
         .as_deref()
@@ -63,6 +38,37 @@ pub(super) async fn list_conversations(
         None => None,
         Some(raw) => Some(parse_kind_filter(raw)?),
     };
+
+    let mut out = json!({});
+    if query.refresh {
+        // 1:1 and group chats never come from joined teams, so those kinds skip that fan-out.
+        let query_teams = !matches!(
+            kind_filter,
+            Some(ConversationKind::OneOnOne | ConversationKind::Group)
+        );
+        let teams = async {
+            if query_teams {
+                Some(state.graph.list_joined_teams_with_channels().await)
+            } else {
+                None
+            }
+        };
+        let (chats_res, teams_res) = tokio::join!(refresh_chats(&state, limit), teams);
+        chats_res?;
+        match teams_res {
+            Some(Ok(fetched)) => {
+                out["channel_errors"] = json!(fetched.channel_errors);
+                with_storage(&state.storage, move |s| {
+                    s.upsert_joined_teams(&fetched)?;
+                    Ok(())
+                })
+                .await
+                .map_err(anyhow_api_error)?;
+            }
+            Some(Err(err)) => out["teams_error"] = json!(format!("{err:#}")),
+            None => {}
+        }
+    }
 
     let conversations = with_storage(&state.storage, move |s| {
         let mut items = s.list_conversations()?;
@@ -77,7 +83,29 @@ pub(super) async fn list_conversations(
     .await
     .map_err(anyhow_api_error)?;
 
-    Ok(Json(json!({ "conversations": conversations })))
+    out["conversations"] = json!(conversations);
+    Ok(Json(out))
+}
+
+/// Refreshes the cached chat list: up to `limit` chats, or the first page without one.
+async fn refresh_chats(state: &AppState, limit: Option<usize>) -> Result<(), ApiError> {
+    let Some(chat_limit) = limit else {
+        return match sync::bootstrap_chats(&state.graph, &state.storage).await {
+            Ok(()) => Ok(()),
+            Err(err) => Err(map_graph_error(&state.graph, err).await),
+        };
+    };
+    let chats = match state.graph.list_chats_with_cursor(chat_limit).await {
+        Ok(c) => c,
+        Err(err) => return Err(map_graph_error(&state.graph, err).await),
+    };
+    with_storage(&state.storage, move |s| {
+        s.upsert_conversations_with_null_topics(&chats.chats, &chats.explicit_null_topic_keys)?;
+        cli::record_chats_list_cursor(s, chats.next_link, chats.eof);
+        Ok(())
+    })
+    .await
+    .map_err(anyhow_api_error)
 }
 
 pub(super) async fn create_chat(

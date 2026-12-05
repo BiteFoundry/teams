@@ -83,6 +83,7 @@ fn make_test_msg(conv_key: &str, msg_id: &str, created_at: &str, body: &str) -> 
         reactions: Vec::new(),
         reply_count: 0,
         web_url: None,
+        etag: None,
     }
 }
 

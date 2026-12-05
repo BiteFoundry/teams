@@ -114,7 +114,7 @@ args = ["mcp"]
 | `reply_message` | `target`, `msg_id`, `markdown`, `mentions?`, `important?`, `compact?` (default `true`) | `{ "ok": true, "conversation": {...}, "reply_to": "...", "message": {...} }` (compact ack by default; set `compact: false` for full objects) |
 | `send_file` | `target`, `path`, `caption?`, `thread_root_id?`, `inline?`, `compact?` (default `true`) | `{ "ok": true, "conversation": {...}, "path": "...", "inline": bool, "message": {...} }` (compact ack by default; set `compact: false` for full objects) |
 | `download_attachment` | `target`, `msg_id`, `index?`, `out_dir?`, `thread_root_id?` | `{ "ok": true, "path": "...", "file_name": "...", "bytes_written": ... }` |
-| `edit_message` | `target`, `msg_id`, and one mode. Body modes use `markdown` or both `find` and `replace`, with optional `thread_root_id`. The title mode uses `subject`. | `{ "ok": true, "conv_key": "...", "msg_id": "..." }` |
+| `edit_message` | `target`, `msg_id`, and one mode. Body modes use `markdown` or both `find` and `replace`, with optional `thread_root_id`. The title mode uses `subject`. Optional `if_match` makes the edit conditional on the message's current `etag`. | `{ "ok": true, "conv_key": "...", "msg_id": "..." }` |
 | `delete_message` | `target`, `msg_id`, `confirm` (must be literal `true`), `thread_root_id?` | `{ "ok": true, "conv_key": "...", "msg_id": "..." }` |
 | `search_messages` | `query`, `target?`, `limit?` (1..1000) | `{ "query": "...", "hits": [...] }` |
 | `list_members` | `target`, `limit?` (1..1000, default `50`), `cursor?`, `offline?` (default `false`) | `{ "conv_key": "...", "title": "...", "members": [...], "returned": int, "has_more": bool \| null, "next_cursor": string \| null, "total": int \| null, "fetched_at": string \| null }` |
@@ -167,6 +167,8 @@ Use `markdown` to replace the entire body. To update one phrase and preserve exi
 
 Use `subject` by itself to update the title of a channel root post you sent. The PATCH contains only the new plain-text subject. The tool reads the saved post again and updates the cache.
 
+Add `if_match` (the `etag` of a message from `get_messages`) to edit only that version: the tool reads the message first and returns an error without writing when its etag has changed. Graph documents no `If-Match` header for this PATCH, so an edit landing between that read and the write is not detected.
+
 Channel edits require delegated `ChannelMessage.ReadWrite` or legacy `Group.ReadWrite.All`. `ChannelMessage.ReadWrite` requires administrator consent. Chat edits require delegated `Chat.ReadWrite`. The author must be signed in and Teams messaging policy must allow edits. The default teams sign-in scopes cover channel reads and sends. Graph permission or policy denials are returned as tool errors. [Microsoft Graph message update](https://learn.microsoft.com/en-us/graph/api/chatmessage-update?view=graph-rest-1.0) · [Graph permissions reference](https://learn.microsoft.com/en-us/graph/permissions-reference#channelmessagereadwrite)
 
 ### Change a group chat topic
@@ -196,6 +198,7 @@ Channel edits require delegated `ChannelMessage.ReadWrite` or legacy `Group.Read
 ## Notes and limitations
 
 - `send_file` reads `path` on the host running `teams mcp`, not on a remote MCP client.
+- `teams serve` also answers MCP at `POST /mcp` (Streamable HTTP, same bearer token). It offers read tools only unless started with `--mcp-allow-write`, and never offers `send_file` or `download_attachment`.
 - `get_messages` with `before` automatically walks Microsoft Graph `@odata.nextLink` (`$skiptoken`) pages when `offline` is `false` (default) and caches fetched messages into `cache.db`.
 - `search_messages` queries the local SQLite FTS5 cache (`cache.db`); run `teams sync --depth 100` or `get_messages` first if local history is empty.
 - Reactions, read receipts (`mark_read`), and presence changes (`set_presence`) remain available in the CLI, TUI, and local HTTP API, and are intentionally omitted from MCP to keep agent tool surfaces focused and prevent unintended unread-state or status changes.

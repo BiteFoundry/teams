@@ -11,7 +11,7 @@ use crate::models::MessageItem;
 const CHECK_EXISTING_MSG_SQL: &str = "
     SELECT
         last_modified_at, deleted, reply_count, reactions_json, body_plain, author_name, subject,
-        attachments_json, mentions_json, body_html = ?2, parent_msg_id
+        attachments_json, mentions_json, body_html = ?2, parent_msg_id, etag
     FROM messages
     WHERE msg_key = ?1
 ";
@@ -21,12 +21,12 @@ const UPSERT_MESSAGE_SQL: &str = "
         msg_key, conv_key, msg_id, parent_msg_id, reply_to_id, reply_to_author, reply_to_preview,
         subject, author_id, author_name, is_me, created_at, created_at_sort, last_modified_at, deleted,
         importance, message_type, body_html, body_plain, attachments_json, mentions_json,
-        reactions_json, reply_count, web_url, has_mentions
+        reactions_json, reply_count, web_url, has_mentions, etag
     ) VALUES (
         ?1, ?2, ?3, ?4, ?5, ?6, ?7,
         ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15,
         ?16, ?17, ?18, ?19, ?20, ?21,
-        ?22, ?23, ?24, ?25
+        ?22, ?23, ?24, ?25, ?26
     )
     ON CONFLICT(msg_key) DO UPDATE SET
         parent_msg_id = COALESCE(excluded.parent_msg_id, messages.parent_msg_id),
@@ -62,7 +62,8 @@ const UPSERT_MESSAGE_SQL: &str = "
         has_mentions = excluded.has_mentions,
         reactions_json = excluded.reactions_json,
         reply_count = MAX(messages.reply_count, excluded.reply_count),
-        web_url = COALESCE(excluded.web_url, messages.web_url)
+        web_url = COALESCE(excluded.web_url, messages.web_url),
+        etag = COALESCE(excluded.etag, messages.etag)
     RETURNING rowid
 ";
 
@@ -85,6 +86,7 @@ struct ExistingMessageRow {
     mentions_json: String,
     body_html_same: bool,
     parent_msg_id: Option<String>,
+    etag: Option<String>,
 }
 
 enum ExistingDiff {
@@ -185,6 +187,7 @@ fn fetch_existing_message(
                 mentions_json: row.get(8)?,
                 body_html_same: row.get(9)?,
                 parent_msg_id: row.get(10)?,
+                etag: row.get(11)?,
             })
         })
         .optional()
@@ -210,7 +213,8 @@ fn diff_existing_message(
             && ex.body_plain == msg.body_plain
             && ex.body_html_same
             && effective_author_same
-            && ex.subject == msg.subject;
+            && ex.subject == msg.subject
+            && (msg.etag.is_none() || ex.etag == msg.etag);
         if scalars_unchanged {
             let rj = serialize_json_slice(&msg.reactions)?;
             let r_same = ex.reactions_json == rj.as_ref();
@@ -330,6 +334,7 @@ fn upsert_message_rows<'a>(
                 reply_count_i64,
                 msg.web_url,
                 has_mentions_int,
+                msg.etag,
             ],
             |row| row.get(0),
         )?;

@@ -233,6 +233,9 @@ pub struct MessageItem {
     /// Number of thread replies under a channel root post.
     pub reply_count: usize,
     pub web_url: Option<String>,
+    /// Graph message version; pass it back as `if_match` to edit only this version.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub etag: Option<String>,
 }
 
 impl MessageItem {

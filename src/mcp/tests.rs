@@ -413,6 +413,7 @@ async fn offline_get_messages_before_and_search_messages_work_against_sqlite() {
                 reactions: vec![],
                 reply_count: 0,
                 web_url: None,
+                etag: None,
             },
             MessageItem {
                 msg_key: "chat:19:c1|msg-2".to_string(),
@@ -438,6 +439,7 @@ async fn offline_get_messages_before_and_search_messages_work_against_sqlite() {
                 reactions: vec![],
                 reply_count: 0,
                 web_url: None,
+                etag: None,
             },
         ])
         .unwrap();
@@ -643,6 +645,7 @@ async fn cached_inline_hosted_image_exposed_in_mcp_get_messages_and_download() {
                 reactions: vec![],
                 reply_count: 0,
                 web_url: None,
+                etag: None,
             },
             MessageItem {
                 msg_key: "chat:c1|m2".to_string(),
@@ -668,6 +671,7 @@ async fn cached_inline_hosted_image_exposed_in_mcp_get_messages_and_download() {
                 reactions: vec![],
                 reply_count: 0,
                 web_url: None,
+                etag: None,
             },
         ])
         .unwrap();
@@ -832,6 +836,7 @@ async fn compact_get_messages_includes_non_empty_attachment_content_type() {
             reactions: vec![],
             reply_count: 0,
             web_url: None,
+            etag: None,
         }])
         .unwrap();
 

@@ -5,8 +5,8 @@ use uuid::Uuid;
 use super::{
     download::is_auth_or_forbidden_error,
     helpers::{
-        deduplicate_dest_path, detect_downloaded_mime_and_image, encode_graph_share_token,
-        extract_etag_guid, sanitize_filename,
+        create_unique_file, detect_downloaded_mime_and_image, encode_graph_share_token,
+        extract_etag_guid,
     },
     upload::{channel_upload_content_path, chat_upload_content_path},
 };
@@ -44,21 +44,23 @@ fn test_encode_graph_share_token() {
 
 #[test]
 fn test_sanitize_and_deduplicate_filename() {
-    assert_eq!(sanitize_filename("../../etc/passwd"), "passwd");
-    assert_eq!(sanitize_filename("re:po*rt?.pdf"), "re_po_rt_.pdf");
-    assert_eq!(sanitize_filename(".."), "attachment");
+    let sanitize = |raw| bitefoundry_runtime::sanitize_filename(raw, "attachment");
+    assert_eq!(sanitize("../../etc/passwd"), "passwd");
+    assert_eq!(sanitize("re:po*rt?.pdf"), "re_po_rt_.pdf");
+    assert_eq!(sanitize(".."), "attachment");
 
     let dir = tempdir().unwrap();
-    let first = deduplicate_dest_path(dir.path(), "report.pdf");
-    assert_eq!(first.file_name().unwrap(), "report.pdf");
-    std::fs::write(&first, b"1").unwrap();
-
-    let second = deduplicate_dest_path(dir.path(), "report.pdf");
+    std::fs::write(dir.path().join("report.pdf"), b"theirs").unwrap();
+    let (second, _) = create_unique_file(dir.path(), "report.pdf").unwrap();
     assert_eq!(second.file_name().unwrap(), "report (1).pdf");
-    std::fs::write(&second, b"2").unwrap();
-
-    let third = deduplicate_dest_path(dir.path(), "report.pdf");
+    let (third, _) = create_unique_file(dir.path(), "report.pdf").unwrap();
     assert_eq!(third.file_name().unwrap(), "report (2).pdf");
+    assert_eq!(
+        std::fs::read(dir.path().join("report.pdf")).unwrap(),
+        b"theirs"
+    );
+    let (plain, _) = create_unique_file(dir.path(), "notes").unwrap();
+    assert_eq!(plain.file_name().unwrap(), "notes");
 }
 
 #[test]
@@ -300,6 +302,18 @@ async fn test_download_hosted_image_sends_bearer_and_sniffs_jpeg_extension() {
     assert_eq!(dl.file_name, "inline-image-1.jpg");
     assert!(dl.path.ends_with("inline-image-1.jpg"));
     assert_eq!(std::fs::read(&dl.path).unwrap(), jpeg_bytes);
+
+    // Downloading again keeps both earlier files: the new copy lands beside them.
+    let again = client.download_attachment(&att, dir.path()).await.unwrap();
+    assert_eq!(again.file_name, "inline-image-1 (1).jpg");
+    assert_eq!(std::fs::read(&again.path).unwrap(), jpeg_bytes);
+    assert_eq!(std::fs::read(&dl.path).unwrap(), jpeg_bytes);
+    let mut names: Vec<_> = std::fs::read_dir(dir.path())
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    names.sort();
+    assert_eq!(names, ["inline-image-1 (1).jpg", "inline-image-1.jpg"]);
     assert_eq!(
         saw_auth.lock().unwrap().as_deref(),
         Some("Bearer hosted-secret-token")

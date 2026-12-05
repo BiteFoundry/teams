@@ -46,6 +46,7 @@ fn check_fast_path_version(conn: &Connection) -> (i64, Option<bool>) {
                 "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='messages_fts')
                  AND EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='thread_reply_windows')
                  AND EXISTS(SELECT 1 FROM pragma_table_info('messages') WHERE name='created_at_sort')
+                 AND EXISTS(SELECT 1 FROM pragma_table_info('messages') WHERE name='etag')
                  AND EXISTS(SELECT 1 FROM sqlite_master WHERE type='index' AND name='idx_messages_conv_root_created_id')
                  AND EXISTS(SELECT 1 FROM sqlite_master WHERE type='index' AND name='idx_messages_has_mentions')
                  AND EXISTS(SELECT 1 FROM sqlite_master WHERE type='index' AND name='idx_conversations_sort_v2')",
@@ -140,7 +141,8 @@ fn create_base_schema(conn: &Connection) -> Result<()> {
             reactions_json TEXT NOT NULL,
             reply_count INTEGER NOT NULL DEFAULT 0,
             web_url TEXT,
-            has_mentions INTEGER NOT NULL DEFAULT 0
+            has_mentions INTEGER NOT NULL DEFAULT 0,
+            etag TEXT
         );
 
         DROP INDEX IF EXISTS idx_messages_conv_parent_created;
@@ -194,6 +196,14 @@ fn migrate_has_mentions_column(conn: &Connection) -> Result<()> {
             ",
         )
         .context("Failed to migrate messages.has_mentions column")?;
+    }
+    Ok(())
+}
+
+fn migrate_etag_column(conn: &Connection) -> Result<()> {
+    if !column_exists(conn, "messages", "etag").unwrap_or(false) {
+        conn.execute_batch("ALTER TABLE messages ADD COLUMN etag TEXT;")
+            .context("Failed to migrate messages.etag column")?;
     }
     Ok(())
 }
@@ -323,6 +333,7 @@ pub fn init_connection(conn: &Connection, is_memory: bool) -> Result<bool> {
 
     create_base_schema(conn)?;
     migrate_has_mentions_column(conn)?;
+    migrate_etag_column(conn)?;
     migrate_created_at_sort_and_indexes(conn)?;
 
     let messages_trigram = ensure_messages_fts(conn, is_memory, prev_user_version)?;
@@ -379,6 +390,35 @@ mod tests {
             |row| row.get(0),
         )
         .unwrap()
+    }
+
+    #[test]
+    fn current_version_cache_without_etag_gains_a_nullable_column_on_open() {
+        let dir = tempdir().unwrap();
+        let db_path = dir.path().join("etag.db");
+        {
+            let conn = Connection::open(&db_path).unwrap();
+            init_connection(&conn, false).unwrap();
+            conn.execute_batch(
+                "ALTER TABLE messages DROP COLUMN etag;
+                 INSERT INTO messages (msg_key, conv_key, msg_id, author_name, created_at, importance,
+                     message_type, body_html, body_plain, attachments_json, mentions_json, reactions_json)
+                 VALUES ('chat:c|m', 'chat:c', 'm', 'A', '2026-01-01T00:00:00Z', 'normal',
+                     'message', '', '', '[]', '[]', '[]');",
+            )
+            .unwrap();
+        }
+        let conn = Connection::open(&db_path).unwrap();
+        init_connection(&conn, false).unwrap();
+        assert!(column_exists(&conn, "messages", "etag").unwrap());
+        let etag: Option<String> = conn
+            .query_row(
+                "SELECT etag FROM messages WHERE msg_key = 'chat:c|m'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(etag, None);
     }
 
     #[test]

@@ -13,7 +13,10 @@ mod sync_export;
 #[cfg(test)]
 mod tests;
 
+use std::path::{Path, PathBuf};
+
 use anyhow::Result;
+use bitefoundry_runtime::read_text_input;
 
 use crate::{
     auth::LoginOptions,
@@ -61,6 +64,15 @@ use self::{
 };
 
 const DELETE_JSON_REQUIRES_YES: &str = "Deleting with --json requires passing --yes.";
+
+/// Reads a message body given inline or with `--body-file` (`-` = stdin). A lone `-` in the
+/// body slot reads stdin too; any other text, `- item` lists included, is used as given.
+fn read_body(inline: Option<String>, file: Option<PathBuf>) -> Result<Option<String>> {
+    if inline.as_deref() == Some("-") {
+        return read_text_input(None, Some(Path::new("-")));
+    }
+    read_text_input(inline.as_deref(), file.as_deref())
+}
 
 /// Synchronously handles `--help`, `-h`, `--version`, `-V`, and `help` before Tokio/rustls/Keyring/SQLite init.
 pub fn try_fast_help_or_version() -> Option<Result<()>> {
@@ -219,6 +231,8 @@ async fn dispatch_auth_and_app_command(
             token,
             allow_keyless,
             cors_origin,
+            mcp_allow_write,
+            mcp_max_output_chars,
         } => {
             let (_auth, graph, storage) = Box::pin(open_runtime(cfg, false)).await?;
             Box::pin(serve::run(
@@ -231,6 +245,8 @@ async fn dispatch_auth_and_app_command(
                     token,
                     allow_keyless,
                     cors_origins: cors_origin,
+                    mcp_allow_write,
+                    mcp_max_output_chars,
                 },
             ))
             .await
@@ -256,8 +272,12 @@ async fn dispatch_conversation_command(cfg: &AppConfig, command: Command) -> Res
             to,
             topic,
             message,
+            body_file,
             json,
-        } => Box::pin(cmd_new_chat(cfg, to, topic, message, json)).await,
+        } => {
+            let message = read_text_input(message.as_deref(), body_file.as_deref())?;
+            Box::pin(cmd_new_chat(cfg, to, topic, message, json)).await
+        }
         Command::UpdateChat {
             target,
             topic,
@@ -416,12 +436,14 @@ async fn dispatch_read_and_send_command(
         Command::Send {
             target,
             markdown,
+            body_file,
             subject,
             mention,
             important,
             json,
             full,
         } => {
+            let markdown = read_body(markdown, body_file)?.unwrap_or_default();
             Box::pin(cmd_send(
                 cfg,
                 &target,
@@ -437,11 +459,13 @@ async fn dispatch_read_and_send_command(
             target,
             msg_id,
             markdown,
+            body_file,
             mention,
             important,
             json,
             full,
         } => {
+            let markdown = read_body(markdown, body_file)?.unwrap_or_default();
             Box::pin(cmd_reply(
                 cfg,
                 &target,
@@ -457,11 +481,13 @@ async fn dispatch_read_and_send_command(
             target,
             path,
             caption,
+            body_file,
             thread,
             inline,
             json,
             full,
         } => {
+            let caption = read_text_input(caption.as_deref(), body_file.as_deref())?;
             Box::pin(cmd_send_file(
                 cfg,
                 &target,
@@ -521,12 +547,15 @@ async fn dispatch_message_action_command(cfg: &AppConfig, command: Command) -> R
             target,
             msg_id,
             new_markdown,
+            body_file,
             find,
             replace,
             subject,
             thread,
+            if_match,
             json,
         } => {
+            let new_markdown = read_body(new_markdown, body_file)?;
             let edit = MessageEdit::from_args(
                 new_markdown.as_deref(),
                 find.as_deref(),
@@ -539,6 +568,7 @@ async fn dispatch_message_action_command(cfg: &AppConfig, command: Command) -> R
                 &msg_id,
                 edit,
                 thread.as_deref(),
+                if_match.as_deref(),
                 json,
             ))
             .await

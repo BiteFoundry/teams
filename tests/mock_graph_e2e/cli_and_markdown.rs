@@ -318,6 +318,7 @@ async fn e2e_built_cli_hyphen_inputs_markdown_lists_and_partial_edit_mock_graph(
                     };
                     Json(json!({
                         "id": msg_id,
+                        "etag": "1616990032035",
                         "messageType": "message",
                         "createdDateTime": "2026-11-21T05:10:00Z",
                         "from": { "user": { "id": "me-user-1", "displayName": "Me (Tester)" } },
@@ -945,6 +946,126 @@ async fn e2e_built_cli_hyphen_inputs_markdown_lists_and_partial_edit_mock_graph(
         !search_json["hits"].as_array().unwrap().is_empty(),
         "expected cached search hit for '- 목록 항목', got {search_json}"
     );
+
+    // 10. --if-match is compared with the message's current etag before anything is written
+    let patches_before_stale = state.patched_chat_messages.read().unwrap().len();
+    let stale_out = run_cli(&[
+        "edit",
+        "chat:19:cli-chat@thread.v2",
+        "m-hyphen",
+        "stale body",
+        "--if-match",
+        "1616990000000",
+        "--json",
+    ])
+    .await;
+    assert!(!stale_out.status.success());
+    let stale_json: Value =
+        serde_json::from_slice(&stale_out.stdout).expect("stale --if-match --json error stdout");
+    assert_eq!(stale_json["error"]["code"], "conflict", "{stale_json}");
+    assert_eq!(
+        state.patched_chat_messages.read().unwrap().len(),
+        patches_before_stale,
+        "a stale --if-match must write 0 PATCH requests"
+    );
+    let fresh_out = run_cli(&[
+        "edit",
+        "chat:19:cli-chat@thread.v2",
+        "m-hyphen",
+        "fresh body",
+        "--if-match",
+        "\"1616990032035\"",
+    ])
+    .await;
+    assert!(
+        fresh_out.status.success(),
+        "stderr={}",
+        String::from_utf8_lossy(&fresh_out.stderr)
+    );
+    assert_eq!(
+        state.patched_chat_messages.read().unwrap().len(),
+        patches_before_stale + 1
+    );
+
+    // 11. A lone `-` body and `--body-file -` read stdin; `--body-file PATH` reads a file
+    async fn run_with_stdin(env: &CliEnv, args: &[&str], input: &str) -> std::process::Output {
+        use tokio::io::AsyncWriteExt as _;
+        let mut child = env
+            .command()
+            .args(args)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut stdin = child.stdin.take().unwrap();
+        stdin.write_all(input.as_bytes()).await.unwrap();
+        drop(stdin);
+        child.wait_with_output().await.unwrap()
+    }
+    let stdin_env = CliEnv::new(&format!("http://{addr}"));
+    let body_path = stdin_env.path("body.md");
+    std::fs::write(&body_path, "\u{feff}- 파일 항목").unwrap();
+    let body_path = body_path.to_str().unwrap();
+    for (args, input, expected) in [
+        (
+            vec!["send", "chat:19:cli-chat@thread.v2", "-"],
+            "- 입력 항목\n- 둘째",
+            "<ul><li>입력 항목</li><li>둘째</li></ul>",
+        ),
+        (
+            vec![
+                "send",
+                "chat:19:cli-chat@thread.v2",
+                "--body-file",
+                body_path,
+            ],
+            "",
+            "<ul><li>파일 항목</li></ul>",
+        ),
+    ] {
+        let out = run_with_stdin(&stdin_env, &args, input).await;
+        assert!(
+            out.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let posted = state
+            .posted_chat_messages
+            .read()
+            .unwrap()
+            .last()
+            .unwrap()
+            .1
+            .clone();
+        assert_eq!(posted["body"]["content"], expected, "{args:?}");
+    }
+    let out = run_with_stdin(
+        &stdin_env,
+        &[
+            "edit",
+            "chat:19:cli-chat@thread.v2",
+            "m-orig",
+            "--body-file",
+            "-",
+        ],
+        "- 수정 항목",
+    )
+    .await;
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let patched = state
+        .patched_chat_messages
+        .read()
+        .unwrap()
+        .last()
+        .unwrap()
+        .2
+        .clone();
+    assert_eq!(patched["body"]["content"], "<ul><li>수정 항목</li></ul>");
 
     server.abort();
 }
@@ -1803,6 +1924,7 @@ fn regression_teams_bug_07_short_token_multiword_search() {
         reactions: vec![],
         reply_count: 0,
         web_url: None,
+        etag: None,
     };
 
     storage
@@ -1884,4 +2006,46 @@ fn regression_teams_bug_07_short_token_multiword_search() {
     assert_eq!(hit_ids("canary deploy", Some(&conv1.conv_key)), vec!["s3"]);
     assert_eq!(hit_ids("배포 완료", None), vec!["s7", "s1"]);
     assert_eq!(hit_ids("배포 완료", Some(&conv2.conv_key)), vec!["s7"]);
+}
+
+#[tokio::test]
+async fn failed_login_keeps_the_previous_config_and_credentials() {
+    let probe = CliEnv::new("http://127.0.0.1:1");
+    let (base_url, _mock) = spawn_mock_graph_server(&probe.jwt).await;
+    let env = CliEnv::new(&base_url);
+    let login = |token: &str, client_id: &str| {
+        let mut command = env.command();
+        command.env_remove("TEAMS_ACCESS_TOKEN").args([
+            "login",
+            "--token",
+            token,
+            "--client-id",
+            client_id,
+        ]);
+        command
+    };
+
+    let first = login(&env.jwt, "old-client").output().await.unwrap();
+    assert!(
+        first.status.success(),
+        "{}",
+        String::from_utf8_lossy(&first.stderr)
+    );
+    let config_path = env.cfg_dir.join("config.toml");
+    let creds_path = env.cfg_dir.join("credentials.json");
+    let config_before = std::fs::read(&config_path).unwrap();
+    let creds_before = std::fs::read(&creds_path).unwrap();
+    assert!(String::from_utf8_lossy(&config_before).contains("old-client"));
+
+    // Graph answers 401 to this token; the first account's saved credentials must not stand
+    // in for it when the request is retried.
+    let rejected = env.jwt.replace(".sig", ".rejected-sig");
+    let second = login(&rejected, "new-client").output().await.unwrap();
+    assert!(
+        !second.status.success(),
+        "stdout={}",
+        String::from_utf8_lossy(&second.stdout)
+    );
+    assert_eq!(std::fs::read(&config_path).unwrap(), config_before);
+    assert_eq!(std::fs::read(&creds_path).unwrap(), creds_before);
 }

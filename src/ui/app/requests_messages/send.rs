@@ -169,6 +169,7 @@ impl AppState {
             reactions: Vec::new(),
             reply_count: 0,
             web_url: None,
+            etag: None,
         };
         if let Some(pid) = thread_root_id {
             let mut pushed_thread = false;

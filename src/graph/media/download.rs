@@ -3,8 +3,8 @@ use std::path::Path;
 use anyhow::{anyhow, Context, Result};
 
 use super::helpers::{
-    deduplicate_dest_path, detect_downloaded_mime_and_image, encode_graph_share_token,
-    filename_from_url, maybe_refine_hosted_image_extension, sanitize_filename,
+    create_unique_file, detect_downloaded_mime_and_image, encode_graph_share_token,
+    filename_from_url, maybe_refine_hosted_image_extension,
 };
 use crate::{
     graph::client::{should_send_bearer, GraphClient, GRAPH_API_ERROR_PREFIX},
@@ -43,8 +43,12 @@ impl GraphClient {
             .or_else(|| filename_from_url(content_url))
             .unwrap_or_else(|| format!("attachment_{}", attachment.id));
 
-        let safe_name = sanitize_filename(&raw_name);
-        let mut dest_path = deduplicate_dest_path(dest_dir, &safe_name);
+        let safe_name = bitefoundry_runtime::sanitize_filename(&raw_name, "attachment");
+        let (mut dest_path, file) =
+            create_unique_file(dest_dir, &safe_name).with_context(|| {
+                format!("Failed to create a download file in {}", dest_dir.display())
+            })?;
+        let mut file = tokio::fs::File::from_std(file);
         let mut final_name = dest_path
             .file_name()
             .and_then(|n| n.to_str())
@@ -58,19 +62,26 @@ impl GraphClient {
                 .eq_ignore_ascii_case("hostedContent");
         let fallback_bearer = should_send_bearer(&self.config.graph_base_url, content_url);
 
-        let bytes_written = if is_hosted {
-            self.get_to_file(content_url, &dest_path, fallback_bearer)
-                .await?
+        let downloaded = if is_hosted {
+            self.get_to_file(content_url, &mut file, fallback_bearer)
+                .await
         } else {
             let share_token = encode_graph_share_token(content_url);
             let share_path = format!("/shares/{share_token}/driveItem/content");
-            match self.get_to_file(&share_path, &dest_path, true).await {
-                Ok(n) => n,
-                Err(err) if is_auth_or_forbidden_error(&err) => return Err(err),
-                Err(_) => {
-                    self.get_to_file(content_url, &dest_path, fallback_bearer)
-                        .await?
+            match self.get_to_file(&share_path, &mut file, true).await {
+                Err(err) if !is_auth_or_forbidden_error(&err) => {
+                    self.get_to_file(content_url, &mut file, fallback_bearer)
+                        .await
                 }
+                other => other,
+            }
+        };
+        drop(file);
+        let bytes_written = match downloaded {
+            Ok(n) => n,
+            Err(err) => {
+                let _ = tokio::fs::remove_file(&dest_path).await;
+                return Err(err);
             }
         };
 

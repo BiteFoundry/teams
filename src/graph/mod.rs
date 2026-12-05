@@ -15,6 +15,9 @@ use crate::models::{ConversationTarget, MemberInfo, MessageItem};
 pub(crate) use self::client::extract_graph_http_status;
 pub use self::client::{GraphClient, GRAPH_API_ERROR_PREFIX};
 
+/// Starts the error returned when an explicit `if_match` no longer matches the message.
+pub(crate) const ETAG_CONFLICT: &str = "Message changed since it was read";
+
 impl GraphClient {
     // --- Unified Messaging Operations (Chats + Channel Posts) ---
     pub async fn list_members(&self, target: &ConversationTarget) -> Result<Vec<MemberInfo>> {

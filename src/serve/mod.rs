@@ -59,6 +59,10 @@ pub struct ServeOptions {
     pub allow_keyless: bool,
     /// `--cors-origin` (repeatable): exact browser origins allowed to call the API.
     pub cors_origins: Vec<String>,
+    /// `--mcp-allow-write`: expose write tools on `POST /mcp` (read-only by default).
+    pub mcp_allow_write: bool,
+    /// `--mcp-max-output-chars`: truncation threshold for `POST /mcp` tool results.
+    pub mcp_max_output_chars: usize,
 }
 
 impl Default for ServeOptions {
@@ -69,6 +73,8 @@ impl Default for ServeOptions {
             token: None,
             allow_keyless: false,
             cors_origins: Vec::new(),
+            mcp_allow_write: false,
+            mcp_max_output_chars: bitefoundry_mcp::DEFAULT_MAX_OUTPUT_CHARS,
         }
     }
 }
@@ -96,6 +102,8 @@ pub struct RouterSecurity {
     /// Exact origins (`scheme://host[:port]`) that may call the API from a browser. Every
     /// other request carrying an `Origin` header is refused; there is no wildcard.
     pub cors_origins: Vec<String>,
+    /// Expose write tools on `POST /mcp`; read-only by default.
+    pub mcp_allow_write: bool,
 }
 
 impl Default for RouterSecurity {
@@ -103,6 +111,7 @@ impl Default for RouterSecurity {
         Self {
             loopback_bind: true,
             cors_origins: Vec::new(),
+            mcp_allow_write: false,
         }
     }
 }
@@ -115,12 +124,22 @@ pub struct AppState {
     pub has_token: bool,
 }
 
+/// The REST routes and `POST /mcp`, shared by [`build_router_with`] and [`run`].
 fn build_inner_router(
     config: AppConfig,
     graph: GraphClient,
     storage: Storage,
     has_token: bool,
+    mcp_allow_write: bool,
+    mcp_max_output_chars: usize,
 ) -> Router {
+    let mcp = crate::mcp::http_router(
+        config.clone(),
+        graph.clone(),
+        storage.clone(),
+        mcp_allow_write,
+        mcp_max_output_chars,
+    );
     let state = Arc::new(AppState {
         config,
         graph,
@@ -170,6 +189,7 @@ fn build_inner_router(
         )
         .route("/openapi.json", get(openapi_spec))
         .with_state(state)
+        .merge(mcp)
 }
 
 /// Build the `axum::Router` for the local HTTP JSON API, assuming a loopback listener and
@@ -207,7 +227,14 @@ pub fn build_router_with(
         StatusCode::FORBIDDEN,
     );
     let hardened_cfg = HardenedServeConfig::new(guard, AuthConfig::new(auth));
-    let inner = build_inner_router(config, graph, storage, has_token);
+    let inner = build_inner_router(
+        config,
+        graph,
+        storage,
+        has_token,
+        security.mcp_allow_write,
+        bitefoundry_mcp::DEFAULT_MAX_OUTPUT_CHARS,
+    );
     harden_router(inner, &hardened_cfg)
 }
 
@@ -226,6 +253,8 @@ pub async fn run(
         graph.clone(),
         storage.clone(),
         !opts.allow_keyless,
+        opts.mcp_allow_write,
+        opts.mcp_max_output_chars,
     );
     let bound = bind_and_serve(inner, &shared_opts)
         .await

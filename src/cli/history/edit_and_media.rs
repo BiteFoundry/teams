@@ -62,8 +62,14 @@ pub(crate) async fn edit_sent_message(
     msg_id: &str,
     parent_msg_id: Option<&str>,
     edit: MessageEdit<'_>,
+    if_match: Option<&str>,
 ) -> Result<()> {
     let parent_msg_id = parent_msg_id.filter(|id| !id.trim().is_empty());
+    if let Some(expected) = if_match {
+        graph
+            .ensure_message_etag(&conv.target, msg_id, parent_msg_id, expected)
+            .await?;
+    }
     let saved = match edit {
         MessageEdit::Markdown(markdown) => {
             let compiled =

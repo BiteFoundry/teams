@@ -39,52 +39,40 @@ pub(super) fn filename_from_url(raw_url: &str) -> Option<String> {
     }
 }
 
-pub(crate) fn sanitize_filename(raw: &str) -> String {
-    let leaf = Path::new(raw)
-        .file_name()
-        .and_then(|s| s.to_str())
-        .unwrap_or(raw);
-    let mut cleaned: String = leaf
-        .chars()
-        .map(|c| match c {
-            '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*' => '_',
-            c if c.is_control() => '_',
-            c => c,
-        })
-        .collect();
-    cleaned = cleaned.trim().trim_matches('.').to_string();
-    if cleaned.is_empty() || cleaned == "." || cleaned == ".." {
-        "attachment".to_string()
-    } else {
-        cleaned
-    }
-}
-
-pub(crate) fn deduplicate_dest_path(dest_dir: &Path, safe_name: &str) -> PathBuf {
-    let candidate = dest_dir.join(safe_name);
-    if !candidate.exists() {
-        return candidate;
-    }
-
+/// Creates `safe_name` in `dest_dir`, or else the first free `stem (1).ext` … `stem (9999).ext`
+/// and finally `stem_UUID`. Each name is opened with `create_new`, so an existing file is never
+/// opened or replaced, even when another process creates it at the same moment.
+pub(crate) fn create_unique_file(
+    dest_dir: &Path,
+    safe_name: &str,
+) -> std::io::Result<(PathBuf, std::fs::File)> {
     let p = Path::new(safe_name);
     let stem = p
         .file_stem()
         .and_then(|s| s.to_str())
         .filter(|s| !s.is_empty())
         .unwrap_or("file");
-    let ext = p.extension().and_then(|s| s.to_str());
-
-    for idx in 1..10_000 {
-        let next_name = match ext {
-            Some(e) if !e.is_empty() => format!("{stem} ({idx}).{e}"),
-            _ => format!("{stem} ({idx})"),
-        };
-        let next_path = dest_dir.join(&next_name);
-        if !next_path.exists() {
-            return next_path;
+    let ext = p
+        .extension()
+        .and_then(|s| s.to_str())
+        .filter(|e| !e.is_empty());
+    let numbered = (1..10_000).map(|idx| match ext {
+        Some(e) => format!("{stem} ({idx}).{e}"),
+        None => format!("{stem} ({idx})"),
+    });
+    let last = format!("{stem}_{}", Uuid::new_v4());
+    for name in std::iter::once(safe_name.to_string())
+        .chain(numbered)
+        .chain([last])
+    {
+        let path = dest_dir.join(name);
+        match std::fs::File::create_new(&path) {
+            Ok(file) => return Ok((path, file)),
+            Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(err) => return Err(err),
         }
     }
-    dest_dir.join(format!("{stem}_{}", Uuid::new_v4()))
+    Err(std::io::ErrorKind::AlreadyExists.into())
 }
 
 pub(super) async fn maybe_refine_hosted_image_extension(
@@ -137,8 +125,13 @@ pub(super) async fn maybe_refine_hosted_image_extension(
 
     let candidate_path = Path::new(final_name).with_extension(detected_ext);
     let candidate_name = candidate_path.file_name()?.to_str()?;
-    let target_path = deduplicate_dest_path(dest_dir, candidate_name);
-    tokio::fs::rename(dest_path, &target_path).await.ok()?;
+    // Move the download onto a name reserved with `create_new`, never over someone else's file.
+    let (target_path, reserved) = create_unique_file(dest_dir, candidate_name).ok()?;
+    drop(reserved);
+    if tokio::fs::rename(dest_path, &target_path).await.is_err() {
+        let _ = tokio::fs::remove_file(&target_path).await;
+        return None;
+    }
     let target_name = target_path
         .file_name()
         .and_then(|s| s.to_str())?

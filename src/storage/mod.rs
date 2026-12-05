@@ -610,7 +610,36 @@ mod tests {
             reactions: Vec::new(),
             reply_count: 0,
             web_url: None,
+            etag: None,
         }
+    }
+
+    #[test]
+    fn message_etag_round_trips_and_only_a_new_etag_counts_as_a_change() {
+        let storage = Storage::open_in_memory().unwrap();
+        let mut msg = sample_msg(
+            "chat:c1",
+            "m1",
+            None,
+            "Ann",
+            "hi",
+            None,
+            "2026-01-01T00:00:00Z",
+        );
+        msg.etag = Some("100".to_string());
+        assert_eq!(storage.upsert_messages(&[msg.clone()]).unwrap(), 1);
+        let etag = |storage: &Storage| storage.get_message("chat:c1", "m1").unwrap().unwrap().etag;
+        assert_eq!(etag(&storage).as_deref(), Some("100"));
+
+        assert_eq!(storage.upsert_messages(&[msg.clone()]).unwrap(), 0);
+        msg.etag = Some("101".to_string());
+        assert_eq!(storage.upsert_messages(&[msg.clone()]).unwrap(), 1);
+        assert_eq!(etag(&storage).as_deref(), Some("101"));
+
+        // A copy without an etag (e.g. a local echo) keeps the known one.
+        msg.etag = None;
+        assert_eq!(storage.upsert_messages(&[msg]).unwrap(), 0);
+        assert_eq!(etag(&storage).as_deref(), Some("101"));
     }
 
     #[test]

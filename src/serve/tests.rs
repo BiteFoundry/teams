@@ -191,6 +191,7 @@ async fn offline_routes_resolve_url_encoded_conv_key_and_search() {
             reactions: vec![],
             reply_count: 0,
             web_url: None,
+            etag: None,
         }])
         .unwrap();
 
@@ -289,6 +290,7 @@ async fn conversations_limit_messages_before_pagination_and_pure_teams_openapi()
         reactions: vec![],
         reply_count: 0,
         web_url: None,
+        etag: None,
     };
     storage
         .upsert_messages(&[
@@ -373,7 +375,7 @@ fn serve_auth_generates_a_token_on_loopback_and_refuses_open_non_loopback_binds(
             port: DEFAULT_PORT,
             token: token.map(str::to_string),
             allow_keyless,
-            cors_origins: Vec::new(),
+            ..ServeOptions::default()
         }
         .to_shared()
     };
@@ -586,7 +588,7 @@ async fn guard_refuses_foreign_origin_and_host_in_keyless_mode() {
         Some("secret"),
         RouterSecurity {
             loopback_bind: false,
-            cors_origins: Vec::new(),
+            ..RouterSecurity::default()
         },
     )
     .await;
@@ -599,6 +601,83 @@ async fn guard_refuses_foreign_origin_and_host_in_keyless_mode() {
     )
     .await;
     assert_eq!(status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn http_mcp_is_authenticated_read_only_by_default_and_never_offers_host_file_tools() {
+    let read_only = guard_test_router(Some("secret"), RouterSecurity::default()).await;
+    let writable = guard_test_router(
+        Some("secret"),
+        RouterSecurity {
+            mcp_allow_write: true,
+            ..RouterSecurity::default()
+        },
+    )
+    .await;
+    let rpc = |base: &str, bearer: Option<&str>, method: &str, params: Value| {
+        let body = json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params });
+        let mut req = reqwest::Client::new()
+            .post(format!("{base}/mcp"))
+            .json(&body);
+        if let Some(token) = bearer {
+            req = req.bearer_auth(token);
+        }
+        async move { req.send().await.unwrap() }
+    };
+    let call = |base: &str, name: &str, arguments: Value| {
+        let params = json!({ "name": name, "arguments": arguments });
+        rpc(base, Some("secret"), "tools/call", params)
+    };
+    let tool_names = |list: Value| -> Vec<String> {
+        let tools = list["result"]["tools"].as_array().unwrap();
+        tools
+            .iter()
+            .map(|t| t["name"].as_str().unwrap().to_string())
+            .collect()
+    };
+
+    let res = rpc(&read_only, None, "tools/list", json!({})).await;
+    assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
+    let init = json!({ "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": { "name": "t", "version": "1" } });
+    let init: Value = rpc(&read_only, Some("secret"), "initialize", init)
+        .await
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(init["result"]["serverInfo"]["name"], "teams", "{init}");
+
+    // Read-only by default: write tools are hidden and rejected; reads still work.
+    let list = rpc(&read_only, Some("secret"), "tools/list", json!({})).await;
+    let names = tool_names(list.json().await.unwrap());
+    assert!(names.iter().any(|n| n == "get_messages"), "{names:?}");
+    assert!(!names.iter().any(|n| n == "send_message"), "{names:?}");
+    let sent: Value = call(
+        &read_only,
+        "send_message",
+        json!({ "target": "chat:x", "markdown": "hi" }),
+    )
+    .await
+    .json()
+    .await
+    .unwrap();
+    assert_eq!(sent["result"]["isError"], true, "{sent}");
+    let found: Value = call(&read_only, "search_messages", json!({ "query": "hello" }))
+        .await
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(found["result"]["isError"], false, "{found}");
+
+    // Opted in: write tools appear, but tools that touch files on the server host never do.
+    let list = rpc(&writable, Some("secret"), "tools/list", json!({})).await;
+    let names = tool_names(list.json().await.unwrap());
+    assert!(names.iter().any(|n| n == "send_message"), "{names:?}");
+    for host_tool in ["send_file", "download_attachment"] {
+        assert!(!names.iter().any(|n| n == host_tool), "{names:?}");
+        let args = json!({ "target": "chat:x", "msg_id": "m", "path": "C:/Windows/win.ini" });
+        let res: Value = call(&writable, host_tool, args).await.json().await.unwrap();
+        assert!(res["error"].is_object(), "{res}");
+    }
 }
 
 #[tokio::test]
@@ -627,6 +706,7 @@ async fn cors_is_opt_in_and_exact_even_with_a_token() {
                 "https://app.example/".to_string(),
                 "not an origin".to_string(),
             ],
+            ..RouterSecurity::default()
         },
     )
     .await;
@@ -906,6 +986,10 @@ async fn download_and_target_resolution_preserve_403_and_500_status_codes() {
                     Json(json!({ "error": { "code": "InternalServerError", "message": "boom" } })),
                 )
             }),
+        )
+        .route(
+            "/v1.0/chats/c-err/messages/m1",
+            get(|| async { Json(json!({ "id": "m1", "etag": "2", "messageType": "message" })) }),
         );
     let mock_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let mock_addr = mock_listener.local_addr().unwrap();
@@ -982,6 +1066,15 @@ async fn download_and_target_resolution_preserve_403_and_500_status_codes() {
         .await
         .unwrap();
     assert_eq!(res.status(), StatusCode::INTERNAL_SERVER_ERROR);
+
+    // A stale if_match answers 409 before any PATCH (the mock has no PATCH route).
+    let res = client
+        .patch(format!("{base}/conversations/chat%3Ac-err/messages/m1"))
+        .json(&json!({ "markdown": "new", "if_match": "1" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::CONFLICT);
 
     api_server.abort();
     mock_server.abort();
@@ -1106,6 +1199,7 @@ async fn cached_inline_hosted_image_exposed_in_messages_threads_and_download() {
             reactions: vec![],
             reply_count: 0,
             web_url: None,
+            etag: None,
         };
 
     let root_1 = mk_cached(
@@ -1261,6 +1355,7 @@ async fn offline_thread_requires_reply_coverage() {
         reactions: vec![],
         reply_count: 0,
         web_url: None,
+        etag: None,
     };
 
     let root = mk("root-1", None, "2026-11-20T09:00:00Z");
@@ -1347,4 +1442,94 @@ async fn offline_thread_requires_reply_coverage() {
     assert_eq!(body["thread"]["root"]["reply_count"], 3);
 
     api_server.abort();
+}
+
+#[tokio::test]
+async fn chat_kind_refresh_skips_joined_teams() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use crate::auth::StoredTokens;
+
+    let team_calls = Arc::new(AtomicUsize::new(0));
+    let counted = team_calls.clone();
+    let mock_app = Router::new()
+        .route(
+            "/v1.0/me/chats",
+            get(|| async { Json(json!({ "value": [] })) }),
+        )
+        .route(
+            "/v1.0/me/joinedTeams",
+            get(move || {
+                counted.fetch_add(1, Ordering::SeqCst);
+                async {
+                    (
+                        StatusCode::FORBIDDEN,
+                        Json(json!({ "error": { "code": "Forbidden", "message": "no teams" } })),
+                    )
+                }
+            }),
+        );
+    let mock_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let mock_addr = mock_listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        axum::serve(mock_listener, mock_app).await.unwrap();
+    });
+
+    let cfg = AppConfig {
+        graph_base_url: format!("http://{mock_addr}/v1.0"),
+        ..AppConfig::default()
+    };
+    let tokens = StoredTokens {
+        access_token: "tok".to_string(),
+        refresh_token: None,
+        expires_at: chrono::Utc::now().timestamp() + 3600,
+        client_id: cfg.client_id.clone(),
+        tenant_id: cfg.tenant_id.clone(),
+        user_id: Some("me-1".to_string()),
+        user_display_name: None,
+        user_email: None,
+        auth_mode: "pkce".to_string(),
+    };
+    let auth = AuthManager::from_tokens(cfg.clone(), tokens);
+    let graph = GraphClient::new(cfg.clone(), auth)
+        .unwrap()
+        .with_my_user_id("me-1");
+    let router = build_router(cfg, graph, Storage::open_in_memory().unwrap(), None);
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        axum::serve(listener, router).await.unwrap();
+    });
+    let client = reqwest::Client::new();
+    let get_json = |query: &str| {
+        let request = client.get(format!("http://{addr}/conversations?{query}"));
+        async move {
+            let res = request.send().await.unwrap();
+            (res.status(), res.json::<Value>().await.unwrap())
+        }
+    };
+
+    for query in [
+        "kind=oneOnOne&refresh=true",
+        "kind=group&refresh=true&limit=5",
+    ] {
+        let (status, body) = get_json(query).await;
+        assert_eq!(status, StatusCode::OK, "{query}: {body}");
+        assert!(body["conversations"].is_array(), "{query}: {body}");
+        assert!(
+            body.get("teams_error").is_none() && body.get("channel_errors").is_none(),
+            "{query}: {body}"
+        );
+    }
+    let (status, _) = get_json("kind=bogus&refresh=true").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(team_calls.load(Ordering::SeqCst), 0);
+
+    // Requests that do list joined teams report why they failed instead of dropping it.
+    for query in ["refresh=true&limit=5", "kind=channel&refresh=true"] {
+        let (status, body) = get_json(query).await;
+        assert_eq!(status, StatusCode::OK, "{query}: {body}");
+        assert!(body["teams_error"].is_string(), "{query}: {body}");
+    }
+    assert_eq!(team_calls.load(Ordering::SeqCst), 2);
 }
