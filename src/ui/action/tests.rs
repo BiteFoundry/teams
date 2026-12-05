@@ -2586,7 +2586,7 @@ async fn wave_s2_which_key_leader_chords_and_popup_rendering() {
         .collect();
     assert!(popup_text.contains("g · Go"), "popup:\n{popup_text}");
     assert!(popup_text.contains("Go to Sidebar"), "popup:\n{popup_text}");
-    assert!(popup_text.contains("[Esc] Cancel"), "popup:\n{popup_text}");
+    assert!(popup_text.contains("Esc Cancel"), "popup:\n{popup_text}");
 
     // Follow up with 's' -> focuses Sidebar (`Focus::Nav`) and clears leader
     let s_act = crate::ui::event::resolve_key_with_leader(
