@@ -405,6 +405,52 @@ async fn regression_teams_bug_13_download_by_single_message_get() {
 }
 
 #[tokio::test]
+async fn mcp_and_mcp_server_list_tools_without_opening_keyring_or_database() {
+    use std::process::Stdio;
+    use tokio::io::AsyncWriteExt;
+
+    // Opening the credential store or the database fails on these paths, so an answer to
+    // tools/list shows that neither was opened at startup.
+    let env = CliEnv::new("http://127.0.0.1:1");
+    let data_dir_file = env.path("data-dir-is-a-file");
+    std::fs::write(&data_dir_file, b"").unwrap();
+    std::fs::create_dir_all(env.cfg_dir.join("credentials.json")).unwrap();
+
+    for subcommand in ["mcp", "mcp-server"] {
+        let mut child = env
+            .command()
+            .arg(subcommand)
+            .env_remove("TEAMS_ACCESS_TOKEN")
+            .env("TEAMS_DATA_DIR", &data_dir_file)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut stdin = child.stdin.take().unwrap();
+        stdin
+            .write_all(b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}\n")
+            .await
+            .unwrap();
+        drop(stdin);
+        let output = child.wait_with_output().await.unwrap();
+        assert!(
+            output.status.success(),
+            "{subcommand}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let reply: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert!(
+            reply["result"]["tools"]
+                .as_array()
+                .is_some_and(|tools| tools.iter().any(|tool| tool["name"] == "list_chats")),
+            "{subcommand}: {reply}"
+        );
+    }
+    assert!(std::fs::metadata(&data_dir_file).unwrap().is_file());
+}
+
+#[tokio::test]
 async fn mcp_cli_read_only_and_output_budget() {
     use std::process::Stdio;
     use tokio::io::AsyncWriteExt;

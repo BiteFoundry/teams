@@ -35,9 +35,9 @@ pub use tokens::{
 };
 
 use tokens::{
-    build_auth_http_client, build_external_broker, build_m365_manager, env_client_secret,
-    format_local_exp, m365_to_stored_tokens, resolved_external_to_stored,
-    should_skip_keyring_on_init, stored_tokens_from_jwt,
+    build_external_broker, build_m365_manager, env_client_secret, format_local_exp,
+    m365_to_stored_tokens, resolved_external_to_stored, should_skip_keyring_on_init,
+    stored_tokens_from_jwt,
 };
 #[cfg(test)]
 pub(crate) use tokens::{delete_tokens_at_path, load_tokens_from_path, save_tokens_to_path};
@@ -66,7 +66,6 @@ pub struct LoginOptions {
 #[derive(Clone)]
 pub struct AuthManager {
     config: AppConfig,
-    http: reqwest::Client,
     m365: M365AuthManager,
     external: ExternalTokenBroker,
     tokens: Arc<RwLock<Option<StoredTokens>>>,
@@ -83,11 +82,9 @@ impl AuthManager {
         } else {
             load_stored_tokens()?
         };
-        let http = build_auth_http_client()?;
         let m365 = build_m365_manager(&config, external.clone())?;
         Ok(Self {
             config,
-            http,
             m365,
             external,
             tokens: Arc::new(RwLock::new(loaded)),
@@ -99,7 +96,6 @@ impl AuthManager {
 
     pub fn from_tokens(config: AppConfig, tokens: StoredTokens) -> Self {
         let external = build_external_broker(&config);
-        let http = build_auth_http_client().unwrap_or_else(|_| reqwest::Client::new());
         let m365 = build_m365_manager(&config, external.clone()).unwrap_or_else(|_| {
             M365AuthManager::with_store(
                 m365_app_spec(&config),
@@ -109,7 +105,6 @@ impl AuthManager {
         });
         Self {
             config,
-            http,
             m365,
             external,
             tokens: Arc::new(RwLock::new(Some(tokens))),
@@ -143,10 +138,6 @@ impl AuthManager {
 
     pub fn config(&self) -> &AppConfig {
         &self.config
-    }
-
-    pub fn http_client(&self) -> &reqwest::Client {
-        &self.http
     }
 
     fn has_refresh_cmd(&self) -> bool {

@@ -3,7 +3,6 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
 
 use anyhow::{bail, Context, Result};
 use bitefoundry_auth::{
@@ -169,13 +168,6 @@ pub(crate) fn delete_tokens_at_path(path: &Path) -> Result<()> {
             .with_context(|| format!("Failed to delete credential file: {}", path.display()))?;
     }
     Ok(())
-}
-
-pub(super) fn build_auth_http_client() -> Result<reqwest::Client> {
-    crate::http::client_builder()?
-        .timeout(Duration::from_secs(30))
-        .build()
-        .context("Failed to initialize HTTP client")
 }
 
 /// Keyring account for the active profile. The default config directory keeps the historical

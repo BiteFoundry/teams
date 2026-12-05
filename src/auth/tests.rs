@@ -901,7 +901,6 @@ async fn test_external_token_file_mtime_len_cache_and_http_client() {
         ..Default::default()
     };
     let mgr = AuthManager::new(cfg).unwrap();
-    let _client = mgr.http_client();
 
     let t1 = mgr.cached_external_token_file(&token_path).unwrap();
     assert_eq!(t1.access_token, jwt1);

@@ -1,5 +1,7 @@
 //! Message read/list/mention queries and row mapping.
 
+use std::collections::HashSet;
+
 use anyhow::Result;
 use rusqlite::{params, Connection, OptionalExtension, Row};
 
@@ -204,9 +206,10 @@ pub fn get_messages_by_ids(
     conv_key: &str,
     msg_ids: &[String],
 ) -> Result<Vec<MessageItem>> {
+    let mut seen = HashSet::with_capacity(msg_ids.len());
     let mut out = Vec::with_capacity(msg_ids.len());
-    for (idx, msg_id) in msg_ids.iter().enumerate() {
-        if msg_ids[..idx].iter().any(|prev| prev == msg_id) {
+    for msg_id in msg_ids {
+        if !seen.insert(msg_id.as_str()) {
             continue;
         }
         if let Some(msg) = get_message(conn, conv_key, msg_id)? {

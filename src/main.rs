@@ -5,15 +5,7 @@ use std::ffi::OsStr;
 use anyhow::Result;
 
 const TEAMS_FLAGS_WITH_VALUE: &[&str] = &["--theme"];
-const TEAMS_MULTI_THREAD_CMDS: &[&str] = &[
-    "tui",
-    "chat",
-    "serve",
-    "api",
-    "mcp",
-    "mcp-server",
-    "daemon run",
-];
+const TEAMS_MULTI_THREAD_CMDS: &[&str] = &["tui", "chat", "serve", "api", "daemon run"];
 
 fn needs_multi_thread_runtime<I, S>(args: I) -> bool
 where
@@ -86,8 +78,8 @@ mod tests {
         assert!(needs_multi_thread_runtime(["teams", "chat"]));
         assert!(needs_multi_thread_runtime(["teams", "serve"]));
         assert!(needs_multi_thread_runtime(["teams", "api"]));
-        assert!(needs_multi_thread_runtime(["teams", "mcp"]));
-        assert!(needs_multi_thread_runtime(["teams", "mcp-server"]));
+        assert!(!needs_multi_thread_runtime(["teams", "mcp"]));
+        assert!(!needs_multi_thread_runtime(["teams", "mcp-server"]));
         assert!(needs_multi_thread_runtime(["teams", "daemon", "run"]));
 
         for sub in ["status", "stop", "start", "restart"] {

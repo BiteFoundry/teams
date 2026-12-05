@@ -124,6 +124,8 @@ impl DaemonBackend<SyncCommand, FocusTarget, CoreEvent> for TeamsDaemonBackend {
         if remaining_clients == 0 {
             self.sync_ctrl.set_focus(None, None);
             self.sync_ctrl.reset_window_focus();
+            let storage = self.storage.clone();
+            tokio::task::spawn_blocking(move || storage.shrink_memory());
         }
     }
 
@@ -172,7 +174,16 @@ pub async fn ensure_daemon_started(
     cfg: &AppConfig,
     expected_user_id: Option<&str>,
 ) -> Result<DaemonStatus> {
-    ensure_daemon_started_at(cfg, &current_daemon_paths(), expected_user_id).await
+    ensure_daemon_started_at(cfg, &current_daemon_paths(), expected_user_id, false).await
+}
+
+/// [`ensure_daemon_started`] for a daemon started on the user's behalf by the TUI or a CLI
+/// command; it exits after 20 minutes without attached clients.
+pub async fn ensure_daemon_auto_started(
+    cfg: &AppConfig,
+    expected_user_id: Option<&str>,
+) -> Result<DaemonStatus> {
+    ensure_daemon_started_at(cfg, &current_daemon_paths(), expected_user_id, true).await
 }
 
 #[cfg(test)]
@@ -186,11 +197,15 @@ async fn ensure_daemon_started_at(
     cfg: &AppConfig,
     paths: &DaemonPaths,
     expected_user_id: Option<&str>,
+    auto: bool,
 ) -> Result<DaemonStatus> {
-    let start_cfg = DaemonStartConfig::new()
+    let mut start_cfg = DaemonStartConfig::new()
         .with_expected_version(env!("CARGO_PKG_VERSION"))
         .with_expected_scope(expected_user_id.map(str::to_string))
         .with_scope_policy(ScopeMatchPolicy::Permissive);
+    if auto {
+        start_cfg = start_cfg.auto_spawned();
+    }
     let cfg_clone = cfg.clone();
     let status = ensure_daemon_started_with_exit_handler(
         paths,
@@ -382,7 +397,8 @@ async fn run_daemon_with_engine(
 ) -> Result<()> {
     let host_cfg = DaemonHostConfig::new(paths, ipc_transport_config(), env!("CARGO_PKG_VERSION"))
         .with_scope(user_id)
-        .with_signals(enable_signals);
+        .with_signals(enable_signals)
+        .with_idle_shutdown_after(bitefoundry_runtime::daemon::auto_spawn_idle_shutdown());
     let backend = TeamsDaemonBackend {
         storage,
         sync_ctrl: sync_ctrl.clone(),

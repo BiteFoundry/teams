@@ -213,8 +213,7 @@ impl TuiSession {
         let render_deadline = self
             .loop_state
             .dirty
-            .then(|| self.pacer.next_render_deadline(now))
-            .flatten();
+            .then(|| self.pacer.next_render_deadline(now).unwrap_or(now));
         let ui_deadline = if let Some(sp_at) = self.next_spinner_at {
             earliest_deadline(
                 Some(sp_at),

@@ -42,8 +42,8 @@ pub(super) fn spawn_sync_supervisor(
         }
 
         if config.auto_daemon {
-            let _ =
-                crate::daemon::ensure_daemon_started(&config, expected_user_id.as_deref()).await;
+            let _ = crate::daemon::ensure_daemon_auto_started(&config, expected_user_id.as_deref())
+                .await;
         }
 
         if core_tx.is_closed() {

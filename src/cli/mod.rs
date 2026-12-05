@@ -39,7 +39,9 @@ pub(crate) use self::{
         read_thread_offline, resolve_before_cursor, send_file_or_inline, thread_cache_miss,
         MessageEdit,
     },
-    runtime::{chats_cache_satisfies_limit, record_chats_list_cursor, record_cli_sync_cursor},
+    runtime::{
+        chats_cache_satisfies_limit, open_runtime, record_chats_list_cursor, record_cli_sync_cursor,
+    },
 };
 
 use self::{
@@ -54,7 +56,7 @@ use self::{
         cmd_send_file, cmd_thread_with_cache,
     },
     preview::{cmd_preview_local_file, cmd_preview_teams},
-    runtime::{dispatch_daemon_command, open_runtime},
+    runtime::dispatch_daemon_command,
     sync_export::{cmd_export, cmd_sync},
 };
 
@@ -236,17 +238,7 @@ async fn dispatch_auth_and_app_command(
         Command::Mcp {
             read_only,
             max_output_chars,
-        } => {
-            let (_auth, graph, storage) = Box::pin(open_runtime(cfg, false)).await?;
-            Box::pin(crate::mcp::run(
-                cfg.clone(),
-                graph,
-                storage,
-                read_only,
-                max_output_chars,
-            ))
-            .await
-        }
+        } => Box::pin(crate::mcp::run(cfg.clone(), read_only, max_output_chars)).await,
         Command::Daemon { command } => Box::pin(dispatch_daemon_command(cfg, command)).await,
         _ => unreachable!(),
     }
