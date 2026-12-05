@@ -23,9 +23,9 @@ use crate::{
     ui::{
         app::{AppState, Focus, UiState},
         chat_view::{
-            apply_selection_to_lines, hash_theme_sig, messages_groupable,
-            render_message_item_with_ctx, render_scrolled_lines_with_selection, truncate,
-            CachedStream, DualHasher, LineSliceCache, MessageRenderCtx, RenderedLine,
+            apply_selection_to_lines, collect_msg_inline_images, hash_theme_sig,
+            messages_groupable, render_message_item_with_ctx, render_scrolled_lines_with_selection,
+            truncate, CachedStream, DualHasher, LineSliceCache, MessageRenderCtx, RenderedLine,
             VisibleSelection,
         },
         hitmap::{ButtonId, HitMap, HitTarget, MessageScope},
@@ -173,29 +173,19 @@ pub fn draw(
     if ui.inline_images {
         let vis_start = offset.saturating_sub(20);
         let vis_end = offset.saturating_add(height).saturating_add(20);
-        let mut to_fetch = Vec::new();
-        for (sel_idx, &(r_start, r_end)) in cached.ranges.iter().enumerate() {
-            if r_end > vis_start && r_start < vis_end {
-                let msg = if sel_idx == 0 {
-                    Some(&thread.root)
-                } else {
-                    thread.replies.get(sel_idx - 1)
-                };
-                if let Some(msg) = msg {
-                    let eff = crate::parser::effective_attachments(msg);
-                    for att in eff.iter() {
-                        if crate::img_preview::is_image_mime_or_name(
-                            &att.content_type,
-                            att.name.as_deref(),
-                        ) {
-                            to_fetch.push((msg.msg_id.clone(), att.clone()));
-                        }
-                    }
+        for (msg_idx, msg_id, att) in cached.inline_images.iter() {
+            if let Some(&(r_start, r_end)) = cached.ranges.get(*msg_idx) {
+                if r_end > vis_start && r_start < vis_end {
+                    app.request_teams_image(
+                        msg_id.clone(),
+                        att.clone(),
+                        thumb_cols,
+                        thumb_rows,
+                        cell_px,
+                        inline_bg,
+                    );
                 }
             }
-        }
-        for (msg_id, att) in to_fetch {
-            app.request_teams_image(msg_id, att, thumb_cols, thumb_rows, cell_px, inline_bg);
         }
     }
 
@@ -467,9 +457,19 @@ fn build_thread_stream_cached(
         width,
     );
 
+    let inline_images: Vec<_> = std::iter::once(&thread.root)
+        .chain(&thread.replies)
+        .enumerate()
+        .flat_map(|(idx, msg)| {
+            collect_msg_inline_images(msg)
+                .into_iter()
+                .map(move |(msg_id, att)| (idx, msg_id, att))
+        })
+        .collect();
     let cached = CachedStream {
         lines: Arc::from(out),
         ranges: Arc::from(ranges),
+        inline_images: Arc::from(inline_images),
     };
     THREAD_LINES_CACHE.with(|cache| cache.borrow_mut().insert(sig, cached.clone()));
     cached
@@ -627,6 +627,63 @@ mod tests {
             })
             .collect::<Vec<_>>()
             .join("\n")
+    }
+
+    #[test]
+    fn cached_thread_stream_reuses_inline_images_until_thread_gen_changes() {
+        fn image(id: &str) -> crate::models::AttachmentInfo {
+            crate::models::AttachmentInfo {
+                id: id.into(),
+                content_type: "image/png".into(),
+                content_url: Some(format!("https://example.test/{id}.png")),
+                name: Some(format!("{id}.png")),
+                content_json: None,
+                thumbnail_url: None,
+            }
+        }
+        let mut root = msg("img-r1", "Alice", "Root", None);
+        root.attachments.push(image("a1"));
+        let mut thread = ThreadView {
+            conv_key: "chan:t1:img".into(),
+            root,
+            replies: vec![msg("img-rep1", "Bob", "Reply", Some("img-r1"))],
+        };
+        let theme = Theme::default();
+        let images = |thread: &ThreadView, thread_gen: u64| -> Vec<(usize, String)> {
+            build_thread_stream_cached(
+                thread,
+                thread_gen,
+                0,
+                DensityMode::Cozy,
+                "",
+                None,
+                None,
+                None,
+                None,
+                0,
+                (24, 16),
+                (10, 20),
+                false,
+                &theme,
+                80,
+            )
+            .inline_images
+            .iter()
+            .map(|(idx, msg_id, _)| (*idx, msg_id.clone()))
+            .collect()
+        };
+
+        assert_eq!(images(&thread, 1), vec![(0, "img-r1".to_string())]);
+
+        // Frames with the same `thread_gen` reuse the collected list.
+        thread.replies[0].attachments.push(image("a2"));
+        assert_eq!(images(&thread, 1), vec![(0, "img-r1".to_string())]);
+
+        // A `thread_gen` bump (edit, reply, reaction) recollects inline images.
+        assert_eq!(
+            images(&thread, 2),
+            vec![(0, "img-r1".to_string()), (1, "img-rep1".to_string())]
+        );
     }
 
     #[test]

@@ -297,6 +297,13 @@ async fn nav_rows_cached_reuses_arc_and_invalidates_on_relevant_mutations() {
     let t_unread = nav_rows_cached(&app, &ui);
     assert_eq!(nav_row_count(&app, &ui), t_unread.len());
     assert_eq!(t_unread.len(), 2); // Core header + General
+                                   // `nav_row_count` reads the cached rows, so it follows unread changes too.
+    app.conversations[2].unread_count = 0;
+    app.bump_conversations_gen();
+    assert_eq!(nav_row_count(&app, &ui), 0);
+    app.conversations[2].unread_count = 12;
+    app.bump_conversations_gen();
+    assert_eq!(nav_row_count(&app, &ui), 2);
     ui.nav_unread_only = false;
 
     ui.collapsed_team_ids.insert("t1".to_string());

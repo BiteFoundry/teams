@@ -600,6 +600,7 @@ fn chat_render_signature_and_line_cache_behavior() {
     let cached_val = CachedStream {
         lines: Arc::clone(&lines),
         ranges: Arc::from(vec![(0, lines.len())]),
+        inline_images: Arc::from([]),
     };
     cache.insert(sig_base.full, cached_val.clone());
     let hit = cache.get(sig_base.full).expect("expected cache hit");

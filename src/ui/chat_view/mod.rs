@@ -21,14 +21,16 @@ use ratatui::text::Line;
 use smallvec::SmallVec;
 
 use crate::{
-    models::{ConversationKind, MessageItem},
+    models::{AttachmentInfo, ConversationKind, MessageItem},
     ui::{
         app::{AppState, UiState},
         hitmap::HitTarget,
     },
 };
 
-pub(crate) use self::cache::{hash_theme_sig, DualHasher, LineSliceCache};
+pub(crate) use self::cache::{
+    collect_msg_inline_images, hash_theme_sig, DualHasher, LineSliceCache,
+};
 pub(crate) use self::message::{render_message_item_with_ctx, MessageRenderCtx};
 #[allow(unused_imports)]
 pub(crate) use self::render::{
@@ -123,4 +125,6 @@ impl<'a> ChatRender<'a> {
 pub(crate) struct CachedStream {
     pub lines: Arc<[RenderedLine]>,
     pub ranges: Arc<[(usize, usize)]>,
+    /// `(range index, msg_id, attachment)` for every inline image, collected once per rebuild.
+    pub inline_images: Arc<[(usize, String, AttachmentInfo)]>,
 }

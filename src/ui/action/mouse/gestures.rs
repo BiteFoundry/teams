@@ -46,11 +46,11 @@ pub fn handle_move(column: u16, row: u16, ui: &mut UiState) -> bool {
     }
     let is_hover_reactive =
         |t: HitTarget| matches!(t, HitTarget::PaneDivider(_) | HitTarget::Scrollbar { .. });
-    let prev_reactive = prev_pos
-        .and_then(|p| ui.hitmap.hit(p.y, p.x))
-        .is_some_and(is_hover_reactive);
-    let cur_reactive = ui.hitmap.hit(row, column).is_some_and(is_hover_reactive);
-    prev_reactive || cur_reactive
+    let prev_hit = prev_pos.and_then(|p| ui.hitmap.hit(p.y, p.x));
+    let cur_hit = ui.hitmap.hit(row, column);
+    let prev_reactive = prev_hit.is_some_and(is_hover_reactive);
+    let cur_reactive = cur_hit.is_some_and(is_hover_reactive);
+    (prev_reactive || cur_reactive) && prev_hit != cur_hit
 }
 
 /// Handles `Drag(Left)` in strict gesture priority order:

@@ -368,7 +368,7 @@ pub(super) fn compute_msg_render_key(
     }
 }
 
-pub(super) fn collect_msg_inline_images(
+pub(crate) fn collect_msg_inline_images(
     msg: &MessageItem,
 ) -> SmallVec<[(String, AttachmentInfo); 1]> {
     let mut out = SmallVec::new();

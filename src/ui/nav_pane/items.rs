@@ -165,37 +165,7 @@ pub fn nav_row_count(app: &AppState, ui: &UiState) -> usize {
                     })
                     .sum();
             }
-            let mut channel_unread: HashMap<&str, i32> =
-                HashMap::with_capacity(app.conversations.len());
-            for c in &app.conversations {
-                if c.kind == ConversationKind::Channel || c.conv_key.starts_with("chan:") {
-                    channel_unread
-                        .entry(c.conv_key.as_str())
-                        .or_insert(c.unread_count);
-                }
-            }
-            let mut total = 0usize;
-            for team in &app.teams {
-                let unread_chans = team
-                    .channels
-                    .iter()
-                    .filter(|ch| {
-                        channel_unread
-                            .get(ch.conv_key().as_str())
-                            .copied()
-                            .unwrap_or(0)
-                            > 0
-                    })
-                    .count();
-                if unread_chans > 0 {
-                    total += 1 + if ui.collapsed_team_ids.contains(&team.id) {
-                        0
-                    } else {
-                        unread_chans
-                    };
-                }
-            }
-            total
+            nav_rows_cached(app, ui).len()
         }
         TAB_ACTIVITY => app.activity_mentions.len(),
         _ => 0,

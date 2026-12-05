@@ -1763,6 +1763,34 @@ async fn stacked_modal_hitmap_isolates_top_overlay_with_backdrop() {
 }
 
 #[tokio::test]
+async fn divider_hover_redraws_only_when_hovered_target_changes() {
+    use ratatui::{backend::TestBackend, Terminal};
+
+    let (mut app, mut ui) = test_app_and_ui();
+    let mut term = Terminal::new(TestBackend::new(120, 30)).unwrap();
+    term.draw(|f| {
+        crate::ui::draw(f, &mut app, &mut ui);
+    })
+    .unwrap();
+    let div = ui
+        .hitmap
+        .region_of(HitTarget::PaneDivider(crate::ui::hitmap::DividerId::Nav))
+        .expect("Nav PaneDivider must be registered");
+    let (x, y) = (div.x + 1, div.y + 1);
+    let outside = div.x + div.width + 5;
+
+    let _ = handle_mouse_move(outside, y, &mut ui);
+    // Entering the divider repaints its hover highlight.
+    assert!(handle_mouse_move(x, y, &mut ui));
+    // Moving along the same divider keeps the same highlight: no redraw.
+    assert!(!handle_mouse_move(x, y + 1, &mut ui));
+    // Leaving the divider clears the highlight.
+    assert!(handle_mouse_move(outside, y + 1, &mut ui));
+
+    app.sync_ctrl.request(SyncCommand::Shutdown);
+}
+
+#[tokio::test]
 async fn theme_picker_mouse_hover_filter_preview_confirm_and_backdrop_cancel() {
     use ratatui::{backend::TestBackend, Terminal};
 
