@@ -33,7 +33,9 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &AppState, ui: &mut UiState, hit
     let sidebar_style = if theme.no_color {
         Style::default()
     } else {
-        Style::default().bg(theme.bg_sidebar).fg(theme.fg_primary)
+        Style::default()
+            .bg(theme.sidebar_surface_bg())
+            .fg(theme.fg_primary)
     };
     frame.render_widget(Paragraph::new("").style(sidebar_style), area);
 

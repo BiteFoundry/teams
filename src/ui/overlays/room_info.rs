@@ -4,7 +4,7 @@ use ratatui::{
     layout::Rect,
     style::Style,
     text::{Line, Span},
-    widgets::{Block, BorderType, Borders, Paragraph},
+    widgets::Paragraph,
     Frame,
 };
 
@@ -12,7 +12,7 @@ use crate::ui::{
     action::Action,
     app::{AppState, UiState},
     hitmap::{HitMap, HitTarget},
-    overlays::{attachments, centered_rect, OverlayKind, OverlayOutcome},
+    overlays::{attachments, centered_rect, draw_modal_card, OverlayKind, OverlayOutcome},
 };
 
 pub const BUTTONS: [&str; 4] = ["Refresh", "Attachments", "Send File", "Close"];
@@ -77,17 +77,12 @@ impl RoomInfoState {
         );
         bitefoundry_tui_chrome::clear_box_area(frame.buffer_mut(), rect);
         hitmap.add(rect, HitTarget::OverlayBody);
-        let block = Block::default()
-            .borders(Borders::ALL)
-            .border_type(BorderType::Rounded)
-            .style(Style::default().bg(theme.bg_elevated).fg(theme.fg))
-            .title(Line::from(Span::styled(
-                " Room Info & Members · ↑↓ Select · Enter Run · Esc Close ",
-                theme.title(true),
-            )))
-            .border_style(theme.border_style(true));
-        let inner = block.inner(rect);
-        frame.render_widget(block, rect);
+        let inner = draw_modal_card(
+            frame,
+            rect,
+            "Room Info & Members · ↑↓ Select · Enter Run · Esc Close",
+            ui,
+        );
         if inner.height == 0 || inner.width == 0 {
             return;
         }

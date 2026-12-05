@@ -5,7 +5,7 @@ use ratatui::{
     layout::Rect,
     style::Style,
     text::{Line, Span},
-    widgets::{Block, BorderType, Borders, Paragraph},
+    widgets::Paragraph,
     Frame,
 };
 
@@ -15,7 +15,7 @@ use crate::{
         action::Action,
         app::{AppState, UiState},
         hitmap::{HitMap, HitTarget},
-        overlays::{centered_rect, OverlayKind, OverlayOutcome},
+        overlays::{centered_rect, draw_modal_card, OverlayKind, OverlayOutcome},
     },
 };
 
@@ -117,17 +117,7 @@ impl SettingsState {
         let rect = centered_rect(area, 76, (ITEMS as u16 + 4).min(area.height));
         bitefoundry_tui_chrome::clear_box_area(frame.buffer_mut(), rect);
         hitmap.add(rect, HitTarget::OverlayBody);
-        let block = Block::default()
-            .borders(Borders::ALL)
-            .border_type(BorderType::Rounded)
-            .style(Style::default().bg(theme.bg_elevated).fg(theme.fg))
-            .title(Line::from(Span::styled(
-                " Settings · Enter Toggle/Open · Esc Close ",
-                theme.title(true),
-            )))
-            .border_style(theme.border_style(true));
-        let inner = block.inner(rect);
-        frame.render_widget(block, rect);
+        let inner = draw_modal_card(frame, rect, "Settings · Enter Toggle/Open · Esc Close", ui);
         if inner.width == 0 || inner.height == 0 {
             return;
         }

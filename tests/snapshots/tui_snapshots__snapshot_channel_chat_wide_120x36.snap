@@ -2,39 +2,39 @@
 source: tests/tui_snapshots.rs
 expression: rendered
 ---
- 1 Chats (6)  2 Teams (1)  3│ # Acme Engineering › [Search] [File] [Attach] [Img] [H: HTML] [Info] [Refresh] [Settings]
- Ctrl+K Jump…   [All] [+New]│  [ ↑ Scroll up or press o / H to load older messages ]
-  PINNED                    │── 2026-11-19 ──
-▎ [Group] Release Squad  (3)│▎ ● Elena Park  09:12                             r reply · t thread · + react · [H: HTML]
-  ● Elena Park           (1)│▎   ◆ v2.4.0 Canary Rollout - US-East & EU-West
-  UNREAD                    │▎   Canary deployed to 25% of traffic. P99 gateway latency dropped from 48ms to 19ms after
-  ● Priya Patel          (2)│▎   enabling connection pooling.
-  RECENT                    │▎   Track live metrics on Grafana Latency Board and review PR #482.
-  ● Marcus Chen             │▎   [👍  4] [❤️  2]
-  [Meeting] Platform Daily S│▎   ↳ 3 replies · Enter to open
-                            │
-                            │  ● Marcus Chen  09:18
-                            │    Zero error-budget burn across both regions. @Alex Rivera can you double-check the v2.4
-                            │    Rollout Runbook before we bump to 100%?
-                            │    [👍  2]
-                            │
-                            │  ● Alex Rivera  09:24
-                            │    Verified all smoke tests and rollback triggers. Ready to promote to 100% at 10:00 UTC.
-                            │    [❤️  3]
-                            │                                 ─── 1 unread message ───
-                            │  ● Priya Patel  09:31
-                            │    Attached the final Q4 load-test summary and updated Release Dashboard for stakeholders.
-                            │    [FILE  v24-load-test.pdf]
-                            │
-                            │
-                            │
-                            │
-                            │
-                            │
-                            │
-                            │
-                            │
-                            │
-                            │─ New post in #platform-release [Subject] ──────────────────────────────────────── [+File]─
-                            │> Press i or Enter to compose · j/k select · Ctrl+K jump
- [CHAT] ● Available · ✓… 1-3 Tab · j/k Select · i Compose · r Reply · t Thread · + React · Ctrl+K Jump · , Settings · ?
+ 1 Chats (6)  2 Teams (1)  3  # Acme Engineering ›  Search   File   Attach   Img   H: HTML   Info   Refresh   Settings
+ Ctrl+K Jump…   [All] [+New]   [ ↑ Scroll up or press o / H to load older messages ]
+  PINNED                     ── 2026-11-19 ──
+▎ [Group] Release Squad  (3) ▎ ● Elena Park  09:12                             r reply · t thread · + react · [H: HTML]
+  ● Elena Park           (1) ▎   ◆ v2.4.0 Canary Rollout - US-East & EU-West
+  UNREAD                     ▎   Canary deployed to 25% of traffic. P99 gateway latency dropped from 48ms to 19ms after
+  ● Priya Patel          (2) ▎   enabling connection pooling.
+  RECENT                     ▎   Track live metrics on Grafana Latency Board and review PR #482.
+  ● Marcus Chen              ▎   [👍  4] [❤️  2]
+  [Meeting] Platform Daily S ▎   ↳ 3 replies · Enter to open
+
+                               ● Marcus Chen  09:18
+                                 Zero error-budget burn across both regions. @Alex Rivera can you double-check the v2.4
+                                 Rollout Runbook before we bump to 100%?
+                                 [👍  2]
+
+                               ● Alex Rivera  09:24
+                                 Verified all smoke tests and rollback triggers. Ready to promote to 100% at 10:00 UTC.
+                                 [❤️  3]
+                                                              ─── 1 unread message ───
+                               ● Priya Patel  09:31
+                                 Attached the final Q4 load-test summary and updated Release Dashboard for stakeholders.
+                                 [FILE  v24-load-test.pdf]
+
+
+
+
+
+
+
+
+
+
+                             ─ New post in #platform-release [Subject] ──────────────────────────────────────── [+File]─
+                             > Press i or Enter to compose · j/k select · Ctrl+K jump
+ CHAT ● Available · ✓ S… 1-3 Tab · j/k Select · i Compose · r Reply · t Thread · + React · Ctrl+K Jump · , Settings · ?

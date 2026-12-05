@@ -217,8 +217,8 @@ mod tests {
             .draw(|frame| std_dialog.draw(frame, frame.area(), &ui, &mut hitmap))
             .unwrap();
         let std_text = buffer_text(&terminal);
-        assert!(std_text.contains("[Enter/y] Confirm"), "text:\n{std_text}");
-        assert!(std_text.contains("[Esc/n] Cancel"), "text:\n{std_text}");
+        assert!(std_text.contains("Enter/y Confirm"), "text:\n{std_text}");
+        assert!(std_text.contains("Esc/n Cancel"), "text:\n{std_text}");
         assert!(hitmap
             .region_of(HitTarget::Button(ButtonId::ConfirmOk))
             .is_some());
@@ -246,11 +246,8 @@ mod tests {
         let dest_text = buffer_text(&terminal);
         assert!(dest_text.contains("Delete Message"), "text:\n{dest_text}");
         assert!(dest_text.contains("#eng-release"), "text:\n{dest_text}");
-        assert!(
-            dest_text.contains("[Shift+Y] Confirm"),
-            "text:\n{dest_text}"
-        );
-        assert!(dest_text.contains("[Esc/n] Cancel"), "text:\n{dest_text}");
+        assert!(dest_text.contains("Shift+Y Confirm"), "text:\n{dest_text}");
+        assert!(dest_text.contains("Esc/n Cancel"), "text:\n{dest_text}");
         assert!(hitmap2
             .region_of(HitTarget::Button(ButtonId::ConfirmOk))
             .is_some());

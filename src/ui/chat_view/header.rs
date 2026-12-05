@@ -32,35 +32,58 @@ pub(super) fn draw_header(
     let header_bg = if theme.no_color {
         Color::Reset
     } else {
-        theme.bg_header
+        theme.bar_surface_bg()
     };
     let header_style = Style::default().bg(header_bg);
+    let tonal = theme.supports_tonal_surfaces() && !ui.icons.is_ascii();
 
     let zoomed = ui.zoomed_pane == Some(Focus::Chat);
     let mut buttons: Vec<(&str, ButtonId)> = Vec::with_capacity(9);
     if zoomed {
-        buttons.push(("[z] Unzoom", ButtonId::ZoomToggle));
+        buttons.push((
+            if tonal { " z Unzoom " } else { "[z] Unzoom" },
+            ButtonId::ZoomToggle,
+        ));
     }
     if let Some(conv) = app.active_conversation().filter(|c| !c.target.is_channel()) {
         buttons.push((
             if conv.unread_count > 0 {
-                "[m Read]"
+                if tonal {
+                    " m Read "
+                } else {
+                    "[m Read]"
+                }
+            } else if tonal {
+                " m Unread "
             } else {
                 "[m Unread]"
             },
             ButtonId::ToggleRead,
         ));
     }
-    buttons.extend_from_slice(&[
-        ("[Search]", ButtonId::Search),
-        ("[File]", ButtonId::SendFile),
-        ("[Attach]", ButtonId::Attachments),
-        ("[Img]", ButtonId::ImagePreview),
-        ("[H: HTML]", ButtonId::HtmlPreview),
-        ("[Info]", ButtonId::RoomInfo),
-        ("[Refresh]", ButtonId::Refresh),
-        ("[Settings]", ButtonId::Settings),
-    ]);
+    if tonal {
+        buttons.extend_from_slice(&[
+            (" Search ", ButtonId::Search),
+            (" File ", ButtonId::SendFile),
+            (" Attach ", ButtonId::Attachments),
+            (" Img ", ButtonId::ImagePreview),
+            (" H: HTML ", ButtonId::HtmlPreview),
+            (" Info ", ButtonId::RoomInfo),
+            (" Refresh ", ButtonId::Refresh),
+            (" Settings ", ButtonId::Settings),
+        ]);
+    } else {
+        buttons.extend_from_slice(&[
+            ("[Search]", ButtonId::Search),
+            ("[File]", ButtonId::SendFile),
+            ("[Attach]", ButtonId::Attachments),
+            ("[Img]", ButtonId::ImagePreview),
+            ("[H: HTML]", ButtonId::HtmlPreview),
+            ("[Info]", ButtonId::RoomInfo),
+            ("[Refresh]", ButtonId::Refresh),
+            ("[Settings]", ButtonId::Settings),
+        ]);
+    }
 
     let min_title_w = 16u16;
     let mut visible_buttons = Vec::new();
@@ -166,15 +189,15 @@ pub(super) fn draw_header(
             spans.push(Span::styled(" ".repeat(pad as usize), header_style));
         }
         let mut x = area.x + prefix_w + pad;
+        let btn_style = if theme.no_color {
+            Style::default()
+        } else if tonal {
+            theme.surface_pill_label_style(false)
+        } else {
+            Style::default().fg(theme.accent).bg(header_bg)
+        };
         for (label, id, w) in visible_buttons {
-            spans.push(Span::styled(
-                label.to_string(),
-                if theme.no_color {
-                    Style::default()
-                } else {
-                    Style::default().fg(theme.accent).bg(header_bg)
-                },
-            ));
+            spans.push(Span::styled(label.to_string(), btn_style));
             spans.push(Span::styled(" ", header_style));
             hitmap.add_line(x, area.y, w.saturating_sub(1), HitTarget::Button(id));
             x += w;

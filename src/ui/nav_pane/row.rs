@@ -50,7 +50,9 @@ pub(super) fn render_nav_row(
     let sidebar_bg = if theme.no_color {
         Style::default()
     } else {
-        Style::default().bg(theme.bg_sidebar).fg(theme.fg_primary)
+        Style::default()
+            .bg(theme.sidebar_surface_bg())
+            .fg(theme.fg_primary)
     };
 
     if let NavRow::SectionHeader { label } = row {

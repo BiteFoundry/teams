@@ -19,9 +19,8 @@ pub mod settings;
 
 use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
-    style::Style,
     text::{Line, Span},
-    widgets::{Block, BorderType, Borders, Paragraph},
+    widgets::Paragraph,
     Frame,
 };
 
@@ -473,8 +472,13 @@ pub fn build_help_columns(ui: &UiState, col_widths: [u16; 2]) -> [Vec<Line<'stat
     out
 }
 
+pub(crate) fn draw_modal_card(frame: &mut Frame, rect: Rect, title: &str, ui: &UiState) -> Rect {
+    let mut fs = bitefoundry_tui_chrome::FrameStyles::from_semantic(&ui.theme.styles);
+    fs.ascii = ui.icons.is_ascii();
+    bitefoundry_tui_chrome::draw_elevated_card(frame.buffer_mut(), rect, title, None, &fs)
+}
+
 pub fn draw_help(frame: &mut Frame, area: Rect, ui: &UiState, hitmap: &mut HitMap) {
-    let theme = &ui.theme;
     let rect = centered_rect(
         area,
         area.width.saturating_sub(6).min(96),
@@ -482,17 +486,7 @@ pub fn draw_help(frame: &mut Frame, area: Rect, ui: &UiState, hitmap: &mut HitMa
     );
     bitefoundry_tui_chrome::clear_box_area(frame.buffer_mut(), rect);
     hitmap.add(rect, HitTarget::OverlayBody);
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .border_type(BorderType::Rounded)
-        .style(Style::default().bg(theme.bg_elevated).fg(theme.fg))
-        .title(Line::from(Span::styled(
-            " Microsoft Teams TUI Help · Esc Close ",
-            theme.title(true),
-        )))
-        .border_style(theme.border_style(true));
-    let inner = block.inner(rect);
-    frame.render_widget(block, rect);
+    let inner = draw_modal_card(frame, rect, "Microsoft Teams TUI Help · Esc Close", ui);
     if inner.width == 0 || inner.height == 0 {
         return;
     }

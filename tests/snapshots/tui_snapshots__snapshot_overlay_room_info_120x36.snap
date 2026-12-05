@@ -2,39 +2,39 @@
 source: tests/tui_snapshots.rs
 expression: rendered
 ---
- 1 Chats (6)  2 Teams (1)  3│ # Acme Engineering › [Search] [File] [Attach] [Img] [H: HTML] [Info] [Refresh] [Settings]
- Ctrl+K Jump…   [All] [+New]│  [ ↑ Scroll up or press o / H to load older messages ]
-  PINNED                    │── 2026-11-19 ──
-▎ [Group] Release Squad  (3)│▎ ● Elena Park  09:12                             r reply · t thread · + react · [H: HTML]
-  ● Elena Park        ╭ Room Info & Members · ↑↓ Select · Enter Run · Esc Close ─────────────────╮
-  UNREAD              │ #platform-release channel  unread 1                                      │om 48ms to 19ms after
-  ● Priya Patel       │ Team: Acme Engineering                                                   │
-  RECENT              │ Topic: Release coordination & canary telemetry                           │
-  ● Marcus Chen       │ 1 attachments                                                            │
-  [Meeting] Platform D│                                                                          │
-                      │ 4 members                                                                │
-                      │  ● Alex Rivera (you) · alex.rivera@acme.dev [Available]                  │
-                      │  ● Elena Park · elena.park@acme.dev [Available]                          │double-check the v2.4
-                      │  ● Marcus Chen · marcus.chen@acme.dev [Busy]                             │
-                      │  ● Priya Patel · priya.patel@acme.dev [Available]                        │
-                      │                                                                          │
-                      │                                                                          │
-                      │                                                                          │to 100% at 10:00 UTC.
-                      │                                                                          │
-                      │                                                                          │
-                      │                                                                          │
-                      │                                                                          │oard for stakeholders.
-                      │                                                                          │
-                      │                                                                          │
-                      │                                                                          │
-                      │                                                                          │
-                      │                                                                          │
-                      │                                                                          │
-                      │                                                                          │
-                      │ [Refresh]   [Attachments]   [Send File]   [Close]                        │
-                      │                                                                          │
-                      ╰──────────────────────────────────────────────────────────────────────────╯
-                            │
-                            │─ New post in #platform-release [Subject] ──────────────────────────────────────── [+File]─
-                            │> Press i or Enter to compose · j/k select · Ctrl+K jump
- [MODAL] ● Available · ✓ Synced                                                   ↑↓ Select · Enter Confirm · Esc Close
+ 1 Chats (6)  2 Teams (1)  3  # Acme Engineering ›  Search   File   Attach   Img   H: HTML   Info   Refresh   Settings
+ Ctrl+K Jump…   [All] [+New]   [ ↑ Scroll up or press o / H to load older messages ]
+  PINNED                     ── 2026-11-19 ──
+▎ [Group] Release Squad  (3) ▎ ● Elena Park  09:12                             r reply · t thread · + react · [H: HTML]
+  ● Elena Park        ▎ Room Info & Members · ↑↓ Select · Enter Run · Esc Close              Esc
+  UNREAD                #platform-release channel  unread 1                                       om 48ms to 19ms after
+  ● Priya Patel         Team: Acme Engineering
+  RECENT                Topic: Release coordination & canary telemetry
+  ● Marcus Chen         1 attachments
+  [Meeting] Platform D
+                        4 members
+                         ● Alex Rivera (you) · alex.rivera@acme.dev [Available]
+                         ● Elena Park · elena.park@acme.dev [Available]                           double-check the v2.4
+                         ● Marcus Chen · marcus.chen@acme.dev [Busy]
+                         ● Priya Patel · priya.patel@acme.dev [Available]
+
+
+                                                                                                  to 100% at 10:00 UTC.
+
+
+
+                                                                                                  oard for stakeholders.
+
+
+
+
+
+
+
+                        [Refresh]   [Attachments]   [Send File]   [Close]
+
+
+
+                             ─ New post in #platform-release [Subject] ──────────────────────────────────────── [+File]─
+                             > Press i or Enter to compose · j/k select · Ctrl+K jump
+ MODAL ● Available · ✓ Synced                                                     ↑↓ Select · Enter Confirm · Esc Close

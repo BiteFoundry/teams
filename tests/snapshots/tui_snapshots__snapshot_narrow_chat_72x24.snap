@@ -2,8 +2,8 @@
 source: tests/tui_snapshots.rs
 expression: rendered
 ---
- List   Chat   ⇄   [Jump]   [Search]  #platform-release
- # Acme Engineering › # [Search] [File] [Attach] [Img] [H: HTML] [Info]
+ List   Chat   ⇄   Jump   Search  #platform-release
+ # Acme Engineering › #  Search   File   Attach   Img   H: HTML   Info
     48ms to 19ms after enabling connection pooling.
     Track live metrics on Grafana Latency Board and review PR #482.
     [👍  4] [❤️  2]
@@ -25,4 +25,4 @@ expression: rendered
     [FILE  v24-load-test.pdf]
 ─ New post in #platform-release [Subject] ───────────────────── [+File]─
 > Press i or Enter to compose · j/k select · Ctrl+K jump
- [CHAT] ● Available · ✓ Synced             Ctrl+K Jump · , Settings · ?
+ CHAT ● Available · ✓ Synced               Ctrl+K Jump · , Settings · ?

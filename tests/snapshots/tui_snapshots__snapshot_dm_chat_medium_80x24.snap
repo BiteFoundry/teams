@@ -2,27 +2,27 @@
 source: tests/tui_snapshots.rs
 expression: rendered
 ---
- 1 Chats (6)  2 Teams (1│ ● Elena Park        [m Read] [Search] [File] [Attach]
- Ctrl+K     [All] [+New]│  [ ↑ Scroll up or press o / H to load older messages ]
-  PINNED                │── 2026-11-19 ──
-  [Group] Release Sq (3)│  ● Elena Park  08:45
-▎ ● Elena Park       (1)│    Morning Alex! Quick heads-up before standup: the
-  UNREAD                │    SQLite FTS5 cache cut cold-start query time down to
-  ● Priya Patel      (2)│    3.2ms.
-  RECENT                │    [👍  1]
-  ● Marcus Chen         │
-  [Meeting] Platform Dai│  ● Alex Rivera  08:49
-                        │    Nice! Did we keep WAL mode enabled for concurrent
-                        │    daemon reads?
-                        │
-                        │▎ ● Elena Park  08:52    r reply · + react · [H: HTML]
-                        │▎   Yes, WAL + busy_timeout=5000. Here is the benchmark
-                        │▎   chart from the staging cluster:
-                        │▎   [IMG  latency-p99.png]
-                        │▎   [❤️  1]
-                        │
-                        │
-                        │
-                        │─ Elena Park ───────────────────────────────── [+File]─
-                        │> Press i or Enter to compose · j/k select · Ctrl+K jum
- [CHAT] ● Available · ✓ Synced                     Ctrl+K Jump · , Settings · ?
+ 1 Chats (6)  2 Teams (1  ● Elena Park         m Read   Search   File   Attach
+ Ctrl+K     [All] [+New]   [ ↑ Scroll up or press o / H to load older messages ]
+  PINNED                 ── 2026-11-19 ──
+  [Group] Release Sq (3)   ● Elena Park  08:45
+▎ ● Elena Park       (1)     Morning Alex! Quick heads-up before standup: the
+  UNREAD                     SQLite FTS5 cache cut cold-start query time down to
+  ● Priya Patel      (2)     3.2ms.
+  RECENT                     [👍  1]
+  ● Marcus Chen
+  [Meeting] Platform Dai   ● Alex Rivera  08:49
+                             Nice! Did we keep WAL mode enabled for concurrent
+                             daemon reads?
+
+                         ▎ ● Elena Park  08:52    r reply · + react · [H: HTML]
+                         ▎   Yes, WAL + busy_timeout=5000. Here is the benchmark
+                         ▎   chart from the staging cluster:
+                         ▎   [IMG  latency-p99.png]
+                         ▎   [❤️  1]
+
+
+
+                         ─ Elena Park ───────────────────────────────── [+File]─
+                         > Press i or Enter to compose · j/k select · Ctrl+K jum
+ CHAT ● Available · ✓ Synced                       Ctrl+K Jump · , Settings · ?

@@ -2,39 +2,39 @@
 source: tests/tui_snapshots.rs
 expression: rendered
 ---
- 1 Chats (6)  2 Teams (1)  3│ # Acme Engineering › [Search] [File] [Attach] [Img] [H: HTML] [Info] [Refresh] [Settings]
- Ctrl+K Jump…   [All] [+New]│  [ ↑ Scroll up or press o / H to load older messages ]
-  PINNED                    │── 2026-11-19 ──
-▎ [Group] Release Squad  (3)│▎ ● Elena Park  09:12                             r reply · t thread · + react · [H: HTML]
-  ● Elena Park           (1)│▎   ◆ v2.4.0 Canary Rollout - US-East & EU-West
-  UNREAD    ╭ Microsoft Teams TUI Help · Esc Close ────────────────────────────────────────────────────────╮ 19ms after
-  ● Priya Pa│ Navigation & Go (g)                            Composing & Search                            │
-  RECENT    │  Ctrl+K         Omni-Switcher (chats, channe…   i              Focus Composer                │
-  ● Marcus C│  g s            Go to Sidebar / Chats           Ctrl+E         Open External $EDITOR         │
-  [Meeting] │  g c            Go to Chat messages             Alt+T          Toggle Composer Target (Thre… │
-            │  g t            Go to Thread drawer             Ctrl+S         Toggle Channel Subject        │
-            │  g g            Jump to top of stream           Ctrl+Shift+X   Clear Pending Images          │
-            │  G              Jump to bottom of stream        /              Search Messages               │ck the v2.4
-            │  1              Switch to Chats Tab             Ctrl+F         Browse & Attach File (File P… │
-            │  2              Switch to Teams Tab             Ctrl+O         Send File                     │
-            │  3              Switch to Activity Tab          Ctrl+T         View Attachments              │
-            │  u / Alt+u      Jump to Next Unread                                                          │
-            │  U              Jump to Previous Unread        View & Workspace                              │ 10:00 UTC.
-            │  `              Toggle Last Conversation        z              Toggle Pane Zoom              │
-            │  Tab            Cycle pane focus                Ctrl+B         Toggle Left Navigation Rail   │
-            │                                                 Ctrl+D         Toggle Message Density (Cozy… │
-            │ Messages & Yank (y)                             T              Theme: Switch Theme           │takeholders.
-            │  y m            Copy message text               Ctrl+N         New Chat                      │
-            │  y y            Copy message text (quick)       Ctrl+U         Room Info & Members           │
-            │  y l            Copy deep link / URL            Ctrl+P         Change Presence               │
-            │  y i            Copy message / conversation …   Ctrl+,         Settings                      │
-            │  J              Scroll preview down 3 lines     F5 / R         Refresh Conversations         │
-            │  K              Scroll preview up 3 lines       m              Toggle Conversation Read/Unr… │
-            │  Ctrl+D         Scroll preview half-page down   Esc            Close Thread Drawer           │
-            │  Ctrl+U         Scroll preview half-page up     ?              Keyboard Shortcuts Help       │
-            ╰──────────────────────────────────────────────────────────────────────────────────────────────╯
-                            │
-                            │
-                            │─ New post in #platform-release [Subject] ──────────────────────────────────────── [+File]─
-                            │> Press i or Enter to compose · j/k select · Ctrl+K jump
- [MODAL] ● Available · ✓ Synced                                                   ↑↓ Select · Enter Confirm · Esc Close
+ 1 Chats (6)  2 Teams (1)  3  # Acme Engineering ›  Search   File   Attach   Img   H: HTML   Info   Refresh   Settings
+ Ctrl+K Jump…   [All] [+New]   [ ↑ Scroll up or press o / H to load older messages ]
+  PINNED                     ── 2026-11-19 ──
+▎ [Group] Release Squad  (3) ▎ ● Elena Park  09:12                             r reply · t thread · + react · [H: HTML]
+  ● Elena Park           (1) ▎   ◆ v2.4.0 Canary Rollout - US-East & EU-West
+  UNREAD    ▎ Microsoft Teams TUI Help · Esc Close                                                     Esc   19ms after
+  ● Priya Pa  Navigation & Go (g)                            Composing & Search
+  RECENT       Ctrl+K         Omni-Switcher (chats, channe…   i              Focus Composer
+  ● Marcus C   g s            Go to Sidebar / Chats           Ctrl+E         Open External $EDITOR
+  [Meeting]    g c            Go to Chat messages             Alt+T          Toggle Composer Target (Thre…
+               g t            Go to Thread drawer             Ctrl+S         Toggle Channel Subject
+               g g            Jump to top of stream           Ctrl+Shift+X   Clear Pending Images
+               G              Jump to bottom of stream        /              Search Messages                ck the v2.4
+               1              Switch to Chats Tab             Ctrl+F         Browse & Attach File (File P…
+               2              Switch to Teams Tab             Ctrl+O         Send File
+               3              Switch to Activity Tab          Ctrl+T         View Attachments
+               u / Alt+u      Jump to Next Unread
+               U              Jump to Previous Unread        View & Workspace                                10:00 UTC.
+               `              Toggle Last Conversation        z              Toggle Pane Zoom
+               Tab            Cycle pane focus                Ctrl+B         Toggle Left Navigation Rail
+                                                              Ctrl+D         Toggle Message Density (Cozy…
+              Messages & Yank (y)                             T              Theme: Switch Theme            takeholders.
+               y m            Copy message text               Ctrl+N         New Chat
+               y y            Copy message text (quick)       Ctrl+U         Room Info & Members
+               y l            Copy deep link / URL            Ctrl+P         Change Presence
+               y i            Copy message / conversation …   Ctrl+,         Settings
+               J              Scroll preview down 3 lines     F5 / R         Refresh Conversations
+               K              Scroll preview up 3 lines       m              Toggle Conversation Read/Unr…
+               Ctrl+D         Scroll preview half-page down   Esc            Close Thread Drawer
+               Ctrl+U         Scroll preview half-page up     ?              Keyboard Shortcuts Help
+
+
+
+                             ─ New post in #platform-release [Subject] ──────────────────────────────────────── [+File]─
+                             > Press i or Enter to compose · j/k select · Ctrl+K jump
+ MODAL ● Available · ✓ Synced                                                     ↑↓ Select · Enter Confirm · Esc Close

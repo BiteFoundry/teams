@@ -86,11 +86,9 @@ pub fn draw(
         return;
     }
 
-    if ui.theme.bg_canvas != Color::Reset {
-        frame.render_widget(
-            Block::default().style(Style::default().bg(ui.theme.bg_canvas)),
-            area,
-        );
+    let drawer_bg = ui.theme.sidebar_surface_bg();
+    if drawer_bg != Color::Reset {
+        frame.render_widget(Block::default().style(Style::default().bg(drawer_bg)), area);
     }
 
     let reply_count = app.active_thread.as_ref().map(|t| t.replies.len());

@@ -241,29 +241,42 @@ fn draw_pane_dividers(
     ui: &UiState,
     hitmap: &mut HitMap,
 ) {
-    // 1-cell vertical hairline separators between adjacent panes (with 3-cell drag hit targets)
+    // 1-cell vertical hairline separators between adjacent panes (with 3-cell drag hit targets).
+    // On tonal surfaces, hide static unfocused hairlines and reveal only on hover/drag.
+    let tonal = ui.theme.supports_tonal_surfaces() && !ui.icons.is_ascii();
     if let Some(nav_r) = plan.nav {
         if let Some(right_r) = plan.chat.or(plan.thread) {
             let sep_x = nav_r.right();
             if sep_x < right_r.x && sep_x < area.right() {
                 let hit = divider_hit_rect(sep_x, nav_r.y, nav_r.height, 1);
-                let sep_focused = match ui.focus() {
-                    Focus::Nav => true,
-                    Focus::Chat => plan.chat.is_some(),
-                    Focus::Thread => plan.mode == Some(LayoutMode::Medium) && plan.chat.is_none(),
-                    Focus::Composer => !thread_anchored_composer,
-                    Focus::Overlay => false,
-                };
-                let sep_active = sep_focused
-                    || ui.divider_drag.active_id() == Some(DividerId::Nav)
-                    || ui.hover.is_hovered(hit);
-                let sep_style = if sep_active {
-                    ui.theme.accent_style()
-                } else {
-                    ui.theme.subtle_style()
-                };
-                let sep_glyph = if ui.icons.is_ascii() { "|" } else { "│" };
-                draw_vertical_hairline(frame, sep_x, nav_r.y, nav_r.height, sep_style, sep_glyph);
+                let dragging_or_hover =
+                    ui.divider_drag.active_id() == Some(DividerId::Nav) || ui.hover.is_hovered(hit);
+                if !tonal || dragging_or_hover {
+                    let sep_focused = match ui.focus() {
+                        Focus::Nav => true,
+                        Focus::Chat => plan.chat.is_some(),
+                        Focus::Thread => {
+                            plan.mode == Some(LayoutMode::Medium) && plan.chat.is_none()
+                        }
+                        Focus::Composer => !thread_anchored_composer,
+                        Focus::Overlay => false,
+                    };
+                    let sep_active = sep_focused || dragging_or_hover;
+                    let sep_style = if sep_active {
+                        ui.theme.accent_style()
+                    } else {
+                        ui.theme.subtle_style()
+                    };
+                    let sep_glyph = if ui.icons.is_ascii() { "|" } else { "│" };
+                    draw_vertical_hairline(
+                        frame,
+                        sep_x,
+                        nav_r.y,
+                        nav_r.height,
+                        sep_style,
+                        sep_glyph,
+                    );
+                }
                 hitmap.add(hit, HitTarget::PaneDivider(DividerId::Nav));
             }
         }
@@ -273,24 +286,27 @@ fn draw_pane_dividers(
         let sep_x = chat_r.right();
         if sep_x < thread_r.x && sep_x < area.right() {
             let hit = divider_hit_rect(sep_x, thread_r.y, thread_r.height, 1);
-            let sep_focused = matches!(ui.focus(), Focus::Chat | Focus::Thread | Focus::Composer);
-            let sep_active = sep_focused
-                || ui.divider_drag.active_id() == Some(DividerId::Thread)
-                || ui.hover.is_hovered(hit);
-            let sep_style = if sep_active {
-                ui.theme.accent_style()
-            } else {
-                ui.theme.subtle_style()
-            };
-            let sep_glyph = if ui.icons.is_ascii() { "|" } else { "│" };
-            draw_vertical_hairline(
-                frame,
-                sep_x,
-                thread_r.y,
-                thread_r.height,
-                sep_style,
-                sep_glyph,
-            );
+            let dragging_or_hover =
+                ui.divider_drag.active_id() == Some(DividerId::Thread) || ui.hover.is_hovered(hit);
+            if !tonal || dragging_or_hover {
+                let sep_focused =
+                    matches!(ui.focus(), Focus::Chat | Focus::Thread | Focus::Composer);
+                let sep_active = sep_focused || dragging_or_hover;
+                let sep_style = if sep_active {
+                    ui.theme.accent_style()
+                } else {
+                    ui.theme.subtle_style()
+                };
+                let sep_glyph = if ui.icons.is_ascii() { "|" } else { "│" };
+                draw_vertical_hairline(
+                    frame,
+                    sep_x,
+                    thread_r.y,
+                    thread_r.height,
+                    sep_style,
+                    sep_glyph,
+                );
+            }
             hitmap.add(hit, HitTarget::PaneDivider(DividerId::Thread));
         }
     }
@@ -430,12 +446,12 @@ fn draw_compact_bar(
     if area.width == 0 || area.height == 0 {
         return;
     }
+    let bar_bg = ui.theme.bar_surface_bg();
+    let tonal = ui.theme.supports_tonal_surfaces() && !ui.icons.is_ascii();
     let header_style = if ui.theme.no_color {
         Style::default()
     } else {
-        Style::default()
-            .bg(ui.theme.bg_header)
-            .fg(ui.theme.fg_primary)
+        Style::default().bg(bar_bg).fg(ui.theme.fg_primary)
     };
     frame.render_widget(Paragraph::new("").style(header_style), area);
 
@@ -460,11 +476,15 @@ fn draw_compact_bar(
     }
     pills.push((" ⇄ ", HitTarget::Button(ButtonId::NarrowToggle), false));
     pills.push((
-        " [Jump] ",
+        if tonal { " Jump " } else { " [Jump] " },
         HitTarget::Button(ButtonId::CommandPalette),
         false,
     ));
-    pills.push((" [Search] ", HitTarget::Button(ButtonId::Search), false));
+    pills.push((
+        if tonal { " Search " } else { " [Search] " },
+        HitTarget::Button(ButtonId::Search),
+        false,
+    ));
 
     let mut x = area.x;
     for (label, target, active) in pills {
@@ -500,7 +520,7 @@ fn draw_compact_bar(
         let title_style = if ui.theme.no_color {
             ui.theme.muted_style()
         } else {
-            ui.theme.muted_style().bg(ui.theme.bg_header)
+            ui.theme.muted_style().bg(bar_bg)
         };
         frame.render_widget(
             Paragraph::new(title).style(title_style),

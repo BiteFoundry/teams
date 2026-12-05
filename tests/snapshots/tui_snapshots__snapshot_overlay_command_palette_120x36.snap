@@ -2,39 +2,39 @@
 source: tests/tui_snapshots.rs
 expression: rendered
 ---
- 1 Chats (6)  2 Teams (1)  3│ # Acme Engineering › [Search] [File] [Attach] [Img] [H: HTML] [Info] [Refresh] [Settings]
- Ctrl+K Jump…   [All] [+New]│  [ ↑ Scroll up or press o / H to load older messages ]
-  PINNED                    │── 2026-11-19 ──
-▎ [Group] Release Squad  (3)│▎ ● Elena Park  09:12                             r reply · t thread · + react · [H: HTML]
-  ● Elena Park           (1)│▎   ◆ v2.4.0 Canary Rollout - US-East & EU-West
-  UNREAD                    │▎   Canary deployed to 25% of traffic. P99 gateway latency dropped from 48ms to 19ms after
-  ● Priya Patel          (2)│▎   enabling connection pooling.
-  RECENT                    │▎   Track live metrics on Grafana Latency Board and review PR #482.
-  ● Marcus Chen         ╭ Omni-Switcher · > cmd  # chan  @ chat  / search · Esc Close ─────────╮
-  [Meeting] Platform Dai│> >▏                                                                  │
-                        │                                                                      │
-                        │ Add Reaction to Selected                                 +           │
-                        │ Browse & Attach File (File Picker)                       Ctrl+F      │u double-check the v2.4
-                        │ Change Presence                                          Ctrl+P      │
-                        │ Check for Updates                                                    │
-                        │ Clear Pending Images                                   Ctrl+Shift+X  │
-                        │ Close Thread Drawer                                      Esc         │
-                        │ Copy deep link / URL                                     y l         │e to 100% at 10:00 UTC.
-                        │ Copy message / conversation ID                           y i         │
-                        │ Copy message text                                        y m         │
-                        │ Copy message text (quick)                                y y         │
-                        │ Cycle Color Theme                                                    │hboard for stakeholders.
-                        │ Cycle pane focus                                         Tab         │
-                        │ Delete selected message (Shift+Y confirm)                Del         │
-                        │ Download Latest Attachment                               d           │
-                        │ Extract Links (URLs)                                     u           │
-                        │ Focus Composer                                           i           │
-                        ╰──────────────────────────────────────────────────────────────────────╯
-                            │
-                            │
-                            │
-                            │
-                            │
-                            │─ New post in #platform-release [Subject] ──────────────────────────────────────── [+File]─
-                            │> Press i or Enter to compose · j/k select · Ctrl+K jump
- [MODAL] ● Available · ✓ Synced                                                   ↑↓ Select · Enter Confirm · Esc Close
+ 1 Chats (6)  2 Teams (1)  3  # Acme Engineering ›  Search   File   Attach   Img   H: HTML   Info   Refresh   Settings
+ Ctrl+K Jump…   [All] [+New]   [ ↑ Scroll up or press o / H to load older messages ]
+  PINNED                     ── 2026-11-19 ──
+▎ [Group] Release Squad  (3) ▎ ● Elena Park  09:12                             r reply · t thread · + react · [H: HTML]
+  ● Elena Park           (1) ▎   ◆ v2.4.0 Canary Rollout - US-East & EU-West
+  UNREAD                     ▎   Canary deployed to 25% of traffic. P99 gateway latency dropped from 48ms to 19ms after
+  ● Priya Patel          (2) ▎   enabling connection pooling.
+  RECENT                     ▎   Track live metrics on Grafana Latency Board and review PR #482.
+  ● Marcus Chen         ▎ Omni-Switcher · > cmd  # chan  @ chat  / search · Esc Close      Esc
+  [Meeting] Platform Dai > >▏
+
+                          Add Reaction to Selected                                 +
+                          Browse & Attach File (File Picker)                       Ctrl+F       u double-check the v2.4
+                          Change Presence                                          Ctrl+P
+                          Check for Updates
+                          Clear Pending Images                                   Ctrl+Shift+X
+                          Close Thread Drawer                                      Esc
+                          Copy deep link / URL                                     y l          e to 100% at 10:00 UTC.
+                          Copy message / conversation ID                           y i
+                          Copy message text                                        y m
+                          Copy message text (quick)                                y y
+                          Cycle Color Theme                                                     hboard for stakeholders.
+                          Cycle pane focus                                         Tab
+                          Delete selected message (Shift+Y confirm)                Del
+                          Download Latest Attachment                               d
+                          Extract Links (URLs)                                     u
+                          Focus Composer                                           i
+
+
+
+
+
+
+                             ─ New post in #platform-release [Subject] ──────────────────────────────────────── [+File]─
+                             > Press i or Enter to compose · j/k select · Ctrl+K jump
+ MODAL ● Available · ✓ Synced                                                     ↑↓ Select · Enter Confirm · Esc Close

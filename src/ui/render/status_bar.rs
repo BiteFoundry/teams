@@ -41,12 +41,11 @@ pub(super) fn draw_status_bar(
     if area.width == 0 || area.height == 0 {
         return;
     }
+    let bar_bg = ui.theme.bar_surface_bg();
     let bar_style = if ui.theme.no_color {
         Style::default()
     } else {
-        Style::default()
-            .bg(ui.theme.bg_header)
-            .fg(ui.theme.fg_primary)
+        Style::default().bg(bar_bg).fg(ui.theme.fg_primary)
     };
     frame.render_widget(Paragraph::new("").style(bar_style), area);
 
@@ -134,19 +133,28 @@ fn build_status_left<'a>(app: &'a AppState, ui: &UiState, focus: Focus) -> Statu
         .map(|p| p.availability.as_str())
         .unwrap_or("Offline");
 
+    let tonal = ui.theme.supports_tonal_surfaces() && !ui.icons.is_ascii();
     let mode_badge = if ui.zoomed_pane.is_some() && focus != Focus::Overlay {
-        match focus {
-            Focus::Composer => " [COMPOSE·ZOOM] ",
-            Focus::Thread => " [THREAD·ZOOM] ",
-            _ => " [CHAT·ZOOM] ",
+        match (focus, tonal) {
+            (Focus::Composer, true) => " COMPOSE·ZOOM ",
+            (Focus::Thread, true) => " THREAD·ZOOM ",
+            (_, true) => " CHAT·ZOOM ",
+            (Focus::Composer, false) => " [COMPOSE·ZOOM] ",
+            (Focus::Thread, false) => " [THREAD·ZOOM] ",
+            (_, false) => " [CHAT·ZOOM] ",
         }
     } else {
-        match focus {
-            Focus::Composer => " [COMPOSE] ",
-            Focus::Chat => " [CHAT] ",
-            Focus::Nav => " [NAV] ",
-            Focus::Thread => " [THREAD] ",
-            Focus::Overlay => " [MODAL] ",
+        match (focus, tonal) {
+            (Focus::Composer, true) => " COMPOSE ",
+            (Focus::Chat, true) => " CHAT ",
+            (Focus::Nav, true) => " NAV ",
+            (Focus::Thread, true) => " THREAD ",
+            (Focus::Overlay, true) => " MODAL ",
+            (Focus::Composer, false) => " [COMPOSE] ",
+            (Focus::Chat, false) => " [CHAT] ",
+            (Focus::Nav, false) => " [NAV] ",
+            (Focus::Thread, false) => " [THREAD] ",
+            (Focus::Overlay, false) => " [MODAL] ",
         }
     };
 
@@ -278,10 +286,12 @@ fn build_left_spans(
 ) -> Vec<Span<'static>> {
     let badge_style = if ui.theme.no_color {
         Style::default().add_modifier(Modifier::BOLD | Modifier::REVERSED)
+    } else if ui.theme.supports_tonal_surfaces() && !ui.icons.is_ascii() {
+        ui.theme.surface_keycap_style(false)
     } else {
         Style::default()
             .fg(ui.theme.accent)
-            .bg(ui.theme.bg_header)
+            .bg(ui.theme.bar_surface_bg())
             .add_modifier(Modifier::BOLD)
     };
     let dot_style = if ui.theme.no_color {
@@ -325,12 +335,11 @@ fn push_right_segments(
     ui: &UiState,
     hitmap: &mut HitMap,
 ) {
+    let bar_bg = ui.theme.bar_surface_bg();
     let hint_style = if ui.theme.no_color {
         ui.theme.muted_style()
     } else {
-        Style::default()
-            .fg(ui.theme.fg_secondary)
-            .bg(ui.theme.bg_header)
+        Style::default().fg(ui.theme.fg_secondary).bg(bar_bg)
     };
     for (seg, btn_opt) in chosen_right {
         let sw = seg.width() as u16;
@@ -338,9 +347,7 @@ fn push_right_segments(
             if ui.theme.no_color {
                 hint_style.add_modifier(Modifier::UNDERLINED)
             } else {
-                Style::default()
-                    .fg(ui.theme.accent_soft)
-                    .bg(ui.theme.bg_header)
+                Style::default().fg(ui.theme.accent_soft).bg(bar_bg)
             }
         } else {
             hint_style
