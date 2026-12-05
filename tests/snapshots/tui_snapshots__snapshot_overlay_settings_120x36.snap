@@ -23,7 +23,7 @@ expression: rendered
                         Mark as read          On open
                         Keyboard shortcuts    View help
                         Graph URL             https://graph.microsoft.com/v1.0
-                        Config file           C:\Users\user\AppData\Roaming\teams-cli\config.toml oard for stakeholders.
+                        Config file           /config/teams-cli/config.toml                       oard for stakeholders.
 
                         Changes are saved automatically to config.toml
 

@@ -85,11 +85,12 @@ fn render_snapshot(app: &mut AppState, ui: &mut UiState, width: u16, height: u16
     buffer_to_snapshot_string(terminal.backend().buffer())
 }
 
-/// Scrubs the OS-dependent `Config file` row value inside `SettingsState` while
-/// preserving exact visual column alignment up to the right-hand rounded border `'│'`.
+/// Scrubs the OS-dependent `Config file` row value inside the borderless `SettingsState`
+/// modal while preserving exact visual column alignment for background cells to the right.
 fn scrub_settings_config_path(rendered: &str) -> String {
     const LABEL_PREFIX: &str = " Config file           ";
     const REPLACEMENT: &str = "/config/teams-cli/config.toml";
+    const VALUE_SLOT_WIDTH: usize = 52;
 
     rendered
         .lines()
@@ -99,18 +100,25 @@ fn scrub_settings_config_path(rendered: &str) -> String {
             };
             let value_start = label_idx + LABEL_PREFIX.len();
             let rest = &line[value_start..];
-            let Some(border_rel) = rest.find('│') else {
-                return line.to_string();
-            };
-            let orig_value = &rest[..border_rel];
-            let slot_width = unicode_width::UnicodeWidthStr::width(orig_value);
+            let mut consumed = 0usize;
+            let mut suffix_byte = rest.len();
+            for (byte_idx, ch) in rest.char_indices() {
+                if consumed >= VALUE_SLOT_WIDTH {
+                    suffix_byte = byte_idx;
+                    break;
+                }
+                consumed += unicode_width::UnicodeWidthChar::width(ch).unwrap_or(1);
+            }
+            let suffix = &rest[suffix_byte..];
             let repl_width = unicode_width::UnicodeWidthStr::width(REPLACEMENT);
-            let padded = if repl_width < slot_width {
-                format!("{REPLACEMENT}{}", " ".repeat(slot_width - repl_width))
+            let padded = if repl_width < VALUE_SLOT_WIDTH {
+                format!("{REPLACEMENT}{}", " ".repeat(VALUE_SLOT_WIDTH - repl_width))
             } else {
-                REPLACEMENT.chars().take(slot_width).collect()
+                REPLACEMENT.chars().take(VALUE_SLOT_WIDTH).collect()
             };
-            format!("{}{}{}", &line[..value_start], padded, &rest[border_rel..])
+            format!("{}{}{}", &line[..value_start], padded, suffix)
+                .trim_end_matches(' ')
+                .to_string()
         })
         .collect::<Vec<_>>()
         .join("\n")
