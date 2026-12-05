@@ -109,12 +109,12 @@ pub(super) fn draw_frame(
                                 && rendered.rows <= fit_h
                                 && rendered.pixel_payload.is_some())
                         {
-                            Some(rendered.pixel_payload.as_ref().map_or(0, String::len))
+                            Some(rendered.pixel_payload.as_deref().map_or(0, str::len))
                         } else {
                             None
                         }
                     } else {
-                        rendered.pixel_payload.as_ref().map(String::len)
+                        rendered.pixel_payload.as_deref().map(str::len)
                     }
                 })
             };
@@ -148,9 +148,9 @@ pub(super) fn draw_frame(
         &desired,
         &plan,
         |idx, _| {
-            let (pg, clamped_rect) = deferred.get_mut(idx)?.take()?;
-            if let Some(inline_payload) = pg.payload {
-                return Some(Cow::Owned(inline_payload));
+            let (pg, clamped_rect) = deferred.get(idx)?.as_ref()?;
+            if let Some(p) = &pg.payload {
+                return Some(Cow::Borrowed(&**p));
             }
             let parsed = parse_pixel_key(&pg.cache_key);
             let rendered = app.image_cache.get(parsed.base_key)?;
@@ -158,8 +158,8 @@ pub(super) fn draw_frame(
             let fit_h = clamped_rect.height;
             if let Some((sx, sy, vw, vh)) = parsed.crop {
                 rendered
-                    .viewport_pixel_payload(sx, sy, vw.min(fit_w), vh.min(fit_h))
-                    .map(|(p, _, _)| Cow::Owned(p))
+                    .viewport_pixel_payload_cow(sx, sy, vw.min(fit_w), vh.min(fit_h))
+                    .map(|(p, _, _)| p)
                     .or_else(|| {
                         if rendered.cols <= fit_w && rendered.rows <= fit_h {
                             rendered.pixel_payload.as_deref().map(Cow::Borrowed)
@@ -171,8 +171,8 @@ pub(super) fn draw_frame(
                 rendered.pixel_payload.as_deref().map(Cow::Borrowed)
             } else {
                 rendered
-                    .viewport_pixel_payload(0, 0, fit_w, fit_h)
-                    .map(|(p, _, _)| Cow::Owned(p))
+                    .viewport_pixel_payload_cow(0, 0, fit_w, fit_h)
+                    .map(|(p, _, _)| p)
             }
         },
     )?;

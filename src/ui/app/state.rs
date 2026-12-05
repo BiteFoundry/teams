@@ -362,7 +362,7 @@ pub struct PendingPixelGraphic {
     pub protocol: TerminalImageProtocol,
     /// Optional pre-encoded escape sequence payload (e.g. from `HtmlPreviewOverlay`).
     /// When `None`, `tui.rs` resolves the payload from `app.image_cache` via `cache_key`.
-    pub payload: Option<String>,
+    pub payload: Option<Arc<str>>,
 }
 
 pub struct UiState {

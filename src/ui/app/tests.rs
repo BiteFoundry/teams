@@ -233,7 +233,7 @@ pub(in crate::ui) fn make_test_rendered_image(
     rendered.format_label = format_label;
     rendered.lines = lines;
     rendered.protocol = protocol;
-    rendered.pixel_payload = pixel_payload;
+    rendered.pixel_payload = pixel_payload.map(Into::into);
     rendered
 }
 
