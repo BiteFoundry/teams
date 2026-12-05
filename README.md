@@ -223,6 +223,21 @@ Teams uses delegated Microsoft Graph permissions for the signed-in account. OAut
 
 Start an agent with `teams mcp --read-only` to hide and reject write tools, including tools that save attachments to disk. Use `--max-output-chars <usize>` to set the tool output budget before truncation. The local HTTP API binds to loopback by default and requires a bearer token for data routes unless you explicitly enable keyless mode.
 
+### Verifying Release Binaries
+
+Download the release asset and its matching `SHA256SUMS.txt` from the same GitHub Release. Current releases publish `SHA256SUMS.txt` and GitHub build-provenance attestations for release archives (`.tar.gz`/`.zip`), standalone Windows x64 `teams.exe`, and `SHA256SUMS.txt` itself (npm packages also publish with `--provenance`):
+
+```sh
+# Verify build provenance for a downloaded archive or teams.exe (and optionally SHA256SUMS.txt)
+gh attestation verify teams.exe --repo BiteFoundry/teams
+gh attestation verify SHA256SUMS.txt --repo BiteFoundry/teams
+
+# Verify SHA-256 checksum (confirm your downloaded filename prints "OK")
+sha256sum -c SHA256SUMS.txt --ignore-missing
+```
+
+Windows executables are not yet Authenticode-signed; verify downloaded binaries with `gh attestation verify` or `SHA256SUMS.txt` before running.
+
 ---
 
 ## `@bitefoundry` Enterprise Terminal Suite

@@ -2003,6 +2003,105 @@ fn error_json_classifies_runtime_errors_and_candidates() {
     assert!(unv["error"]["candidates"][0].get("team_name").is_none());
 }
 
+async fn mock_chat_graph(
+    router: axum::Router,
+) -> (
+    GraphClient,
+    ConversationSummary,
+    tokio::task::JoinHandle<()>,
+) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move {
+        let _ = axum::serve(listener, router).await;
+    });
+
+    let cfg = AppConfig {
+        graph_base_url: format!("http://{addr}/v1.0"),
+        ..Default::default()
+    };
+    let tok = crate::auth::StoredTokens {
+        access_token: "tok".into(),
+        refresh_token: None,
+        expires_at: 9_999_999_999,
+        client_id: "c".into(),
+        tenant_id: "t".into(),
+        user_id: Some("me".into()),
+        user_display_name: None,
+        user_email: None,
+        auth_mode: "access_token".into(),
+    };
+    let auth = AuthManager::from_tokens(cfg.clone(), tok);
+    let graph = GraphClient::new(cfg, auth).unwrap().with_my_user_id("me");
+    let conv = ConversationSummary {
+        conv_key: "chat:c1".into(),
+        target: ConversationTarget::Chat {
+            chat_id: "c1".into(),
+        },
+        kind: ConversationKind::OneOnOne,
+        team_id: None,
+        team_name: None,
+        title: "Alice".into(),
+        topic: None,
+        unread_count: 0,
+        last_read_at: None,
+        last_msg_id: None,
+        last_msg_author: None,
+        last_msg_preview: None,
+        last_updated_at: None,
+        pinned: false,
+        peer_user_id: Some("u2".into()),
+        web_url: None,
+    };
+
+    (graph, conv, server)
+}
+
+async fn sync_with_failed_write(
+    messages: serde_json::Value,
+    table: &str,
+) -> (Storage, anyhow::Error) {
+    use axum::{routing::get, Json, Router};
+    let router = Router::new().route(
+        "/v1.0/chats/c1/messages",
+        get(move || async move { Json(json!({ "value": messages })) }),
+    );
+    let (graph, conv, server) = mock_chat_graph(router).await;
+    let storage = Storage::open_in_memory().unwrap();
+    storage
+        .conn()
+        .lock()
+        .unwrap()
+        .execute_batch(&format!(
+            "CREATE TRIGGER fail_write BEFORE INSERT ON {table}
+             BEGIN SELECT RAISE(ABORT, '{table} write failed'); END;"
+        ))
+        .unwrap();
+    let error = sync_export::sync_conversation_depth(&storage, &graph, &conv, 1)
+        .await
+        .unwrap_err();
+    server.abort();
+    (storage, error)
+}
+
+#[tokio::test]
+async fn sync_message_write_failure_preserves_cursor() {
+    let (storage, error) = sync_with_failed_write(
+        json!([{"id": "m1", "body": {"content": "hello"}}]),
+        "messages",
+    )
+    .await;
+    assert_eq!(error.to_string(), "messages write failed");
+    let scope = crate::models::SyncCursor::history_scope("chat:c1");
+    assert!(storage.get_sync_cursor(&scope).unwrap().is_none());
+}
+
+#[tokio::test]
+async fn sync_cursor_write_failure_returns_error() {
+    let (_, error) = sync_with_failed_write(json!([]), "sync_cursors").await;
+    assert_eq!(error.to_string(), "sync_cursors write failed");
+}
+
 #[tokio::test]
 async fn build_quote_reply_uses_cache_and_targets_single_message_on_miss() {
     use axum::{routing::get, Json, Router};
@@ -2043,50 +2142,8 @@ async fn build_quote_reply_uses_cache_and_targets_single_message_on_miss() {
                 }
             }),
         );
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    let server = tokio::spawn(async move {
-        let _ = axum::serve(listener, router).await;
-    });
-
-    let cfg = AppConfig {
-        graph_base_url: format!("http://{addr}/v1.0"),
-        ..Default::default()
-    };
-    let tok = crate::auth::StoredTokens {
-        access_token: "tok".into(),
-        refresh_token: None,
-        expires_at: 9_999_999_999,
-        client_id: "c".into(),
-        tenant_id: "t".into(),
-        user_id: Some("me".into()),
-        user_display_name: None,
-        user_email: None,
-        auth_mode: "access_token".into(),
-    };
-    let auth = AuthManager::from_tokens(cfg.clone(), tok);
-    let graph = GraphClient::new(cfg, auth).unwrap().with_my_user_id("me");
+    let (graph, conv, server) = mock_chat_graph(router).await;
     let storage = Storage::open_in_memory().unwrap();
-    let conv = ConversationSummary {
-        conv_key: "chat:c1".into(),
-        target: ConversationTarget::Chat {
-            chat_id: "c1".into(),
-        },
-        kind: ConversationKind::OneOnOne,
-        team_id: None,
-        team_name: None,
-        title: "Alice".into(),
-        topic: None,
-        unread_count: 0,
-        last_read_at: None,
-        last_msg_id: None,
-        last_msg_author: None,
-        last_msg_preview: None,
-        last_updated_at: None,
-        pinned: false,
-        peer_user_id: Some("u2".into()),
-        web_url: None,
-    };
 
     // First call (cache miss): must issue 1 targeted GET /messages/m-old and 0 list calls.
     let q1 = build_quote_reply(&storage, &graph, &conv, "m-old")

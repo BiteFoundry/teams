@@ -40,9 +40,7 @@ pub(super) async fn sync_conversation_depth(
     let mut synced_count = if latest_msgs.is_empty() {
         0
     } else {
-        storage
-            .upsert_messages(&latest_msgs)
-            .unwrap_or(latest_msgs.len())
+        storage.upsert_messages(&latest_msgs)?
     };
     let mut fetched_roots = latest_msgs
         .iter()
@@ -70,9 +68,7 @@ pub(super) async fn sync_conversation_depth(
             Err(err) => return Err(wrap_graph_permission_error(graph, err).await),
         };
         if !page_msgs.is_empty() {
-            synced_count += storage
-                .upsert_messages(&page_msgs)
-                .unwrap_or(page_msgs.len());
+            synced_count += storage.upsert_messages(&page_msgs)?;
             fetched_roots += page_msgs
                 .iter()
                 .filter(|m| m.parent_msg_id.is_none())
@@ -101,12 +97,12 @@ pub(super) async fn sync_conversation_depth(
     } else {
         oldest_seen_ts
     };
-    let _ = storage.save_sync_cursor(&SyncCursor {
+    storage.save_sync_cursor(&SyncCursor {
         scope_key,
         delta_link: current_next_link,
         oldest_msg_ts: oldest_ts,
         synced_at: Utc::now().to_rfc3339(),
-    });
+    })?;
 
     let local_count = storage
         .list_root_messages(&conv.conv_key, depth, None)

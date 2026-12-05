@@ -17,6 +17,17 @@ env:
   MACOSX_DEPLOYMENT_TARGET: "11.0"
 
 jobs:
+  ci:
+    name: CI Gate
+    permissions:
+      contents: read
+    uses: BiteFoundry/.github/.github/workflows/reusable-rust-ci.yml@9af072262b5b4b2683aeaaaa3f873f559e02584a # v1.0.0
+    with:
+      workspace: false
+      check-no-default-features: true
+      profile: ci
+      post-check: sync-version
+
   build:
     name: build ${{ matrix.target }}
     runs-on: ${{ matrix.os }}
@@ -160,7 +171,7 @@ jobs:
   publish:
     name: publish npm packages
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
+    needs: [ci, build]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -252,7 +263,7 @@ jobs:
   release:
     name: create GitHub release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
+    needs: [ci, build]
     runs-on: ubuntu-latest
     permissions:
       contents: write # create GitHub Release and upload binaries
