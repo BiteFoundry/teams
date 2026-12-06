@@ -106,6 +106,18 @@ fn test_app_and_ui() -> (AppState, UiState) {
     (app, ui)
 }
 
+// T0-3: HTML preview in an empty chat underflowed `messages.len() - 1` and panicked.
+#[tokio::test]
+async fn regression_t0_3_html_preview_in_empty_chat_shows_toast() {
+    let (mut app, mut ui) = test_app_and_ui();
+    assert!(app.messages.is_empty());
+    dispatch(Action::OpenHtmlPreview, &mut app, &mut ui);
+    assert_eq!(
+        ui.toasts.current().map(|t| t.message.as_str()),
+        Some("No message selected for HTML preview")
+    );
+}
+
 // TEAMS-25: a search hit that is cached but older than the 80-row window.
 #[tokio::test]
 async fn regression_teams_25_jump_to_search_hit_outside_window() {

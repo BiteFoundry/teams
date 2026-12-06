@@ -301,7 +301,11 @@ impl AppConfig {
     }
 
     pub fn load() -> Self {
-        let Ok(mut cfg) = Self::load_from(&config_file_path()) else {
+        let path = config_file_path();
+        let Ok(mut cfg) = Self::load_from(&path) else {
+            if let Some(err) = config_file_error(&path) {
+                eprintln!("Warning: {err}. Using default settings; the file is left unchanged.");
+            }
             return Self::default();
         };
         // Environment variables take precedence over file values when set.
@@ -324,6 +328,9 @@ impl AppConfig {
             return Ok(());
         }
         let path = config_file_path();
+        if let Some(err) = config_file_error(&path) {
+            anyhow::bail!("{err}. Fix or remove it first; it was left unchanged.");
+        }
         self.persistable(&path).save_to(&path)
     }
 
@@ -470,6 +477,14 @@ pub fn canonicalize_existing_ancestor(path: &Path) -> PathBuf {
 
 pub fn config_file_path() -> PathBuf {
     config_dir().join("config.toml")
+}
+
+/// Why an existing `config.toml` cannot be used. Commands then run on defaults and
+/// [`AppConfig::save`] refuses to replace the file, so the user's settings survive.
+fn config_file_error(path: &Path) -> Option<anyhow::Error> {
+    path.exists()
+        .then(|| AppConfig::load_from(path).err())
+        .flatten()
 }
 
 pub fn credential_fallback_path() -> PathBuf {
@@ -665,6 +680,27 @@ mod tests {
         assert_eq!(saved.token_refresh_mins, 9);
         assert!(!saved.auto_daemon, "absent from the file: built-in default");
         assert_eq!(saved.density, DensityMode::Compact);
+    }
+
+    // F-5: a config.toml that does not parse is left alone instead of replaced by defaults.
+    #[test]
+    fn regression_f5_unparseable_config_is_not_overwritten() {
+        let _lock = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        let original = "tenant_id = \"contoso\"\ntheme = \"Dark\"\n";
+        fs::write(&path, original).unwrap();
+        let _env = env_for(dir.path(), &[]);
+
+        let cfg = AppConfig::load();
+        assert_eq!(cfg.tenant_id, AppConfig::builtin().tenant_id, "defaults");
+        let err = cfg.save().unwrap_err();
+        assert!(err.to_string().contains("left unchanged"), "{err}");
+        assert_eq!(fs::read_to_string(&path).unwrap(), original);
+
+        fs::remove_file(&path).unwrap();
+        cfg.save().unwrap();
+        assert!(AppConfig::load_from(&path).is_ok(), "first run creates it");
     }
 
     #[test]

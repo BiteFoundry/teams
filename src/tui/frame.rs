@@ -7,11 +7,11 @@ use std::io::{self, BufWriter, Stdout};
 use anyhow::Result;
 use bitefoundry_media::pixel_layer::{
     clamp_pixel_rect_above_status, emit_pixel_payloads, erase_pixel_plan,
-    flush_kitty_cleanup_if_used, parse_pixel_key, PixelLayerTracker,
+    flush_kitty_cleanup_if_used, mark_always_update_rects, parse_pixel_key, PixelLayerTracker,
 };
 use bitefoundry_tui_chrome::{
-    is_safe_terminal_area, mark_always_update_rects, open_resilient_terminal, SafeCursorBackend,
-    SyncGuard, TerminalGuard, TerminalOptions,
+    is_safe_terminal_area, open_resilient_terminal, SafeCursorBackend, SyncGuard, TerminalGuard,
+    TerminalOptions,
 };
 use ratatui::backend::CrosstermBackend;
 use ratatui::layout::{Position, Rect};

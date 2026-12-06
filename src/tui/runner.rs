@@ -339,6 +339,7 @@ impl TuiSession {
         let quit = matches!(
             process_terminal_event_with_burst(
                 ev,
+                &mut self.term_backlog,
                 &mut self.term_ev_rx,
                 &mut self.app,
                 &mut self.ui,
@@ -445,6 +446,7 @@ impl TuiSession {
             if matches!(
                 process_terminal_event_with_burst(
                     ev,
+                    &mut self.term_backlog,
                     &mut self.term_ev_rx,
                     &mut self.app,
                     &mut self.ui,

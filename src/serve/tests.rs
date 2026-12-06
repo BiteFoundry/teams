@@ -661,6 +661,11 @@ async fn http_mcp_is_authenticated_read_only_by_default_and_never_offers_host_fi
     .await
     .unwrap();
     assert_eq!(sent["result"]["isError"], true, "{sent}");
+    let reason = sent["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(
+        reason.contains("--mcp-allow-write") && reason.contains("read-only"),
+        "{sent}"
+    );
     let found: Value = call(&read_only, "search_messages", json!({ "query": "hello" }))
         .await
         .json()

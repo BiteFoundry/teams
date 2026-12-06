@@ -1,8 +1,10 @@
 use std::time::{Duration, Instant};
 
-use bitefoundry_media::pixel_layer::{parse_pixel_key, PixelLayerTracker};
+use bitefoundry_media::pixel_layer::{
+    mark_always_update_rects, parse_pixel_key, PixelLayerTracker,
+};
 use bitefoundry_tui_chrome::{
-    event_invalidates_hitmap, mark_always_update_rects, PasteBurstDetector, WHICH_KEY_TIMEOUT,
+    event_invalidates_hitmap, PasteBurstDetector, TermEventBacklog, WHICH_KEY_TIMEOUT,
 };
 use bitefoundry_tui_mouse::{
     write_disable_mouse as write_vt_mouse_disable, write_enable_mouse_any as write_vt_mouse_enable,
@@ -20,6 +22,7 @@ use crate::img_preview::{ActivePixelGraphic, TerminalImageProtocol};
 use crate::sync::SyncCommand;
 use crate::ui::{self, overlays::Overlay};
 
+use super::input::{process_terminal_event_with_burst, EventLoopState};
 use super::{
     next_ui_deadline, pixel_graphics_allowed_for_overlays, LayoutSnapshot, SPINNER_TICK_INTERVAL,
 };
@@ -73,6 +76,42 @@ fn paste_burst_detector_preserves_single_enter_and_plain_typing() {
     )));
 }
 
+// F-2: keys the runner already queued are typed before newer keys still in the channel
+// (`abcdef` used to arrive as `acdefb`).
+#[tokio::test]
+async fn regression_f2_burst_typing_drains_backlog_before_channel() {
+    let (mut app, mut ui) = crate::ui::app::tests::make_test_app();
+    ui.set_focus(crate::ui::app::Focus::Composer);
+    let key = |c| CrosstermEvent::Key(press(KeyCode::Char(c), KeyModifiers::NONE));
+    let mut backlog = TermEventBacklog::new();
+    backlog.push(key('a'));
+    backlog.push(key('b'));
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    for c in ['c', 'd', 'e', 'f'] {
+        tx.send(key(c)).unwrap();
+    }
+    let mut loop_state = EventLoopState {
+        dirty: false,
+        pending_cell_px_refresh: false,
+        last_activity_sent: None,
+        window_focused: None,
+    };
+    // Same order as the runner's backlog drain.
+    while let Some(ev) = backlog.pop() {
+        process_terminal_event_with_burst(
+            ev,
+            &mut backlog,
+            &mut rx,
+            &mut app,
+            &mut ui,
+            &mut loop_state,
+        )
+        .await;
+    }
+    assert_eq!(ui.composer.text(), "abcdef");
+    app.sync_ctrl.request(SyncCommand::Shutdown);
+}
+
 #[test]
 fn mark_always_update_rects_forces_diff_for_identical_cells() {
     let prev = Buffer::with_lines(["hello world", "second line"]);
@@ -80,10 +119,11 @@ fn mark_always_update_rects_forces_diff_for_identical_cells() {
     assert!(prev.diff(&next).is_empty());
 
     mark_always_update_rects(&mut next, &[Rect::new(2, 0, 3, 1)]);
-    let diff = prev.diff(&next);
-    // Expanded 1 col left for CJK edge safety -> cols 1..5 on row 0 (4 cells).
-    assert_eq!(diff.len(), 4);
-    assert!(diff.iter().all(|&(_, y, _)| y == 0));
+    let repainted: Vec<(u16, u16)> = prev.diff(&next).iter().map(|&(x, y, _)| (x, y)).collect();
+    // Mirrors the pixel erase: 1 col left (CJK edge), +2 cols right and +2 rows down, clipped to
+    // the 2-row buffer -> cols 1..=6 on both rows (12 cells); every other cell stays untouched.
+    let expected: Vec<(u16, u16)> = (0..2).flat_map(|y| (1..=6).map(move |x| (x, y))).collect();
+    assert_eq!(repainted, expected);
 }
 
 #[test]

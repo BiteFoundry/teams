@@ -381,7 +381,7 @@ fn open_html_preview(app: &mut AppState, ui: &mut UiState) {
         })
     } else {
         navigation::selected_message_scope_and_index(app, ui).or_else(|| {
-            (!app.messages.is_empty()).then_some((MessageScope::Chat, app.messages.len() - 1))
+            (!app.messages.is_empty()).then(|| (MessageScope::Chat, app.messages.len() - 1))
         })
     };
 
