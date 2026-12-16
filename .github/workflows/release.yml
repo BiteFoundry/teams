@@ -18,7 +18,7 @@ jobs:
       contents: write # create GitHub Release and upload release assets
       id-token: write # npm Trusted Publishing and GitHub build provenance OIDC
       attestations: write # publish GitHub artifact provenance attestations
-    uses: BiteFoundry/.github/.github/workflows/reusable-rust-release.yml@5a90eaafb91a80a681e1609a942c29f4b96d9c4e # v1.2.1
+    uses: BiteFoundry/.github/.github/workflows/reusable-rust-release.yml@c7301e4ef25c59f1fcb85a585321a4db51f67552 # v1.2.2
     with:
       binary: teams
       release-summary: 'Prebuilt pure Microsoft Teams binary (`teams` / `teams.exe`) — CLI, TUI, HTTP API, and MCP server.'
