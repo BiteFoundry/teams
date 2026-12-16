@@ -28,6 +28,3 @@ jobs:
       post-check: sync-version
       glibc-version: "2.28"
       macos-deployment-target: "11.0"
-      lto-windows: fat
-      lto-linux: fat
-      lto-macos: fat
