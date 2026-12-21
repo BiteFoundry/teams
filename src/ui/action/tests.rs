@@ -2611,6 +2611,7 @@ async fn wave_s2_which_key_leader_chords_and_popup_rendering() {
     use ratatui::{backend::TestBackend, Terminal};
 
     let (mut app, mut ui) = test_app_and_ui();
+    ui.theme = crate::ui::theme::Theme::midnight_dark();
     ui.set_focus(Focus::Chat);
     ui.chat_scroll.area = ratatui::layout::Rect::new(29, 1, 90, 20);
     ui.chat_scroll.total_lines = 100;
