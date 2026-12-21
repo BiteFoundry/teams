@@ -86,7 +86,7 @@ function main() {
 
     if (CHECK) {
       const serialized = `${JSON.stringify(data, null, 2)}\n`;
-      if (fs.readFileSync(file, 'utf8') !== serialized) {
+      if (fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n') !== serialized) {
         console.error(`[sync-version] out of date: ${path.relative(ROOT, file)}`);
         changed += 1;
       }
