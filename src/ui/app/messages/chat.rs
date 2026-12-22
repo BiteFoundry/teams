@@ -6,7 +6,7 @@ use super::super::helpers::{
     clamp_chat_selection, clamp_thread_selection, mark_message_deleted_in_memory,
     merge_optimistic_messages,
 };
-use super::super::{AppState, UiMsg, UiState};
+use super::super::{AppState, DraftExtras, UiMsg, UiState};
 
 impl AppState {
     pub(super) fn handle_chat_ui_msg(&mut self, ui: &mut UiState, msg: UiMsg) {
@@ -85,7 +85,21 @@ impl AppState {
                 parent_msg_id,
                 optimistic_id,
                 text,
-            } => self.handle_message_send_failed(ui, conv_key, parent_msg_id, optimistic_id, text),
+                subject,
+                reply,
+                pending_images,
+            } => self.handle_message_send_failed(
+                ui,
+                conv_key,
+                parent_msg_id,
+                optimistic_id,
+                text,
+                DraftExtras {
+                    subject,
+                    reply,
+                    pending_images,
+                },
+            ),
             UiMsg::AttachmentSent { conv_key, sent } => {
                 self.handle_attachment_sent(ui, conv_key, sent);
             }
@@ -273,8 +287,6 @@ impl AppState {
     ) {
         if req_seq == self.thread_req_seq && self.thread_msg_is_current(&conv_key, &root_msg_id) {
             self.loading_thread = false;
-            self.pending_thread = None;
-            self.pending_thread_reply_id = None;
             let has_cached = self
                 .active_thread
                 .as_ref()
@@ -283,6 +295,8 @@ impl AppState {
                 // Nothing to show: an empty drawer would look like it is still loading.
                 self.close_thread(ui);
             }
+            self.pending_thread = None;
+            self.pending_thread_reply_id = None;
             ui.error(format!("Thread sync failed: {error}"));
         }
     }
@@ -362,6 +376,7 @@ impl AppState {
         parent_msg_id: Option<String>,
         optimistic_id: Option<String>,
         text: String,
+        extras: DraftExtras,
     ) {
         if self.active_conv_key.as_deref() == Some(&conv_key) {
             if let Some(ref opt_id) = optimistic_id {
@@ -383,19 +398,23 @@ impl AppState {
                 }
             }
         }
-        if !text.trim().is_empty() {
-            let orig_draft_key = match parent_msg_id {
-                Some(ref pid) => format!("{conv_key}#thread:{pid}"),
-                None => conv_key.clone(),
-            };
-            if self.current_draft_key(ui).as_deref() == Some(orig_draft_key.as_str()) {
-                if ui.composer.text().trim().is_empty() {
-                    ui.composer.load_text(&text);
-                }
-            } else if let std::collections::hash_map::Entry::Vacant(entry) =
-                self.drafts.entry(orig_draft_key)
+        let key = match parent_msg_id {
+            Some(pid) => format!("{conv_key}#thread:{pid}"),
+            None => conv_key,
+        };
+        if self.current_draft_key(ui).as_ref() == Some(&key) {
+            let c = &ui.composer;
+            if c.has_no_text()
+                && c.subject.is_empty()
+                && c.reply.is_none()
+                && c.pending_images.is_empty()
             {
-                entry.insert(text);
+                extras.restore(ui, &text);
+            }
+        } else if !self.drafts.contains_key(&key) && !self.draft_extras.contains_key(&key) {
+            self.draft_extras.insert(key.clone(), extras);
+            if !text.is_empty() {
+                self.drafts.insert(key, text);
                 self.persist_drafts();
             }
         }

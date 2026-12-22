@@ -984,7 +984,7 @@ async fn download_and_target_resolution_preserve_403_and_500_status_codes() {
             }),
         )
         .route(
-            "/v1.0/chats/{chat_id}/messages",
+            "/v1.0/chats/c-err/messages/m999",
             get(|| async {
                 (
                     StatusCode::INTERNAL_SERVER_ERROR,
@@ -1061,6 +1061,10 @@ async fn download_and_target_resolution_preserve_403_and_500_status_codes() {
         .await
         .unwrap();
     assert_eq!(res.status(), StatusCode::FORBIDDEN);
+    assert_eq!(
+        res.json::<Value>().await.unwrap()["error"]["code"],
+        "permission_denied"
+    );
 
     // download_attachment encountering Graph 500 returns 500 (not 400)
     let res = client
@@ -1071,6 +1075,19 @@ async fn download_and_target_resolution_preserve_403_and_500_status_codes() {
         .await
         .unwrap();
     assert_eq!(res.status(), StatusCode::INTERNAL_SERVER_ERROR);
+
+    let res = client
+        .post(format!(
+            "{base}/conversations/chat%3Ac-err/messages/missing/attachments/download"
+        ))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::NOT_FOUND);
+    assert_eq!(
+        res.json::<Value>().await.unwrap()["error"]["code"],
+        "not_found"
+    );
 
     // A stale if_match answers 409 before any PATCH (the mock has no PATCH route).
     let res = client
@@ -1537,4 +1554,49 @@ async fn chat_kind_refresh_skips_joined_teams() {
         assert!(body["teams_error"].is_string(), "{query}: {body}");
     }
     assert_eq!(team_calls.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test]
+async fn graph_errors_preserve_status_and_code_across_routes() {
+    let cfg = AppConfig::default();
+    let graph = GraphClient::new(cfg.clone(), AuthManager::new(cfg).unwrap()).unwrap();
+    for (message, status, code) in [
+        ("Not logged in", 401, "not_authenticated"),
+        (
+            "Conversation/channel not found: x (chats lookup failed: Not logged in)",
+            401,
+            "not_authenticated",
+        ),
+        ("Token expired", 401, "token_expired"),
+        (
+            "Graph API error (GET /me): 401 Unauthorized",
+            401,
+            "unauthorized",
+        ),
+        (
+            "Graph API error (GET /me): 403 Forbidden",
+            403,
+            "permission_denied",
+        ),
+        ("Graph API error (GET /me): 404 Not Found", 404, "not_found"),
+        ("Conversation/channel not found", 404, "target_not_found"),
+        (
+            "Graph API error (PATCH /me): 412 Precondition Failed",
+            412,
+            "conflict",
+        ),
+        (crate::graph::ETAG_CONFLICT, 409, "conflict"),
+    ] {
+        for error in [
+            anyhow_api_error(anyhow::anyhow!(message)),
+            map_target_error(&graph, anyhow::anyhow!(message)).await,
+            map_download_error(&graph, anyhow::anyhow!(message)).await,
+        ] {
+            assert_eq!(
+                (error.status.as_u16(), error.code.as_str()),
+                (status, code),
+                "{message}"
+            );
+        }
+    }
 }

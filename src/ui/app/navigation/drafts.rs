@@ -5,7 +5,18 @@ use std::sync::Arc;
 
 use crate::config;
 
-use super::super::{AppState, UiState};
+use super::super::{AppState, DraftExtras, UiMsg, UiState};
+
+impl DraftExtras {
+    pub(in crate::ui::app) fn restore(self, ui: &mut UiState, text: &str) {
+        ui.composer.load_text(text);
+        ui.show_subject = !self.subject.is_empty();
+        ui.composer.subject_cursor = self.subject.len();
+        ui.composer.subject = self.subject;
+        ui.composer.reply = self.reply;
+        ui.composer.pending_images = self.pending_images;
+    }
+}
 
 impl AppState {
     pub fn current_draft_key(&self, ui: &UiState) -> Option<String> {
@@ -14,11 +25,26 @@ impl AppState {
             if let Some(thread) = &self.active_thread {
                 return Some(format!("{conv_key}#thread:{}", thread.root.msg_id));
             }
+            let (pending_conv, root) = self.pending_thread.as_ref()?;
+            return (pending_conv == conv_key).then(|| format!("{conv_key}#thread:{root}"));
         }
         Some(conv_key.to_string())
     }
 
     pub(in crate::ui::app) fn persist_drafts(&self) {
+        let tx = self.ui_tx.clone();
+        let save = move |drafts: &_| {
+            if let Err(error) = config::save_drafts(drafts) {
+                let _ = tx.send(UiMsg::TaskDone {
+                    label: "Save drafts".into(),
+                    error: Some(error.to_string()),
+                    toast: Some((
+                        format!("Failed to save drafts: {error:#}"),
+                        crate::ui::toast::ToastKind::Warning,
+                    )),
+                });
+            }
+        };
         let seq = self.draft_save_seq.fetch_add(1, Ordering::SeqCst) + 1;
         if tokio::runtime::Handle::try_current().is_ok() {
             let snapshot = self.drafts.clone();
@@ -29,11 +55,11 @@ impl AppState {
                 if seq_counter.load(Ordering::SeqCst) != seq {
                     return;
                 }
-                let _ = config::save_drafts(&snapshot);
+                save(&snapshot);
             });
         } else {
             let _guard = self.draft_save_lock.lock();
-            let _ = config::save_drafts(&self.drafts);
+            save(&self.drafts);
         }
     }
 
@@ -71,22 +97,32 @@ impl AppState {
 
     pub fn stash_and_reset_draft(&mut self, ui: &mut UiState) {
         self.stash_draft(ui);
-        ui.composer.reply = None;
-        ui.composer.subject.clear();
+        let c = &mut ui.composer;
+        if !c.subject.is_empty() || c.reply.is_some() || !c.pending_images.is_empty() {
+            let extras = DraftExtras {
+                subject: std::mem::take(&mut c.subject),
+                reply: c.reply.take(),
+                pending_images: std::mem::take(&mut c.pending_images),
+            };
+            if let Some(key) = self.current_draft_key(ui) {
+                self.draft_extras.insert(key, extras);
+            }
+        }
         ui.composer.subject_cursor = 0;
         ui.composer.subject_focused = false;
         ui.composer.clear_pending_images();
         ui.composer.popup.close();
     }
 
-    pub fn restore_draft(&self, ui: &mut UiState) {
+    pub fn restore_draft(&mut self, ui: &mut UiState) {
         let key = self.current_draft_key(ui);
         let text = key
             .as_deref()
             .and_then(|k| self.drafts.get(k))
             .map(String::as_str)
             .unwrap_or("");
-        ui.composer.load_text(text);
+        let extras = key.and_then(|k| self.draft_extras.remove(&k));
+        extras.unwrap_or_default().restore(ui, text);
     }
 
     pub fn clear_current_draft(&mut self, ui: &mut UiState) {

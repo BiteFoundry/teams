@@ -1,6 +1,6 @@
 //! Human-readable terminal formatting, compact JSON shaping, pagination, and error envelopes.
 
-mod errors;
+pub(crate) mod errors;
 mod json_shape;
 mod pagination;
 mod terminal;

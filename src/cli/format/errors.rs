@@ -40,8 +40,6 @@ pub(crate) fn is_forbidden_error(err: &anyhow::Error) -> bool {
 pub(crate) fn error_code_for_message(msg: &str) -> &'static str {
     if msg.contains(crate::http::TLS_UNTRUSTED_MARKER) {
         "tls_untrusted_certificate"
-    } else if msg.contains("Conversation/channel not found") {
-        "target_not_found"
     } else if msg.contains("Sign-in required")
         || msg.contains("Not logged in")
         || msg.contains("No stored token found")
@@ -58,6 +56,8 @@ pub(crate) fn error_code_for_message(msg: &str) -> &'static str {
         match extract_graph_http_status(msg) {
             Some(401) => "unauthorized",
             Some(404) => "not_found",
+            Some(412) => "conflict",
+            None if msg.contains("Conversation/channel not found") => "target_not_found",
             _ => "error",
         }
     }

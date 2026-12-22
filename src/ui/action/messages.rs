@@ -331,13 +331,10 @@ fn try_dispatch_attachments_links(
         }
         Action::AttachPickedFile(path) => {
             let caption = ui.composer.text().trim().to_string();
-            if !caption.is_empty() {
-                app.clear_current_draft(ui);
-            }
-            app.send_file(ui, path, caption);
+            app.send_file(ui, path, caption, true);
         }
         Action::SendAttachmentPath { path, caption } => {
-            app.send_file(ui, path, caption);
+            app.send_file(ui, path, caption, false);
         }
         Action::AttachmentNext => {
             ui.attach_index = ui.attach_index.saturating_add(1);

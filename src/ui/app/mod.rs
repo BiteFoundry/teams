@@ -43,6 +43,13 @@ pub use self::state::{
     MAX_RAW_IMAGE_CACHE_ENTRIES,
 };
 
+#[derive(Default)]
+struct DraftExtras {
+    subject: String,
+    reply: Option<super::composer::ReplyPreview>,
+    pending_images: Vec<crate::models::InlineImageUpload>,
+}
+
 pub struct AppState {
     pub config: AppConfig,
     pub auth: AuthManager,
@@ -73,6 +80,7 @@ pub struct AppState {
     pub presences: HashMap<String, PresenceStatus>,
     pub presences_gen: u64,
     pub drafts: HashMap<String, String>,
+    draft_extras: HashMap<String, DraftExtras>,
     pub draft_save_seq: Arc<AtomicU64>,
     pub draft_save_lock: Arc<Mutex<()>>,
     pub download_dir: PathBuf,
@@ -176,6 +184,7 @@ impl AppState {
             presences: HashMap::new(),
             presences_gen: 0,
             drafts,
+            draft_extras: HashMap::new(),
             draft_save_seq: Arc::new(AtomicU64::new(0)),
             draft_save_lock: Arc::new(Mutex::new(())),
             download_dir,

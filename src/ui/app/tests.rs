@@ -195,6 +195,9 @@ async fn optimistic_message_send_with_rollback() {
     app.handle_ui_msg(
         &mut ui,
         UiMsg::MessageSendFailed {
+            subject: String::new(),
+            reply: None,
+            pending_images: Vec::new(),
             conv_key: "chat:c1".to_string(),
             parent_msg_id: None,
             optimistic_id: Some(failed_opt_id),
@@ -407,8 +410,27 @@ async fn regression_teams_11_thread_drawer_leaves_loading_state() {
     assert!(app.active_thread.is_none());
     assert!(app.loading_thread);
 
+    // Drafts must stay scoped even when the thread root has not yet loaded.
+    let send_failed = |parent: Option<&str>, text: &str| UiMsg::MessageSendFailed {
+        conv_key: conv.into(),
+        parent_msg_id: parent.map(String::from),
+        optimistic_id: None,
+        text: text.into(),
+        subject: String::new(),
+        reply: None,
+        pending_images: vec![],
+    };
+    app.handle_ui_msg(&mut ui, send_failed(None, "main"));
+    assert!(ui.composer.text().is_empty());
+    app.handle_ui_msg(&mut ui, send_failed(Some("root-b"), "reply"));
+    assert_eq!(ui.composer.text(), "reply");
+    app.handle_ui_msg(&mut ui, send_failed(Some("root-b"), "older"));
+    assert_eq!(ui.composer.text(), "reply");
+
     // 3) The fetch fails with nothing to show: loading ends, drawer closes, error shown.
     app.handle_ui_msg(&mut ui, failed(seq_b, "root-b"));
+    assert_eq!(ui.composer.text(), "main");
+    assert_eq!(app.drafts[&format!("{conv}#thread:root-b")], "reply");
     assert!(!app.loading_thread);
     assert!(app.pending_thread.is_none());
     assert!(app.active_thread.is_none());
@@ -1808,6 +1830,9 @@ async fn message_deleted_clears_metadata_and_failed_send_restores_original_targe
     app.handle_ui_msg(
         &mut ui,
         UiMsg::MessageSendFailed {
+            subject: String::new(),
+            reply: None,
+            pending_images: Vec::new(),
             conv_key: conv.to_string(),
             parent_msg_id: Some("root-9".into()),
             optimistic_id: None,
@@ -2645,4 +2670,105 @@ async fn channel_thread_reply_shortcut_posts_quote_under_its_root() {
             "{html}"
         );
     }
+}
+
+#[tokio::test]
+async fn image_only_failure_restores_subject_reply_and_images_for_original_conversation() {
+    for switched in [false, true] {
+        let (mut app, mut ui) = make_test_app();
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        app.ui_tx = tx;
+        let cfg = AppConfig {
+            graph_base_url: "http://127.0.0.1:9/v1.0".into(),
+            ..Default::default()
+        };
+        app.graph = GraphClient::new(cfg, app.auth.clone()).unwrap();
+        let target = ConversationTarget::Channel {
+            team_id: "team".into(),
+            channel_id: "chan".into(),
+        };
+        let key = target.conv_key();
+        app.active_conv_key = Some(key.clone());
+        app.active_target = Some(target);
+        ui.show_subject = true;
+        ui.composer.subject = "제목".into();
+        let reply = ReplyPreview {
+            msg_id: "m1".into(),
+            author: "Alice".into(),
+            text: "hi".into(),
+        };
+        ui.composer.set_reply(reply.clone());
+        ui.composer
+            .stage_inline_image(vec![1, 2, 3], "image/png", None);
+        app.send_composer(&mut ui);
+        assert!(ui.composer.is_empty());
+        if switched {
+            app.active_conv_key = Some("chat:other".into());
+            ui.composer.load_text("new");
+        }
+        let msg = tokio::time::timeout(Duration::from_secs(10), rx.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(matches!(
+            msg,
+            UiMsg::MessageSendFailed {
+                optimistic_id: None,
+                ..
+            }
+        ));
+        app.handle_ui_msg(&mut ui, msg);
+        if switched {
+            assert_eq!(ui.composer.text(), "new");
+            assert!(ui.composer.pending_images.is_empty());
+            app.active_conv_key = Some(key);
+            app.restore_draft(&mut ui);
+        }
+        assert!(ui.show_subject);
+        assert_eq!(ui.composer.subject, "제목");
+        assert_eq!(ui.composer.subject_cursor, "제목".len());
+        assert_eq!(ui.composer.reply, Some(reply));
+        assert_eq!(ui.composer.pending_images[0].bytes, vec![1, 2, 3]);
+        app.sync_ctrl.request(SyncCommand::Shutdown);
+    }
+}
+
+#[tokio::test]
+async fn failed_picked_file_restores_caption_to_original_thread_only() {
+    let (mut app, mut ui) = make_test_app();
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    app.ui_tx = tx;
+    app.active_conv_key = Some("chat:a".into());
+    app.active_target = Some(ConversationTarget::Chat {
+        chat_id: "a".into(),
+    });
+    app.active_thread = Some(ThreadView {
+        conv_key: "chat:a".into(),
+        root: make_test_msg("chat:a", "root", "2026-11-18T09:00:00Z", "root"),
+        replies: vec![],
+    });
+    ui.composer_target_thread = true;
+    ui.composer.load_text("caption");
+    let dir = tempfile::tempdir().unwrap();
+    crate::ui::action::dispatch(
+        Action::AttachPickedFile(dir.path().join("absent").to_string_lossy().into_owned()),
+        &mut app,
+        &mut ui,
+    );
+    assert!(ui.composer.is_empty());
+    ui.composer_target_thread = false;
+    app.active_conv_key = Some("chat:b".into());
+    ui.composer.load_text("new");
+    let msg = tokio::time::timeout(Duration::from_secs(10), rx.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    app.handle_ui_msg(&mut ui, msg);
+    assert_eq!(ui.composer.text(), "new");
+    assert_eq!(app.drafts["chat:a#thread:root"], "caption");
+    app.active_conv_key = Some("chat:a".into());
+    ui.composer_target_thread = true;
+    app.restore_draft(&mut ui);
+    assert_eq!(ui.composer.text(), "caption");
+    app.sync_ctrl.request(SyncCommand::Shutdown);
 }

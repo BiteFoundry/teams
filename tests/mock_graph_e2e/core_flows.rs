@@ -1042,3 +1042,66 @@ async fn e2e_inline_image_preview_and_self_updater() {
 
     gh_server.abort();
 }
+
+#[tokio::test]
+async fn serve_bearer_does_not_mask_missing_or_expired_graph_auth() {
+    ensure_isolated_env();
+    let dir = tempfile::tempdir().unwrap();
+    let cfg = build_test_config("http://127.0.0.1:9", dir.path());
+    for (cached, expired) in [(false, false), (true, false), (true, true)] {
+        let auth = if expired {
+            AuthManager::from_tokens(
+                cfg.clone(),
+                StoredTokens {
+                    access_token: "expired".into(),
+                    refresh_token: None,
+                    expires_at: 1,
+                    client_id: cfg.client_id.clone(),
+                    tenant_id: cfg.tenant_id.clone(),
+                    user_id: None,
+                    user_display_name: None,
+                    user_email: None,
+                    auth_mode: "env_token".into(),
+                },
+            )
+        } else {
+            AuthManager::new(cfg.clone()).unwrap()
+        };
+        let graph = GraphClient::new(cfg.clone(), auth).unwrap();
+        let storage = Storage::open_in_memory().unwrap();
+        if cached {
+            let (url, _) = spawn_mock_graph_server("local").await;
+            let (_, seed) = build_direct_graph_client(&url, dir.path(), "local");
+            let chat = resolver::resolve_conversation(&storage, &seed, "chat:1")
+                .await
+                .unwrap();
+            storage.upsert_conversations(&[chat]).unwrap();
+        }
+        let (base, server) = spawn_test_router(serve::build_router(
+            cfg.clone(),
+            graph,
+            storage,
+            Some("local-secret".into()),
+        ))
+        .await;
+        let response = reqwest::Client::new()
+            .post(format!("{base}/conversations/chat%3A1/messages"))
+            .bearer_auth("local-secret")
+            .json(&json!({"markdown":"hello"}))
+            .send()
+            .await
+            .unwrap();
+        let status = response.status();
+        let body: Value = response.json().await.unwrap();
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
+        assert_eq!(
+            body["error"]["code"],
+            if expired {
+                "token_expired"
+            } else {
+                "not_authenticated"
+            }
+        );
+        server.abort();
+    }
+}

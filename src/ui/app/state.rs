@@ -274,6 +274,9 @@ pub enum UiMsg {
         parent_msg_id: Option<String>,
         optimistic_id: Option<String>,
         text: String,
+        subject: String,
+        reply: Option<crate::ui::composer::ReplyPreview>,
+        pending_images: Vec<crate::models::InlineImageUpload>,
     },
     MessageDeleted {
         conv_key: String,

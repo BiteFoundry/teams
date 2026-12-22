@@ -375,45 +375,41 @@ where
 }
 
 pub(super) fn anyhow_api_error(err: anyhow::Error) -> ApiError {
-    if cli::is_forbidden_error(&err) {
-        ApiError::forbidden(format!("{err:#}"))
-    } else {
-        ApiError::internal(format!("{err:#}"))
-    }
+    let msg = format!("{err:#}");
+    let code = cli::format::errors::error_code_for_message(&msg);
+    let status = match code {
+        "not_authenticated" | "token_expired" | "unauthorized" => StatusCode::UNAUTHORIZED,
+        "permission_denied" => StatusCode::FORBIDDEN,
+        "target_not_found" | "not_found" => StatusCode::NOT_FOUND,
+        "conflict" if crate::graph::extract_graph_http_status(&msg) == Some(412) => {
+            StatusCode::PRECONDITION_FAILED
+        }
+        "conflict" => StatusCode::CONFLICT,
+        _ => return ApiError::internal(msg),
+    };
+    ApiError::new(status, code, msg)
 }
 
 pub(super) async fn map_graph_error(graph: &GraphClient, err: anyhow::Error) -> ApiError {
     if cli::is_forbidden_error(&err) {
-        let wrapped = cli::wrap_graph_permission_error(graph, err).await;
-        return ApiError::forbidden(format!("{wrapped:#}"));
+        return anyhow_api_error(cli::wrap_graph_permission_error(graph, err).await);
     }
     anyhow_api_error(err)
 }
 
 pub(super) async fn map_target_error(graph: &GraphClient, err: anyhow::Error) -> ApiError {
-    if cli::is_forbidden_error(&err) {
-        let wrapped = cli::wrap_graph_permission_error(graph, err).await;
-        return ApiError::forbidden(format!("{wrapped:#}"));
-    }
     let msg = format!("{err:#}");
     let lower = msg.to_ascii_lowercase();
     if lower.contains("target conversation/channel name is empty") {
         ApiError::bad_request(msg)
-    } else if lower.contains("conversation/channel not found")
-        || lower.contains("ambiguous target")
-        || lower.starts_with("multiple ")
-    {
+    } else if lower.contains("ambiguous target") || lower.starts_with("multiple ") {
         ApiError::not_found(msg)
     } else {
-        ApiError::internal(msg)
+        map_graph_error(graph, err).await
     }
 }
 
 pub(super) async fn map_download_error(graph: &GraphClient, err: anyhow::Error) -> ApiError {
-    if cli::is_forbidden_error(&err) {
-        let wrapped = cli::wrap_graph_permission_error(graph, err).await;
-        return ApiError::forbidden(format!("{wrapped:#}"));
-    }
     let msg = format!("{err:#}");
     let lower = msg.to_ascii_lowercase();
     if lower.contains("message not found") {
@@ -421,7 +417,7 @@ pub(super) async fn map_download_error(graph: &GraphClient, err: anyhow::Error) 
     } else if lower.contains("has no attachments") || lower.contains("is out of range") {
         ApiError::bad_request(msg)
     } else {
-        ApiError::internal(msg)
+        map_graph_error(graph, err).await
     }
 }
 

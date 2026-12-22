@@ -69,6 +69,8 @@ impl AppState {
 
         let task_label = "Send message".to_string();
         ui.tasks.begin(task_label.clone());
+        let subject = std::mem::take(&mut ui.composer.subject);
+        let reply = ui.composer.reply.take();
         self.clear_current_draft(ui);
         ui.show_subject = false;
 
@@ -110,14 +112,15 @@ impl AppState {
                     });
                 }
                 Err(err) => {
-                    if optimistic_id.is_some() || !text.is_empty() {
-                        let _ = tx.send(UiMsg::MessageSendFailed {
-                            conv_key,
-                            parent_msg_id: thread_root_id,
-                            optimistic_id,
-                            text,
-                        });
-                    }
+                    let _ = tx.send(UiMsg::MessageSendFailed {
+                        conv_key,
+                        parent_msg_id: thread_root_id,
+                        optimistic_id,
+                        text,
+                        subject,
+                        reply,
+                        pending_images: inline_images,
+                    });
                     let msg = format!("Send failed: {err}");
                     let _ = tx.send(UiMsg::TaskDone {
                         label: task_label,

@@ -189,7 +189,7 @@ impl AppState {
         });
     }
 
-    pub fn send_file(&mut self, ui: &mut UiState, path: String, caption: String) {
+    pub fn send_file(&mut self, ui: &mut UiState, path: String, caption: String, picked: bool) {
         let Some(target) = self.active_target.clone() else {
             ui.info("Select a conversation first");
             return;
@@ -198,10 +198,18 @@ impl AppState {
             return;
         };
         let thread_root_id = if ui.composer_target_thread {
-            self.active_thread.as_ref().map(|t| t.root.msg_id.clone())
+            let Some(thread) = &self.active_thread else {
+                ui.error("Reopen the thread to send this file");
+                return;
+            };
+            Some(thread.root.msg_id.clone())
         } else {
             None
         };
+        let restore_caption = picked && !caption.is_empty();
+        if restore_caption {
+            self.clear_current_draft(ui);
+        }
         let caption_html = if caption.trim().is_empty() {
             None
         } else {
@@ -244,6 +252,17 @@ impl AppState {
                     });
                 }
                 Err(err) => {
+                    if restore_caption {
+                        let _ = tx.send(UiMsg::MessageSendFailed {
+                            conv_key,
+                            parent_msg_id: thread_root_id,
+                            optimistic_id: None,
+                            text: caption,
+                            subject: String::new(),
+                            reply: None,
+                            pending_images: Vec::new(),
+                        });
+                    }
                     let _ = tx.send(UiMsg::TaskDone {
                         label: task_label,
                         error: Some(err.to_string()),

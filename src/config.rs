@@ -647,6 +647,42 @@ mod tests {
         EnvVarGuard::set(&vars)
     }
 
+    #[test]
+    fn failed_draft_saves_warn_in_sync_and_async_paths() {
+        use crate::ui::{app::tests::make_test_app, toast::ToastKind};
+        let _lock = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let (mut app, mut ui) = runtime.block_on(async { make_test_app() });
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("file");
+        std::fs::write(&file, b"block").unwrap();
+        let _env = env_for(&file, &[]);
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        app.ui_tx = tx;
+        app.active_conv_key = Some("chat:warning".into());
+        for text in ["sync", "async"] {
+            ui.composer.load_text(text);
+            if text == "sync" {
+                app.stash_draft(&ui);
+            } else {
+                runtime.block_on(async { app.stash_draft(&ui) });
+            }
+            let msg = runtime.block_on(async {
+                tokio::time::timeout(std::time::Duration::from_secs(5), rx.recv())
+                    .await
+                    .unwrap()
+                    .unwrap()
+            });
+            app.handle_ui_msg(&mut ui, msg);
+            let toast = ui.toasts.current().unwrap();
+            assert_eq!(toast.level, ToastKind::Warning);
+            assert!(toast.message.contains("Failed to save drafts"));
+        }
+    }
+
     // TEAMS-15: a one-off TEAMS_* override is not written to config.toml.
     #[test]
     fn regression_teams_15_env_override_is_not_persisted() {

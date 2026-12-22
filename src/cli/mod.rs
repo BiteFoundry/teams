@@ -3,7 +3,7 @@
 mod args;
 mod auth;
 mod conversations;
-mod format;
+pub(crate) mod format;
 mod history;
 mod messages;
 mod preview;
